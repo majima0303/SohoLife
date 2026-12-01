@@ -9,10 +9,6 @@ import 'module_type.dart';
 import 'settings_provider.dart';
 
 /// ⚙️ SOHO LIFE コックピットプラグイン設定画面 UI
-/// 
-/// `spec_core-v2.md` 確定仕様に100%準拠。
-/// UIテーマ切替は `AppThemeMode.values` を動的に参照する完全汎用設計。
-/// `app_colors.dart` / `app_theme.dart` 側のテーマ増減に自動追従します。
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
 
@@ -40,11 +36,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
     final registry = ref.watch(moduleRegistryProvider);
-    final currentPlatformBrightness = MediaQuery.of(context).platformBrightness;
-    final palette = AppThemePalette.fromMode(
-      settings.themeMode,
-      brightness: currentPlatformBrightness,
-    );
+    final palette = AppThemePalette.of(context, settings.themeMode);
 
     return Scaffold(
       backgroundColor: palette.background,
@@ -77,10 +69,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '事業者名 / 会社名',
-                  style: TextStyle(color: palette.textSecondary, fontSize: 13),
-                ),
+                Text('事業者名 / 会社名',
+                    style: TextStyle(color: palette.textSecondary, fontSize: 13)),
                 const SizedBox(height: 8),
                 TextField(
                   controller: _companyController,
@@ -89,13 +79,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     filled: true,
                     fillColor: palette.background,
                     hintText: '例: 株式会社SOHOラボ / 田中太郎事務所',
-                    hintStyle: TextStyle(
-                      color: palette.textSecondary.withOpacity(0.5),
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
+                    hintStyle: TextStyle(color: palette.textSecondary.withOpacity(0.5)),
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(10),
                       borderSide: BorderSide(color: palette.border),
@@ -120,122 +106,57 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '運営形態モード',
-                  style: TextStyle(color: palette.textSecondary, fontSize: 13),
-                ),
+                Text('運営形態モード',
+                    style: TextStyle(color: palette.textSecondary, fontSize: 13)),
                 const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  child: SegmentedButton<BusinessMode>(
-                    segments: BusinessMode.values.map((mode) {
-                      return ButtonSegment<BusinessMode>(
-                        value: mode,
-                        label: Text(
-                          mode.label,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                    selected: {settings.businessMode},
-                    onSelectionChanged: (set) {
-                      if (set.isNotEmpty) {
-                        ref
-                            .read(settingsProvider.notifier)
-                            .updateBusinessMode(set.first);
-                      }
-                    },
-                  ),
+                SegmentedButton<BusinessMode>(
+                  segments: BusinessMode.values.map((mode) {
+                    return ButtonSegment<BusinessMode>(
+                      value: mode,
+                      label: Text(mode.label,
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                    );
+                  }).toList(),
+                  selected: {settings.businessMode},
+                  onSelectionChanged: (set) {
+                    if (set.isNotEmpty) {
+                      ref
+                          .read(settingsProvider.notifier)
+                          .updateBusinessMode(set.first);
+                    }
+                  },
                 ),
                 const SizedBox(height: 8),
                 Text(
                   settings.businessMode.description,
                   style: const TextStyle(
-                    color: AppColors.flightOrange,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                  ),
+                      color: AppColors.flightOrange,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500),
                 ),
               ],
             ),
           ),
           const SizedBox(height: 12),
 
-          // 3. UIテーマ切替（完全汎用化ダイナミックコンポーネント）
+          // 3. UIテーマ切替
           _buildCard(
             palette: palette,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'カラーテーマ ＆ UIバリエーション',
-                      style: TextStyle(
-                        color: palette.textSecondary,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    Text(
-                      '${AppThemeMode.values.length}テーマ選択可',
-                      style: const TextStyle(
-                        color: AppColors.flightOrange,
-                        fontSize: 11,
-                        fontFamily: 'Monospace',
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                // AppThemeMode.values を動的にマッピング描画。
-                // 今後 enum AppThemeMode にテーマを追加・削除しても settings_page.dart の改修は一切不要です。
+                Text('カラーテーマ ＆ UIバリエーション',
+                    style: TextStyle(color: palette.textSecondary, fontSize: 13)),
+                const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
                   children: AppThemeMode.values.map((tMode) {
                     final isSelected = settings.themeMode == tMode;
-
-                    // 16進数カラー文字列パースによるプレビューバッジ（OS設定等はアイコン描画）
-                    Color? previewColor;
-                    if (tMode.hexValue.startsWith('0xFF')) {
-                      try {
-                        previewColor = Color(int.parse(tMode.hexValue));
-                      } catch (_) {}
-                    }
-
                     return ChoiceChip(
-                      avatar: previewColor != null
-                          ? Container(
-                              width: 14,
-                              height: 14,
-                              decoration: BoxDecoration(
-                                color: previewColor,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: isSelected ? Colors.white : palette.border,
-                                  width: 1.5,
-                                ),
-                              ),
-                            )
-                          : Icon(
-                              Icons.phonelink_setup_rounded,
-                              size: 14,
-                              color: isSelected ? Colors.white : palette.textSecondary,
-                            ),
                       label: Text(tMode.label),
                       selected: isSelected,
                       selectedColor: AppColors.flightOrange,
-                      backgroundColor: palette.background,
-                      side: BorderSide(
-                        color: isSelected ? AppColors.flightOrange : palette.border,
-                        width: isSelected ? 1.5 : 1.0,
-                      ),
                       labelStyle: TextStyle(
                         color: isSelected ? Colors.white : palette.textPrimary,
                         fontSize: 12,
@@ -288,11 +209,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         .withOpacity(0.2),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: Icon(
-                    mType.icon,
-                    color: isActive ? AppColors.flightOrange : palette.textSecondary,
-                    size: 20,
-                  ),
+                  child: Icon(mType.icon,
+                      color: isActive ? AppColors.flightOrange : palette.textSecondary,
+                      size: 20),
                 ),
                 title: Text(
                   mType.title,
@@ -326,19 +245,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                             ),
                             child: Row(
                               children: [
-                                const Icon(
-                                  Icons.info_outline_rounded,
-                                  color: AppColors.flightOrange,
-                                  size: 18,
-                                ),
+                                const Icon(Icons.info_outline_rounded,
+                                    color: AppColors.flightOrange, size: 18),
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
                                     '${mType.title} の基本設定は有効化されています。',
                                     style: TextStyle(
-                                      color: palette.textSecondary,
-                                      fontSize: 12,
-                                    ),
+                                        color: palette.textSecondary, fontSize: 12),
                                   ),
                                 ),
                               ],
@@ -383,15 +297,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   onPressed: () {
                     _showResetConfirmDialog(context, palette, ref);
                   },
-                  icon: const Icon(
-                    Icons.delete_forever_rounded,
-                    color: AppColors.errorRed,
-                    size: 18,
-                  ),
-                  label: const Text(
-                    '全データを初期化',
-                    style: TextStyle(color: AppColors.errorRed),
-                  ),
+                  icon: const Icon(Icons.delete_forever_rounded,
+                      color: AppColors.errorRed, size: 18),
+                  label: const Text('全データを初期化',
+                      style: TextStyle(color: AppColors.errorRed)),
                   style: OutlinedButton.styleFrom(
                     side: const BorderSide(color: AppColors.errorRed),
                     minimumSize: const Size.fromHeight(44),
@@ -407,33 +316,23 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   Widget _buildSectionHeader(
-    AppThemePalette palette,
-    String title,
-    String subtitle,
-  ) {
+      AppThemePalette palette, String title, String subtitle) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          title,
-          style: TextStyle(
-            color: palette.textPrimary,
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        Text(
-          subtitle,
-          style: TextStyle(color: palette.textSecondary, fontSize: 12),
-        ),
+        Text(title,
+            style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 16,
+                fontWeight: FontWeight.bold)),
+        Text(subtitle,
+            style: TextStyle(color: palette.textSecondary, fontSize: 12)),
       ],
     );
   }
 
-  Widget _buildCard({
-    required AppThemePalette palette,
-    required Widget child,
-  }) {
+  Widget _buildCard(
+      {required AppThemePalette palette, required Widget child}) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
@@ -446,12 +345,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     );
   }
 
-  void _showBackupDialog(
-    BuildContext context,
-    AppThemePalette palette,
-    String title,
-    String content,
-  ) {
+  void _showBackupDialog(BuildContext context, AppThemePalette palette,
+      String title, String content) {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -461,19 +356,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           child: SelectableText(
             content,
             style: const TextStyle(
-              fontFamily: 'Monospace',
-              fontSize: 11,
-              color: AppColors.textMuted,
-            ),
+                fontFamily: 'Monospace', fontSize: 11, color: AppColors.textMuted),
           ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text(
-              '閉じる',
-              style: TextStyle(color: AppColors.flightOrange),
-            ),
+            child: const Text('閉じる', style: TextStyle(color: AppColors.flightOrange)),
           ),
         ],
       ),
@@ -481,18 +370,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   void _showResetConfirmDialog(
-    BuildContext context,
-    AppThemePalette palette,
-    WidgetRef ref,
-  ) {
+      BuildContext context, AppThemePalette palette, WidgetRef ref) {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: palette.card,
-        title: const Text(
-          '⚠️ 全データ初期化の確認',
-          style: TextStyle(color: AppColors.errorRed),
-        ),
+        title: const Text('⚠️ 全データ初期化の確認',
+            style: TextStyle(color: AppColors.errorRed)),
         content: Text(
           '9領域すべてのローカルVaultデータおよび共通設定が消去されます。この操作は取り消せません。実行しますか？',
           style: TextStyle(color: palette.textPrimary, fontSize: 13),
@@ -500,10 +384,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: Text(
-              'キャンセル',
-              style: TextStyle(color: palette.textSecondary),
-            ),
+            child: Text('キャンセル', style: TextStyle(color: palette.textSecondary)),
           ),
           ElevatedButton(
             onPressed: () async {
@@ -515,9 +396,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 );
               }
             },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.errorRed,
-            ),
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.errorRed),
             child: const Text('初期化実行', style: TextStyle(color: Colors.white)),
           ),
         ],

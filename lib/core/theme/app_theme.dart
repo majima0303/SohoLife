@@ -2,24 +2,22 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'app_colors.dart';
 
-/// 🎨 SOHO LIFE 共通UIテーマ設定（Apple HIG / iOS風 すりガラス ＆ 4テーマ対応）
+/// 🎨 SOHO LIFE 共通UIテーマ設定（Apple HIG / iOS風 すりガラス ＆ 5テーマ対応）
 class AppTheme {
   AppTheme._();
 
-  /// 指定されたテーマモードと明るさ（brightness）に応じた ThemeData を構築
+  /// 指定されたテーマモードに応じた ThemeData を構築
   static ThemeData buildTheme(AppThemeMode mode, {Brightness? brightness}) {
-    final effectiveBrightness = (mode == AppThemeMode.system)
-        ? (brightness ?? Brightness.dark)
-        : (mode == AppThemeMode.light ? Brightness.light : Brightness.dark);
-
-    final palette = AppThemePalette.fromMode(mode, brightness: effectiveBrightness);
-    final isLight = effectiveBrightness == Brightness.light;
+    final palette = AppThemePalette.fromMode(mode, brightness: brightness);
+    final isLight = palette.background == AppColors.lightBackground;
 
     return ThemeData(
       useMaterial3: true,
       brightness: isLight ? Brightness.light : Brightness.dark,
       scaffoldBackgroundColor: palette.background,
+      cardColor: palette.card,
 
+      // アプリバー（すりガラス効果前提の透過ヘッダー）
       appBarTheme: AppBarTheme(
         backgroundColor: palette.background.withOpacity(0.85),
         elevation: 0,
@@ -34,6 +32,7 @@ class AppTheme {
         iconTheme: IconThemeData(color: palette.textPrimary),
       ),
 
+      // カードテーマ（Inset Grouped 浮遊スタイル）
       cardTheme: CardThemeData(
         color: palette.card,
         elevation: 0,
@@ -44,6 +43,7 @@ class AppTheme {
         ),
       ),
 
+      // iOS風 右スワイプ戻りトランジション（CupertinoPageRoute 互換）
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
           TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
@@ -51,6 +51,7 @@ class AppTheme {
         },
       ),
 
+      // Cupertino コンポーネント用デザイン同期
       cupertinoOverrideTheme: NoDefaultCupertinoThemeData(
         brightness: isLight ? Brightness.light : Brightness.dark,
         primaryColor: AppColors.flightOrange,
@@ -62,6 +63,7 @@ class AppTheme {
         ),
       ),
 
+      // SegmentedButton テーマ
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
           backgroundColor: WidgetStateProperty.resolveWith((states) {
@@ -83,6 +85,7 @@ class AppTheme {
         ),
       ),
 
+      // スイッチテーマ（CupertinoStyle カプセル型）
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.all(Colors.white),
         trackColor: WidgetStateProperty.resolveWith((states) {
@@ -93,6 +96,7 @@ class AppTheme {
         }),
       ),
 
+      // スライダーテーマ
       sliderTheme: SliderThemeData(
         activeTrackColor: AppColors.flightOrange,
         inactiveTrackColor: palette.border,
@@ -105,14 +109,16 @@ class AppTheme {
         ),
       ),
 
-      bottomSheetTheme: const BottomSheetThemeData(
+      // ダイアログ・ボトムシートテーマ
+      bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: Colors.transparent,
         modalBackgroundColor: Colors.transparent,
-        shape: RoundedRectangleBorder(
+        shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
       ),
 
+      // テキストテーマ（Monospace & iOS HIG 融合）
       textTheme: TextTheme(
         headlineMedium: TextStyle(
           color: palette.textPrimary,

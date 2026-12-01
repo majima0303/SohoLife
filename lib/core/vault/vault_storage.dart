@@ -8,7 +8,7 @@ import 'package:path_provider/path_provider.dart';
 /// `spec_core-v2.md` 確定仕様に100%準拠。
 /// 完全オフライン完結。データを9つのVault領域に分割・管理。
 class VaultStorage {
-  // 9つのVault識別キー
+  // 9つのVault識別キー (標準定数)
   static const String vaultMeta = 'vault_meta';
   static const String vaultSettings = 'vault_settings';
   static const String vaultAttendance = 'vault_attendance';
@@ -18,6 +18,17 @@ class VaultStorage {
   static const String vaultPayroll = 'vault_payroll';
   static const String vaultYearEndTax = 'vault_year_end_tax';
   static const String vaultTaxPayments = 'vault_tax_payments';
+
+  // 互換用エイリアス定数
+  static const String keyMeta = vaultMeta;
+  static const String keySettings = vaultSettings;
+  static const String keyAttendance = vaultAttendance;
+  static const String keyExpenses = vaultExpenses;
+  static const String keyFixedCosts = vaultFixedCosts;
+  static const String keySales = vaultSales;
+  static const String keyPayroll = vaultPayroll;
+  static const String keyYearEndTax = vaultYearEndTax;
+  static const String keyTaxPayments = vaultTaxPayments;
 
   static const List<String> allVaultKeys = [
     vaultMeta,

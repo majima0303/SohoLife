@@ -1,6 +1,8 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../theme/app_colors.dart';
+import '../../features/settings/settings_provider.dart';
 
 /// 🛩️ SOHO LIFE 共通アコーディオン型コックピットモジュールカード UI
 /// 
@@ -9,7 +11,8 @@ import '../theme/app_colors.dart';
 /// - 未完了タスク自動強調 (hasPendingTask == true): 枠線フライトオレンジ (0xFFF18F01, 1.5pt) 化
 /// - 開閉トグル ＋ 常時アクションバー (カード下部固定)
 /// - iOS風 Inset Grouped 角丸カード (borderRadius: 16)
-class CockpitModuleCard extends StatefulWidget {
+/// - UIテーマ設定 (Navy, OLED, Slate, Clean Light, System) にリアルタイム完全同調
+class CockpitModuleCard extends ConsumerStatefulWidget {
   final String title;
   final String mainSummary;
   final Widget icon;
@@ -32,10 +35,10 @@ class CockpitModuleCard extends StatefulWidget {
   });
 
   @override
-  State<CockpitModuleCard> createState() => _CockpitModuleCardState();
+  ConsumerState<CockpitModuleCard> createState() => _CockpitModuleCardState();
 }
 
-class _CockpitModuleCardState extends State<CockpitModuleCard> {
+class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
   late bool _isExpanded;
 
   @override
@@ -45,8 +48,7 @@ class _CockpitModuleCardState extends State<CockpitModuleCard> {
     _isExpanded = widget.hasPendingTask;
   }
 
-  @override
-  void didUpdateWidget(covariant CockpitModuleCard oldWidget) {
+  @override  void didUpdateWidget(covariant CockpitModuleCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.hasPendingTask && !oldWidget.hasPendingTask) {
       setState(() {
@@ -57,16 +59,19 @@ class _CockpitModuleCardState extends State<CockpitModuleCard> {
 
   @override
   Widget build(BuildContext context) {
-    // 未完了タスクありの場合はフライトオレンジ (1.5pt) 枠線強調
+    final themeMode = ref.watch(settingsProvider.select((s) => s.themeMode));
+    final palette = AppThemePalette.of(context, themeMode);
+
+    // 未完了タスクありの場合はフライトオレンジ (1.5pt) 枠線強調、通常時はテーマ枠線
     final borderColor = widget.hasPendingTask
         ? AppColors.flightOrange
-        : AppColors.borderNavy;
+        : palette.border;
     final borderWidth = widget.hasPendingTask ? 1.5 : 1.0;
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       decoration: BoxDecoration(
-        color: AppColors.cardNavy,
+        color: palette.card,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: borderColor, width: borderWidth),
         boxShadow: widget.hasPendingTask
@@ -106,8 +111,8 @@ class _CockpitModuleCardState extends State<CockpitModuleCard> {
                     Expanded(
                       child: Text(
                         widget.title,
-                        style: const TextStyle(
-                          color: AppColors.textPrimary,
+                        style: TextStyle(
+                          color: palette.textPrimary,
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
                           letterSpacing: -0.3,
@@ -118,8 +123,8 @@ class _CockpitModuleCardState extends State<CockpitModuleCard> {
                     // メイン数値サマリー (等幅 Monospace)
                     Text(
                       widget.mainSummary,
-                      style: const TextStyle(
-                        color: AppColors.textPrimary,
+                      style: TextStyle(
+                        color: palette.textPrimary,
                         fontSize: 17,
                         fontWeight: FontWeight.bold,
                         fontFamily: 'Monospace',
@@ -134,7 +139,7 @@ class _CockpitModuleCardState extends State<CockpitModuleCard> {
                           : Icons.keyboard_arrow_down_rounded,
                       color: widget.hasPendingTask
                           ? AppColors.flightOrange
-                          : AppColors.textSecondary,
+                          : palette.textSecondary,
                     ),
                   ],
                 ),
@@ -149,9 +154,9 @@ class _CockpitModuleCardState extends State<CockpitModuleCard> {
               secondChild: Container(
                 width: double.infinity,
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   border: Border(
-                    top: BorderSide(color: AppColors.borderNavy, width: 0.5),
+                    top: BorderSide(color: palette.border, width: 0.5),
                   ),
                 ),
                 child: Column(
@@ -240,10 +245,10 @@ class _CockpitModuleCardState extends State<CockpitModuleCard> {
                 width: double.infinity,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: const BoxDecoration(
-                  color: Color(0xFF132F4C),
+                decoration: BoxDecoration(
+                  color: palette.background.withOpacity(0.6),
                   border: Border(
-                    top: BorderSide(color: AppColors.borderNavy, width: 0.8),
+                    top: BorderSide(color: palette.border, width: 0.8),
                   ),
                 ),
                 child: Row(

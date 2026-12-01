@@ -1,12 +1,18 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../attendance/attendance_module.dart';
 import 'module_type.dart';
 import 'soho_module.dart';
 
 /// 🔌 プラグインモジュール レジストリ Notifier
+/// 
+/// アプリ起動時に実装済みモジュール (AttendanceModule 等) を初期レジストリとして登録。
 class ModuleRegistryNotifier extends StateNotifier<Map<ModuleType, SohoModule>> {
-  ModuleRegistryNotifier() : super({});
+  ModuleRegistryNotifier()
+      : super({
+          ModuleType.attendance: const AttendanceModule(),
+        });
 
-  /// モジュールの登録
+  /// モジュールの動的登録
   void registerModule(SohoModule module) {
     state = {...state, module.type: module};
   }

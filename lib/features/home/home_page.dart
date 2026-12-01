@@ -2,7 +2,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
-// import '../../core/theme/app_theme.dart';
+import '../../core/theme/app_theme.dart';
 import '../settings/module_registry_provider.dart';
 import '../settings/module_type.dart';
 import '../settings/settings_page.dart';
@@ -16,7 +16,7 @@ class HomePage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
     final registry = ref.watch(moduleRegistryProvider);
-    final palette = AppThemePalette.fromMode(settings.themeMode);
+    final palette = AppThemePalette.of(context, settings.themeMode);
 
     // 有効化されているモジュールリストの抽出
     final activeModules = ModuleType.values
