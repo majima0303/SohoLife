@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'module_type.dart';
+import '../constants/module_type.dart';
 
 /// 🔌 全機能モジュールが実装すべき共通プラグインインターフェース
 abstract class SohoModule {

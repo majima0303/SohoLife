@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
-import '../settings/module_registry_provider.dart';
-import '../settings/module_type.dart';
+import '../../core/module/module_registry_provider.dart';
+import '../../core/constants/module_type.dart';
 import '../settings/settings_page.dart';
 import '../settings/settings_provider.dart';
 

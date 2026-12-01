@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import '../settings/module_type.dart';
-import '../settings/soho_module.dart';
+import '../../core/constants/module_type.dart';
+import '../../core/module/soho_module.dart';
 import 'attendance_detail_page.dart';
 import 'attendance_home_card.dart';
 import 'attendance_settings_section.dart';

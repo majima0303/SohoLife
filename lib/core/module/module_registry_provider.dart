@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../attendance/attendance_module.dart';
-import 'module_type.dart';
+import '../../features/attendance/attendance_module.dart';
+import '../constants/module_type.dart';
 import 'soho_module.dart';
 
 /// 🔌 プラグインモジュール レジストリ Notifier

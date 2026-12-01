@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
-import 'module_registry_provider.dart';
-import 'module_type.dart';
+import '../../core/module/module_registry_provider.dart';
+import '../../core/constants/module_type.dart';
 import 'settings_provider.dart';
 
 /// ⚙️ SOHO LIFE コックピットプラグイン設定画面 UI

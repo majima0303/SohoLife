@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/vault/vault_storage.dart';
-import 'module_type.dart';
+import '../../core/constants/module_type.dart';
 
 /// 🏢 運営形態モード Enum
 enum BusinessMode {
