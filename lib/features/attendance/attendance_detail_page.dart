@@ -4,19 +4,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_theme.dart';
 import '../settings/settings_provider.dart';
 import 'attendance_bottom_sheet.dart';
 import 'attendance_model.dart';
 import 'attendance_provider.dart';
+import 'batch_schedule_dialog.dart';
 
-/// 📅 勤怠明細 ＆ 月次集計詳細画面 UI
+/// 📅 勤怠明細 ＆ 月次集計詳細画面 UI (spec_attendance-v5.md 確定仕様100%準拠)
 /// 
-/// `spec_attendance-v2.md` 確定仕様に100%準拠。
-/// - 月選択ピッカー（前月 / 次月切り替え ＆ ドラムロールダイアログ）
-/// - 月次統計サマリー（総純労働時間、総稼働日数、平均労働時間、総休憩時間、課金対象工数率）
-/// - 月間全日付のリストビュー / カレンダー明細表示
-/// - 日付タップによる `AttendanceBottomSheet`（打刻修正・工数調整）の起動
+/// - UIテーマへ完全動的同調。
+/// - 月選択ヘッダー ＆ 前月・次月切り替えドラムロールモーダル。
+/// - 月次KPIサマリー（予定合計, 実績合計, 予実差異, 実出勤日数, 有休消化日数）。
+/// - 事前カレンダー枠（1日〜末日）日別予実統合リスト。
+/// - 勤務区分（AttendanceDayType）別カラフルバッジ表示。
+/// - 右上 [ ⚡ 予定一括 ] ボタンによる BatchScheduleDialog 起動。
+/// - Riverpod post-frame callback による安全なカレンダー枠自動補完。
 class AttendanceDetailPage extends ConsumerStatefulWidget {
   const AttendanceDetailPage({super.key});
 
@@ -33,17 +35,35 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     super.initState();
     final now = DateTime.now();
     _selectedMonth = DateTime(now.year, now.month, 1);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _ensureMonthRecords();
+    });
+  }
+
+  void _ensureMonthRecords() {
+    if (!mounted) return;
+    ref
+        .read(attendanceProvider.notifier)
+        .ensureMonthRecordsExist(_selectedMonth);
   }
 
   void _previousMonth() {
     setState(() {
-      _selectedMonth = DateTime(_selectedMonth.year, _selectedMonth.month - 1, 1);
+      _selectedMonth =
+          DateTime(_selectedMonth.year, _selectedMonth.month - 1, 1);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _ensureMonthRecords();
     });
   }
 
   void _nextMonth() {
     setState(() {
-      _selectedMonth = DateTime(_selectedMonth.year, _selectedMonth.month + 1, 1);
+      _selectedMonth =
+          DateTime(_selectedMonth.year, _selectedMonth.month + 1, 1);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _ensureMonthRecords();
     });
   }
 
@@ -52,68 +72,90 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     final attendanceMap = ref.watch(attendanceProvider);
     final settings = ref.watch(attendanceSettingsProvider);
     final themeMode = ref.watch(settingsProvider.select((s) => s.themeMode));
-    final palette = AppThemePalette.fromMode(themeMode);
+    final palette = AppThemePalette.of(context, themeMode);
 
-    final daysInMonth = DateTime(_selectedMonth.year, _selectedMonth.month + 1, 0).day;
+    final daysInMonth =
+        DateTime(_selectedMonth.year, _selectedMonth.month + 1, 0).day;
 
     // 月間レコードの抽出 ＆ 集計計算
-    final List<AttendanceRecord> monthlyRecords = [];
+    double totalExpectedHours = 0.0;
     double totalNetHours = 0.0;
-    double totalBreakHours = 0.0;
     int workDaysCount = 0;
-    double totalBillableHours = 0.0;
+    double paidLeaveDaysCount = 0.0;
 
     for (int day = 1; day <= daysInMonth; day++) {
       final dateKey =
           '${_selectedMonth.year}-${_selectedMonth.month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
       final record = attendanceMap[dateKey];
       if (record != null) {
-        monthlyRecords.add(record);
-        final net = record.calculateNetWorkHours(roundingUnit: settings.roundingUnit);
+        totalExpectedHours += record.expectedHours;
+        final net =
+            record.calculateNetWorkHours(roundingUnit: settings.roundingUnit);
         if (net > 0) {
           totalNetHours += net;
           workDaysCount++;
-          totalBreakHours += record.breakHours;
-
-          // 課金対象工数の集計
-          for (final alloc in record.allocations) {
-            final preset = settings.taskPresets.firstWhere(
-              (p) => p.id == alloc.taskPresetId,
-              orElse: () => TaskPreset(id: '', name: '', isBillable: false),
-            );
-            if (preset.isBillable) {
-              totalBillableHours += alloc.hours;
-            }
-          }
+        }
+        if (record.dayType == AttendanceDayType.paidLeave) {
+          paidLeaveDaysCount += 1.0;
+        } else if (record.dayType == AttendanceDayType.halfPaidLeave) {
+          paidLeaveDaysCount += 0.5;
         }
       }
     }
 
-    final avgHoursPerDay = workDaysCount > 0 ? totalNetHours / workDaysCount : 0.0;
-    final billableRatio = totalNetHours > 0 ? (totalBillableHours / totalNetHours * 100) : 0.0;
+    final varianceHours = totalNetHours - totalExpectedHours;
 
     return Scaffold(
       backgroundColor: palette.background,
       appBar: AppBar(
-        title: const Text(
+        title: Text(
           '📌 勤怠月次集計・明細一覧',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-        ),
-        backgroundColor: palette.card.withOpacity(0.85),
-        elevation: 0,
-        flexibleSpace: ClipRect(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-            child: Container(color: Colors.transparent),
+          style: TextStyle(
+            color: palette.textPrimary,
+            fontWeight: FontWeight.bold,
+            fontSize: 18,
+            letterSpacing: -0.3,
           ),
         ),
+        iconTheme: IconThemeData(color: palette.textPrimary),
+        backgroundColor: palette.card.withOpacity(0.85),
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.flightOrange,
+                foregroundColor: Colors.white,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: () {
+                showDialog(
+                  context: context,
+                  builder: (_) => BatchScheduleDialog(targetMonth: _selectedMonth),
+                );
+              },
+              icon: const Icon(Icons.bolt_rounded, size: 16),
+              label: const Text(
+                '予定一括',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
       body: ListView(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         children: [
-          // ==========================================
           // 1. 月選択ヘッダーバー
-          // ==========================================
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
@@ -134,7 +176,8 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                   onTap: () => _showMonthPicker(context, palette),
                   borderRadius: BorderRadius.circular(8),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     child: Row(
                       children: [
                         const Icon(
@@ -172,9 +215,7 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
           ),
           const SizedBox(height: 16),
 
-          // ==========================================
           // 2. 月次統計 KPI グリッドカード
-          // ==========================================
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -189,7 +230,7 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      '月次サマリーメトリクス',
+                      '今月の勤務成績サマリー',
                       style: TextStyle(
                         color: palette.textSecondary,
                         fontSize: 12,
@@ -198,11 +239,12 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                       ),
                     ),
                     Text(
-                      '${settings.roundingUnit.label} 適用中',
+                      '${_selectedMonth.year}/${_selectedMonth.month.toString().padLeft(2, '0')}',
                       style: const TextStyle(
                         color: AppColors.flightOrange,
-                        fontSize: 11,
+                        fontSize: 12,
                         fontFamily: 'Monospace',
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
                   ],
@@ -213,39 +255,40 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                     Expanded(
                       child: _buildKpiTile(
                         palette: palette,
-                        label: '総実労働時間',
+                        label: '予定合計',
+                        value: '${totalExpectedHours.toStringAsFixed(1)}h',
+                        isPrimary: false,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _buildKpiTile(
+                        palette: palette,
+                        label: '実績合計',
                         value: '${totalNetHours.toStringAsFixed(1)}h',
                         isPrimary: true,
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _buildKpiTile(
-                        palette: palette,
-                        label: '稼働日数',
-                        value: '$workDaysCount日',
-                        isPrimary: false,
-                      ),
-                    ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 Row(
                   children: [
                     Expanded(
                       child: _buildKpiTile(
                         palette: palette,
-                        label: '日平均労働時間',
-                        value: '${avgHoursPerDay.toStringAsFixed(1)}h',
+                        label: '予実差異',
+                        value:
+                            '${varianceHours >= 0 ? "+" : ""}${varianceHours.toStringAsFixed(1)}h',
                         isPrimary: false,
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: _buildKpiTile(
                         palette: palette,
-                        label: '課金工数比率',
-                        value: '${billableRatio.toStringAsFixed(0)}%',
+                        label: '出勤 / 有休',
+                        value: '$workDaysCount日 / ${paidLeaveDaysCount.toStringAsFixed(1)}日',
                         isPrimary: false,
                       ),
                     ),
@@ -256,14 +299,12 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
           ),
           const SizedBox(height: 20),
 
-          // ==========================================
-          // 3. 日別明細リスト（全暦日表示）
-          // ==========================================
+          // 3. 日別予実統合リスト
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                '📅 日別打刻明細リスト',
+                '日別予実統合明細',
                 style: TextStyle(
                   color: palette.textPrimary,
                   fontSize: 15,
@@ -287,11 +328,16 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
             final dateObj = DateTime(_selectedMonth.year, _selectedMonth.month, day);
             final dateKey =
                 '${_selectedMonth.year}-${_selectedMonth.month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
-            
+
             final record = attendanceMap[dateKey];
-            final netHours = record?.calculateNetWorkHours(roundingUnit: settings.roundingUnit) ?? 0.0;
-            final isWeekend = dateObj.weekday == DateTime.saturday || dateObj.weekday == DateTime.sunday;
-            final isToday = DateFormat('yyyy-MM-dd').format(DateTime.now()) == dateKey;
+            final netHours =
+                record?.calculateNetWorkHours(roundingUnit: settings.roundingUnit) ?? 0.0;
+            final expectedHours = record?.expectedHours ?? 0.0;
+            final dayType = record?.dayType ?? AttendanceDayType.work;
+            final isWeekend =
+                dateObj.weekday == DateTime.saturday || dateObj.weekday == DateTime.sunday;
+            final isToday =
+                DateFormat('yyyy-MM-dd').format(DateTime.now()) == dateKey;
 
             final weekdayStr = ['月', '火', '水', '木', '金', '土', '日'][dateObj.weekday - 1];
 
@@ -312,14 +358,13 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                 ),
               ),
               child: ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
                 leading: Container(
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(
-                    color: isWeekend
-                        ? palette.background
-                        : palette.card,
+                    color: isWeekend ? palette.background : palette.card,
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
                       color: dateObj.weekday == DateTime.sunday
@@ -354,7 +399,7 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                                   ? AppColors.infoBlue
                                   : palette.textSecondary),
                           fontSize: 10,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
                     ],
@@ -362,68 +407,36 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                 ),
                 title: Row(
                   children: [
+                    _buildDayTypeBadge(dayType, palette),
+                    const SizedBox(width: 8),
                     Text(
-                      record?.clockIn != null
-                          ? DateFormat('HH:mm').format(record!.clockIn!)
-                          : '--:--',
+                      expectedHours > 0.0
+                          ? '予定: ${expectedHours.toStringAsFixed(1)}h'
+                          : '予定: 未設定',
                       style: TextStyle(
-                        color: record?.clockIn != null
+                        color: expectedHours > 0.0
                             ? palette.textPrimary
                             : palette.textSecondary,
-                        fontSize: 14,
+                        fontSize: 12,
                         fontFamily: 'Monospace',
-                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                    Text(
-                      ' 〜 ',
-                      style: TextStyle(color: palette.textSecondary, fontSize: 12),
-                    ),
-                    Text(
-                      record?.clockOut != null
-                          ? DateFormat('HH:mm').format(record!.clockOut!)
-                          : '--:--',
-                      style: TextStyle(
-                        color: record?.clockOut != null
-                            ? palette.textPrimary
-                            : palette.textSecondary,
-                        fontSize: 14,
-                        fontFamily: 'Monospace',
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    if (record?.isClockedIn ?? false) ...[
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: AppColors.flightOrange,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: const Text(
-                          '勤務中',
-                          style: TextStyle(
-                            color: Colors.black,
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ],
                   ],
                 ),
-                subtitle: Text(
-                  record?.memo != null && record!.memo!.isNotEmpty
-                      ? '📝 ${record.memo}'
-                      : (record?.allocations.isNotEmpty ?? false
-                          ? '📊 工数配分あり (${record!.allocations.length}件)'
-                          : '休憩 ${record?.breakHours.toStringAsFixed(1) ?? "1.0"}h'),
-                  style: TextStyle(
-                    color: palette.textSecondary,
-                    fontSize: 12,
+                subtitle: Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    record?.clockIn != null
+                        ? '打刻: ${DateFormat('HH:mm').format(record!.clockIn!)} ~ ${record.clockOut != null ? DateFormat('HH:mm').format(record.clockOut!) : "--:--"}'
+                        : '未打刻',
+                    style: TextStyle(
+                      color: record?.clockIn != null
+                          ? palette.textPrimary
+                          : palette.textSecondary,
+                      fontSize: 12,
+                      fontFamily: 'Monospace',
+                    ),
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                 ),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -434,14 +447,14 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                         color: netHours > 0
                             ? AppColors.flightOrange
                             : palette.textSecondary,
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
                         fontFamily: 'Monospace',
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
                       ),
                     ),
                     const SizedBox(width: 4),
                     Icon(
-                      Icons.chevron_right_rounded,
+                      Icons.edit_note_rounded,
                       color: palette.textSecondary,
                       size: 20,
                     ),
@@ -509,6 +522,55 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     );
   }
 
+  Widget _buildDayTypeBadge(AttendanceDayType type, AppThemePalette palette) {
+    Color bg;
+    Color fg;
+
+    switch (type) {
+      case AttendanceDayType.paidLeave:
+        bg = AppColors.successGreen.withOpacity(0.15);
+        fg = AppColors.successGreen;
+        break;
+      case AttendanceDayType.halfPaidLeave:
+        bg = AppColors.infoBlue.withOpacity(0.15);
+        fg = AppColors.infoBlue;
+        break;
+      case AttendanceDayType.specialLeave:
+        bg = AppColors.flightOrange.withOpacity(0.15);
+        fg = AppColors.flightOrange;
+        break;
+      case AttendanceDayType.legalHoliday:
+        bg = palette.border.withOpacity(0.5);
+        fg = palette.textSecondary;
+        break;
+      case AttendanceDayType.absent:
+        bg = AppColors.errorRed.withOpacity(0.15);
+        fg = AppColors.errorRed;
+        break;
+      case AttendanceDayType.work:
+      default:
+        bg = palette.border.withOpacity(0.3);
+        fg = palette.textSecondary;
+        break;
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        type.label,
+        style: TextStyle(
+          color: fg,
+          fontSize: 10,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
+  }
+
   void _showMonthPicker(BuildContext context, AppThemePalette palette) {
     showModalBottomSheet(
       context: context,
@@ -522,7 +584,8 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
           child: Column(
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 decoration: BoxDecoration(
                   border: Border(bottom: BorderSide(color: palette.border)),
                 ),
@@ -552,13 +615,17 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
               ),
               Expanded(
                 child: CupertinoDatePicker(
-                  mode: CupertinoDatePickerMode.date,
+                  mode: CupertinoDatePickerMode.monthYear ,
                   initialDateTime: _selectedMonth,
                   maximumDate: DateTime.now().add(const Duration(days: 365)),
                   minimumDate: DateTime(2020, 1, 1),
                   onDateTimeChanged: (newDate) {
                     setState(() {
-                      _selectedMonth = DateTime(newDate.year, newDate.month, 1);
+                      _selectedMonth =
+                          DateTime(newDate.year, newDate.month, 1);
+                    });
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      _ensureMonthRecords();
                     });
                   },
                 ),

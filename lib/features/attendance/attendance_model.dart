@@ -15,33 +15,82 @@ enum TimeRoundingUnit {
   }
 }
 
-/// 📊 案件別工数配分
+/// 📅 勤務区分 Enum
+enum AttendanceDayType {
+  work('work', '通常勤務', 8.0),
+  paidLeave('paidLeave', '有給休暇', 8.0),
+  halfPaidLeave('halfPaidLeave', '半日有休', 4.0),
+  specialLeave('specialLeave', '特別休暇', 8.0),
+  legalHoliday('legalHoliday', '公休・休日', 0.0),
+  absent('absent', '欠勤', 0.0);
+
+  const AttendanceDayType(this.code, this.label, this.defaultHours);
+  final String code;
+  final String label;
+  final double defaultHours;
+
+  factory AttendanceDayType.fromCode(String? code) {
+    return AttendanceDayType.values.firstWhere(
+      (e) => e.code == code,
+      orElse: () => AttendanceDayType.work,
+    );
+  }
+}
+
+/// 🏢 案件データソース識別 Enum
+enum TaskSourceType {
+  preset, // 設定画面の案件プリセットマスタ
+  sales,  // 売上モジュールの案件データ
+}
+
+/// 📊 案件別工数配分モデル
 class TaskAllocation {
-  final String taskPresetId;
+  final String taskId;
+  final TaskSourceType sourceType;
+  final String taskName;
+  final bool isBillable;
   final double hours;
 
   TaskAllocation({
-    required this.taskPresetId,
+    required this.taskId,
+    this.sourceType = TaskSourceType.preset,
+    this.taskName = '',
+    this.isBillable = true,
     required this.hours,
   });
 
   TaskAllocation copyWith({
-    String? taskPresetId,
+    String? taskId,
+    TaskSourceType? sourceType,
+    String? taskName,
+    bool? isBillable,
     double? hours,
   }) {
     return TaskAllocation(
-      taskPresetId: taskPresetId ?? this.taskPresetId,
+      taskId: taskId ?? this.taskId,
+      sourceType: sourceType ?? this.sourceType,
+      taskName: taskName ?? this.taskName,
+      isBillable: isBillable ?? this.isBillable,
       hours: hours ?? this.hours,
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'taskPresetId': taskPresetId,
+        'taskId': taskId,
+        'sourceType': sourceType.name,
+        'taskName': taskName,
+        'isBillable': isBillable,
         'hours': hours,
       };
 
   factory TaskAllocation.fromJson(Map<String, dynamic> json) => TaskAllocation(
-        taskPresetId: json['taskPresetId'] ?? '',
+        taskId: json['taskId'] as String? ?? json['taskPresetId'] as String? ?? '',
+        sourceType: TaskSourceType.values.firstWhere(
+          (e) => e.name == json['sourceType'],
+          orElse: () => TaskSourceType.preset,
+        ),
+        taskName: json['taskName'] as String? ?? '',
+        isBillable: json['isBillable'] as bool? ?? true,
         hours: (json['hours'] as num?)?.toDouble() ?? 0.0,
       );
 }
@@ -77,9 +126,9 @@ class TaskPreset {
       };
 
   factory TaskPreset.fromJson(Map<String, dynamic> json) => TaskPreset(
-        id: json['id'] ?? '',
-        name: json['name'] ?? '',
-        isBillable: json['isBillable'] ?? true,
+        id: json['id'] as String? ?? '',
+        name: json['name'] as String? ?? '',
+        isBillable: json['isBillable'] as bool? ?? true,
       );
 }
 
@@ -97,6 +146,20 @@ class GpsPreset {
     this.radiusMeters = 100.0,
   });
 
+  GpsPreset copyWith({
+    String? name,
+    double? latitude,
+    double? longitude,
+    double? radiusMeters,
+  }) {
+    return GpsPreset(
+      name: name ?? this.name,
+      latitude: latitude ?? this.latitude,
+      longitude: longitude ?? this.longitude,
+      radiusMeters: radiusMeters ?? this.radiusMeters,
+    );
+  }
+
   Map<String, dynamic> toJson() => {
         'name': name,
         'latitude': latitude,
@@ -105,7 +168,7 @@ class GpsPreset {
       };
 
   factory GpsPreset.fromJson(Map<String, dynamic> json) => GpsPreset(
-        name: json['name'] ?? '',
+        name: json['name'] as String? ?? '',
         latitude: (json['latitude'] as num?)?.toDouble() ?? 0.0,
         longitude: (json['longitude'] as num?)?.toDouble() ?? 0.0,
         radiusMeters: (json['radiusMeters'] as num?)?.toDouble() ?? 100.0,
@@ -156,37 +219,54 @@ class AttendanceSettings {
       };
 
   factory AttendanceSettings.fromJson(Map<String, dynamic> json) => AttendanceSettings(
-        autoPrefix: json['autoPrefix'] ?? 'ATT-',
-        roundingUnit: TimeRoundingUnit.fromValue((json['roundingUnit'] as num?)?.toDouble() ?? 0.1),
+        autoPrefix: json['autoPrefix'] as String? ?? 'ATT-',
+        roundingUnit: TimeRoundingUnit.fromValue(
+          (json['roundingUnit'] as num?)?.toDouble() ?? 0.1,
+        ),
         defaultShiftHours: (json['defaultShiftHours'] as num?)?.toDouble() ?? 8.0,
-        gpsLocation: json['gpsLocation'] != null ? GpsPreset.fromJson(Map<String, dynamic>.from(json['gpsLocation'])) : null,
-        taskPresets: (json['taskPresets'] as List?)?.map((t) => TaskPreset.fromJson(Map<String, dynamic>.from(t))).toList(),
+        gpsLocation: json['gpsLocation'] != null
+            ? GpsPreset.fromJson(Map<String, dynamic>.from(json['gpsLocation'] as Map))
+            : null,
+        taskPresets: (json['taskPresets'] as List?)
+            ?.map((t) => TaskPreset.fromJson(Map<String, dynamic>.from(t as Map)))
+            .toList(),
       );
 }
 
-/// 📅 勤怠明細レコード
+/// 📅 勤怠明細レコード (spec_attendance-v5.md 確定仕様準拠)
 class AttendanceRecord {
+  final String id;
   final String dateKey; // YYYY-MM-DD
+  final AttendanceDayType dayType;
+  final double expectedHours; // 初期値: 0.0 (手動設定または一括設定前は0.0h)
   final DateTime? clockIn;
   final DateTime? clockOut;
   final double breakHours;
-  final double expectedHours;
   final bool isOvernight;
   final List<TaskAllocation> allocations;
+  final String? siteId;
+  final String? siteLabel;
+  final bool isAutoClockedIn;
   final String? memo;
 
   AttendanceRecord({
+    String? id,
     required this.dateKey,
+    this.dayType = AttendanceDayType.work,
+    this.expectedHours = 0.0, // 未設定時は 0.0h (無条件8.0h固定生成を廃止)
     this.clockIn,
     this.clockOut,
     this.breakHours = 1.0,
-    this.expectedHours = 8.0,
     this.isOvernight = false,
     List<TaskAllocation>? allocations,
+    this.siteId,
+    this.siteLabel,
+    this.isAutoClockedIn = false,
     this.memo,
-  }) : allocations = allocations ?? [];
+  })  : id = id ?? 'ATT-${dateKey.replaceAll("-", "")}',
+        allocations = allocations ?? [];
 
-  /// 端数丸め対応の実労働時間計算（出勤切り上げ・退勤切り捨て方式）
+  /// 出勤切り上げ・退勤切り捨ての実労働時間計算
   double calculateNetWorkHours({TimeRoundingUnit roundingUnit = TimeRoundingUnit.pointOne}) {
     if (clockIn == null || clockOut == null) return 0.0;
 
@@ -233,49 +313,71 @@ class AttendanceRecord {
   bool get isClockedIn => clockIn != null && clockOut == null;
 
   AttendanceRecord copyWith({
+    String? id,
     String? dateKey,
+    AttendanceDayType? dayType,
+    double? expectedHours,
     DateTime? clockIn,
     DateTime? clockOut,
+    bool clearClockIn = false,
+    bool clearClockOut = false,
     double? breakHours,
-    double? expectedHours,
     bool? isOvernight,
     List<TaskAllocation>? allocations,
+    String? siteId,
+    String? siteLabel,
+    bool? isAutoClockedIn,
     String? memo,
   }) {
     return AttendanceRecord(
+      id: id ?? this.id,
       dateKey: dateKey ?? this.dateKey,
-      clockIn: clockIn ?? this.clockIn,
-      clockOut: clockOut ?? this.clockOut,
-      breakHours: breakHours ?? this.breakHours,
+      dayType: dayType ?? this.dayType,
       expectedHours: expectedHours ?? this.expectedHours,
+      clockIn: clearClockIn ? null : (clockIn ?? this.clockIn),
+      clockOut: clearClockOut ? null : (clockOut ?? this.clockOut),
+      breakHours: breakHours ?? this.breakHours,
       isOvernight: isOvernight ?? this.isOvernight,
       allocations: allocations ?? List.from(this.allocations),
+      siteId: siteId ?? this.siteId,
+      siteLabel: siteLabel ?? this.siteLabel,
+      isAutoClockedIn: isAutoClockedIn ?? this.isAutoClockedIn,
       memo: memo ?? this.memo,
     );
   }
 
   Map<String, dynamic> toJson() => {
+        'id': id,
         'dateKey': dateKey,
+        'dayType': dayType.code,
+        'expectedHours': expectedHours,
         'clockIn': clockIn?.toIso8601String(),
         'clockOut': clockOut?.toIso8601String(),
         'breakHours': breakHours,
-        'expectedHours': expectedHours,
         'isOvernight': isOvernight,
         'allocations': allocations.map((a) => a.toJson()).toList(),
+        'siteId': siteId,
+        'siteLabel': siteLabel,
+        'isAutoClockedIn': isAutoClockedIn,
         'memo': memo,
       };
 
   factory AttendanceRecord.fromJson(Map<String, dynamic> json) => AttendanceRecord(
-        dateKey: json['dateKey'] ?? DateFormat('yyyy-MM-dd').format(DateTime.now()),
-        clockIn: json['clockIn'] != null ? DateTime.tryParse(json['clockIn']) : null,
-        clockOut: json['clockOut'] != null ? DateTime.tryParse(json['clockOut']) : null,
+        id: json['id'] as String?,
+        dateKey: json['dateKey'] as String? ?? DateFormat('yyyy-MM-dd').format(DateTime.now()),
+        dayType: AttendanceDayType.fromCode(json['dayType'] as String?),
+        expectedHours: (json['expectedHours'] as num?)?.toDouble() ?? 0.0,
+        clockIn: json['clockIn'] != null ? DateTime.tryParse(json['clockIn'] as String) : null,
+        clockOut: json['clockOut'] != null ? DateTime.tryParse(json['clockOut'] as String) : null,
         breakHours: (json['breakHours'] as num?)?.toDouble() ?? 1.0,
-        expectedHours: (json['expectedHours'] as num?)?.toDouble() ?? 8.0,
-        isOvernight: json['isOvernight'] ?? false,
+        isOvernight: json['isOvernight'] as bool? ?? false,
         allocations: (json['allocations'] as List?)
-                ?.map((item) => TaskAllocation.fromJson(Map<String, dynamic>.from(item)))
+                ?.map((item) => TaskAllocation.fromJson(Map<String, dynamic>.from(item as Map)))
                 .toList() ??
             [],
-        memo: json['memo'],
+        siteId: json['siteId'] as String?,
+        siteLabel: json['siteLabel'] as String?,
+        isAutoClockedIn: json['isAutoClockedIn'] as bool? ?? false,
+        memo: json['memo'] as String?,
       );
 }

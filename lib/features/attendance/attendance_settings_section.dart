@@ -38,7 +38,7 @@ class _AttendanceSettingsSectionState
     final settings = ref.watch(attendanceSettingsProvider);
     final notifier = ref.read(attendanceSettingsProvider.notifier);
     final themeMode = ref.watch(settingsProvider.select((s) => s.themeMode));
-    final palette = AppThemePalette.fromMode(themeMode);
+    final palette = AppThemePalette.of(context, themeMode);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -439,7 +439,7 @@ class _AttendanceSettingsSectionState
     GpsPreset? existingGps,
   ) {
     final nameController =
-        TextEditingController(text: existingGps?.name ?? '本本来自宅オフィス');
+        TextEditingController(text: existingGps?.name ?? '自宅オフィス');
     final latController = TextEditingController(
         text: (existingGps?.latitude ?? 35.681237).toStringAsFixed(6));
     final lngController = TextEditingController(

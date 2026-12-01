@@ -1,9 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import '../../core/vault/vault_storage.dart';
 import 'attendance_model.dart';
 import 'attendance_repository.dart';
 
-/// ⏱️ 勤怠打刻 ＆ 状態管理 Notifier
+/// 📅 勤怠データ状態管理 Notifier
 class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
   final AttendanceRepository _repository;
 
@@ -11,70 +12,174 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
     loadAttendance();
   }
 
-  /// 9-Vault ストレージからの全打刻レコード読み込み
+  /// Vaultから全勤怠レコードを読み込み
   Future<void> loadAttendance() async {
-    state = await _repository.loadAttendanceMap();
+    try {
+      final records = await _repository.loadAttendanceMap();
+      state = records;
+    } catch (_) {
+      state = {};
+    }
   }
 
-  /// 今日の dateKey (YYYY-MM-DD)
+  /// 今日の日付キー (YYYY-MM-DD)
   static String todayKey() => DateFormat('yyyy-MM-dd').format(DateTime.now());
 
-  /// 出勤打刻の実行
+  /// 当月全日のカレンダー枠レコードが存在しない場合、事前に0.0h（未設定）で一括補完生成
+  void ensureMonthRecordsExist(DateTime month) {
+    final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
+    bool needsUpdate = false;
+    final Map<String, AttendanceRecord> updatedMap = Map.from(state);
+
+    for (int day = 1; day <= daysInMonth; day++) {
+      final dateObj = DateTime(month.year, month.month, day);
+      final dateKey =
+          '${month.year}-${month.month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
+
+      if (!updatedMap.containsKey(dateKey)) {
+        needsUpdate = true;
+        final isWeekend = dateObj.weekday == DateTime.saturday ||
+            dateObj.weekday == DateTime.sunday;
+        
+        updatedMap[dateKey] = AttendanceRecord(
+          dateKey: dateKey,
+          dayType: isWeekend ? AttendanceDayType.legalHoliday : AttendanceDayType.work,
+          expectedHours: 0.0, // 未選択・未一括適用状態は0.0h
+          breakHours: 1.0,
+        );
+      }
+    }
+
+    if (needsUpdate) {
+      state = updatedMap;
+      _repository.saveAttendanceMap(updatedMap);
+    }
+  }
+
+  /// 平日の指定工数一括適用 (BatchScheduleDialog用)
+  Future<void> batchApplySchedule({
+    required DateTime targetMonth,
+    required double weekdayHours,
+    required bool overwriteExisting,
+  }) async {
+    final daysInMonth = DateTime(targetMonth.year, targetMonth.month + 1, 0).day;
+    final Map<String, AttendanceRecord> updatedMap = Map.from(state);
+
+    for (int day = 1; day <= daysInMonth; day++) {
+      final dateObj = DateTime(targetMonth.year, targetMonth.month, day);
+      final dateKey =
+          '${targetMonth.year}-${targetMonth.month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
+      final isWeekend = dateObj.weekday == DateTime.saturday ||
+          dateObj.weekday == DateTime.sunday;
+
+      final existing = updatedMap[dateKey];
+
+      if (isWeekend) {
+        // 土日祝は公休・0.0h
+        updatedMap[dateKey] = (existing ?? AttendanceRecord(dateKey: dateKey)).copyWith(
+          dayType: AttendanceDayType.legalHoliday,
+          expectedHours: 0.0,
+        );
+      } else {
+        // 平日
+        final hasCustomSetting = existing != null &&
+            (existing.dayType != AttendanceDayType.work || existing.expectedHours > 0.0);
+
+        if (!hasCustomSetting || overwriteExisting) {
+          updatedMap[dateKey] = (existing ?? AttendanceRecord(dateKey: dateKey)).copyWith(
+            dayType: AttendanceDayType.work,
+            expectedHours: weekdayHours,
+          );
+        }
+      }
+    }
+
+    state = updatedMap;
+    await _repository.saveAttendanceMap(updatedMap);
+  }
+
+  /// 出刻処理（リアルタイム / 時刻指定）
   Future<void> clockIn({DateTime? customTime}) async {
     final key = todayKey();
+    final now = customTime ?? DateTime.now();
     final existing = state[key] ?? AttendanceRecord(dateKey: key);
-    final updated = existing.copyWith(clockIn: customTime ?? DateTime.now());
-    state = {...state, key: updated};
-    await _repository.saveAttendanceMap(state);
+
+    final updated = existing.copyWith(
+      clockIn: now,
+      clearClockOut: true, // 出勤再押下時は退勤リセット
+    );
+
+    final newState = {...state, key: updated};
+    state = newState;
+    await _repository.saveAttendanceMap(newState);
   }
 
-  /// 退勤打刻の実行
+  /// 退勤処理（リアルタイム / 時刻指定）
   Future<void> clockOut({DateTime? customTime}) async {
     final key = todayKey();
+    final now = customTime ?? DateTime.now();
     final existing = state[key] ?? AttendanceRecord(dateKey: key);
-    final updated = existing.copyWith(clockOut: customTime ?? DateTime.now());
-    state = {...state, key: updated};
-    await _repository.saveAttendanceMap(state);
+
+    final clockInTime = existing.clockIn ?? now.subtract(const Duration(hours: 8));
+
+    final updated = existing.copyWith(
+      clockIn: clockInTime,
+      clockOut: now,
+    );
+
+    final newState = {...state, key: updated};
+    state = newState;
+    await _repository.saveAttendanceMap(newState);
   }
 
-  /// レコードの直接更新 (手動修正・工数配分変更)
+  /// 勤怠レコードの直接更新・保存
   Future<void> updateRecord(AttendanceRecord record) async {
-    state = {...state, record.dateKey: record};
-    await _repository.saveAttendanceMap(state);
+    final newState = {...state, record.dateKey: record};
+    state = newState;
+    await _repository.saveAttendanceMap(newState);
   }
 
-  /// レコードの削除
+  /// 指定日付のレコード削除
   Future<void> deleteRecord(String dateKey) async {
     final newState = Map<String, AttendanceRecord>.from(state);
     newState.remove(dateKey);
     state = newState;
-    await _repository.saveAttendanceMap(state);
+    await _repository.saveAttendanceMap(newState);
   }
 
-  /// 前日以前の退勤漏れ警告判定
+  /// 前日以前の退勤漏れ（未退勤）アラートチェック
   bool hasOvernightClockOutWarning() {
-    final yesterday = DateTime.now().subtract(const Duration(days: 1));
-    final key = DateFormat('yyyy-MM-dd').format(yesterday);
-    final rec = state[key];
-    return rec != null && rec.isClockedIn;
+    final todayStr = todayKey();
+    for (final entry in state.entries) {
+      if (entry.key != todayStr && entry.value.isClockedIn) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// 今日の勤怠レコードを取得（存在しなければ初期作成用オブジェクトを返却）
+  AttendanceRecord getTodayRecord() {
+    final key = todayKey();
+    return state[key] ?? AttendanceRecord(dateKey: key);
   }
 }
 
-/// 勤怠データ StateNotifierProvider
+/// 勤怠データ Riverpod プロバイダ
 final attendanceProvider =
     StateNotifierProvider<AttendanceNotifier, Map<String, AttendanceRecord>>((ref) {
   final repo = ref.watch(attendanceRepositoryProvider);
   return AttendanceNotifier(repo);
 });
 
-/// 今日の打刻ステータス判定 Provider
-final todayAttendanceProvider = Provider<AttendanceRecord?>((ref) {
+/// 今日の勤怠レコードを提供するセレクトプロバイダ
+final todayAttendanceProvider = Provider<AttendanceRecord>((ref) {
   final map = ref.watch(attendanceProvider);
-  final todayKey = AttendanceNotifier.todayKey();
-  return map[todayKey];
+  final key = AttendanceNotifier.todayKey();
+  return map[key] ?? AttendanceRecord(dateKey: key);
 });
 
-/// ⚙️ 勤怠設定管理 Notifier
+/// ⚙️ 勤怠設定状態管理 Notifier
 class AttendanceSettingsNotifier extends StateNotifier<AttendanceSettings> {
   final AttendanceRepository _repository;
 
@@ -82,61 +187,80 @@ class AttendanceSettingsNotifier extends StateNotifier<AttendanceSettings> {
     loadSettings();
   }
 
-  /// 設定の初期読み込み
+  /// Vaultから設定を読み込み
   Future<void> loadSettings() async {
-    state = await _repository.loadSettings();
+    try {
+      final settings = await _repository.loadSettings();
+      state = settings;
+    } catch (_) {
+      state = AttendanceSettings();
+    }
+  }
+
+  /// 勤怠設定全体の更新・保存
+  Future<void> updateSettings(AttendanceSettings settings) async {
+    state = settings;
+    await _repository.saveSettings(settings);
   }
 
   /// 自動採番キープレフィックスの更新
   Future<void> updateAutoPrefix(String prefix) async {
-    state = state.copyWith(autoPrefix: prefix);
-    await _repository.saveSettings(state);
-  }
-
-  /// 端数丸め単位の更新 (0.1h vs 0.5h)
-  Future<void> updateRoundingUnit(TimeRoundingUnit unit) async {
-    state = state.copyWith(roundingUnit: unit);
-    await _repository.saveSettings(state);
+    final updated = state.copyWith(autoPrefix: prefix);
+    state = updated;
+    await _repository.saveSettings(updated);
   }
 
   /// 標準シフト実労働時間の更新
   Future<void> updateDefaultShiftHours(double hours) async {
-    state = state.copyWith(defaultShiftHours: hours);
-    await _repository.saveSettings(state);
+    final updated = state.copyWith(defaultShiftHours: hours);
+    state = updated;
+    await _repository.saveSettings(updated);
   }
 
-  /// GPS 職場拠点プレセットの更新
-  Future<void> updateGpsLocation(GpsPreset gps) async {
-    state = state.copyWith(gpsLocation: gps);
-    await _repository.saveSettings(state);
-  }
-
-  /// 案件マスタプリセットの新規追加
+  /// 案件プリセットの追加
   Future<void> addTaskPreset(TaskPreset preset) async {
-    final list = [...state.taskPresets, preset];
-    state = state.copyWith(taskPresets: list);
-    await _repository.saveSettings(state);
+    final updatedList = List<TaskPreset>.from(state.taskPresets)..add(preset);
+    final updated = state.copyWith(taskPresets: updatedList);
+    state = updated;
+    await _repository.saveSettings(updated);
   }
 
-  /// 案件マスタプリセットの更新
+  /// 案件プリセットの更新
   Future<void> updateTaskPreset(TaskPreset preset) async {
-    final list = [
-      for (final p in state.taskPresets)
-        if (p.id == preset.id) preset else p
-    ];
-    state = state.copyWith(taskPresets: list);
-    await _repository.saveSettings(state);
+    final updatedList = state.taskPresets.map((p) => p.id == preset.id ? preset : p).toList();
+    final updated = state.copyWith(taskPresets: updatedList);
+    state = updated;
+    await _repository.saveSettings(updated);
   }
 
-  /// 案件マスタプリセットの削除
-  Future<void> deleteTaskPreset(String id) async {
-    final list = state.taskPresets.where((p) => p.id != id).toList();
-    state = state.copyWith(taskPresets: list);
-    await _repository.saveSettings(state);
+  /// 案件プリセットの削除
+  Future<void> deleteTaskPreset(String presetId) async {
+    final updatedList =
+        state.taskPresets.where((p) => p.id != presetId).toList();
+    final updated = state.copyWith(taskPresets: updatedList);
+    state = updated;
+    await _repository.saveSettings(updated);
+  }
+
+  /// 案件プリセット削除のエイリアス (互換性維持)
+  Future<void> removeTaskPreset(String presetId) async => deleteTaskPreset(presetId);
+
+  /// 丸め単位の更新
+  Future<void> updateRoundingUnit(TimeRoundingUnit unit) async {
+    final updated = state.copyWith(roundingUnit: unit);
+    state = updated;
+    await _repository.saveSettings(updated);
+  }
+
+  /// GPS拠点の更新
+  Future<void> updateGpsLocation(GpsPreset? location) async {
+    final updated = state.copyWith(gpsLocation: location);
+    state = updated;
+    await _repository.saveSettings(updated);
   }
 }
 
-/// 勤怠設定データ StateNotifierProvider
+/// 勤怠設定 Riverpod プロバイダ
 final attendanceSettingsProvider =
     StateNotifierProvider<AttendanceSettingsNotifier, AttendanceSettings>((ref) {
   final repo = ref.watch(attendanceRepositoryProvider);
