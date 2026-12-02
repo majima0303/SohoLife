@@ -131,7 +131,7 @@ enum ModuleType {
       case ModuleType.attendance:
         return true;
       case ModuleType.expense:
-        return false;
+        return true;
       case ModuleType.payroll:
         return false;
       case ModuleType.sales:
