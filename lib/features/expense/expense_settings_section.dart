@@ -1,19 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
-// import '../../core/theme/app_theme.dart';
+import '../../core/theme/app_theme.dart';
 import '../settings/settings_provider.dart';
 import 'expense_model.dart';
 import 'expense_provider.dart';
 
-/// ⚙️ 経費モジュール専用設定セクション (ExpenseSettingsSection)
+/// ⚙️ 経費モジュール専用設定セクション (ExpenseSettingsSection - spec_expense-v5.md 準拠)
 ///
-/// `spec_core-v3.md` ＆ `spec_expense-v3.md` 確定仕様に100%準拠。
 /// - 自動採番キープレフィックス (autoPrefix: 初期値 EXP-)
-/// - 定額固定費マスタ管理（追加・編集・論理削除、支払日/末日設定、立替初期値）
+/// - 定額固定費マスタ管理（当月末日スイッチ ON 時 payDay 即時クリア、削除時確認ダイアログ付き論理削除）
 /// - 優先精算モード設定 ('payroll': 給与同時 / 'individual': 個別)
-/// - 勘定科目マスタ選択肢の追加・削除管理
-/// - 5パターンUIテーマガバナンス対応 (AppThemePalette.fromMode)
+/// - 勘定科目マスタ管理 (使用済み科目の物理削除ロック・個人別非表示切り替え hiddenCategoryIds)
 class ExpenseSettingsSection extends ConsumerStatefulWidget {
   const ExpenseSettingsSection({super.key});
 
@@ -51,21 +49,12 @@ class _ExpenseSettingsSectionState
     final isCorporate = appSettings.businessMode == BusinessMode.corporate;
     final palette = AppThemePalette.fromMode(appSettings.themeMode);
 
-    // 論理削除されていない定額固定費マスタのみを抽出
-    final activeFixedCosts = fixedCostsMap.values
-        .where((fc) => !fc.isDeleted)
-        .toList();
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // 1. 自動採番プレフィックス ＆ 優先精算モード
         Card(
           color: palette.card,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: BorderSide(color: palette.border, width: 1.0),
-          ),
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(
@@ -92,14 +81,9 @@ class _ExpenseSettingsSectionState
                           TextFormField(
                             controller: _prefixController,
                             style: TextStyle(fontFamily: 'Monospace', fontSize: 13, color: palette.textPrimary),
-                            decoration: InputDecoration(
-                              filled: true,
-                              fillColor: palette.background,
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(8),
-                                borderSide: BorderSide(color: palette.border),
-                              ),
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            decoration: const InputDecoration(
+                              border: OutlineInputBorder(),
+                              contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                             ),
                             onChanged: (val) => settingsNotifier.updateAutoPrefix(val),
                           ),
@@ -114,18 +98,15 @@ class _ExpenseSettingsSectionState
                           children: [
                             Text('優先精算モード', style: TextStyle(fontSize: 11, color: palette.textSecondary)),
                             const SizedBox(height: 4),
-                            SizedBox(
-                              width: double.infinity,
-                              child: SegmentedButton<String>(
-                                segments: const [
-                                  ButtonSegment(value: 'payroll', label: Text('給与同時', style: TextStyle(fontSize: 11))),
-                                  ButtonSegment(value: 'individual', label: Text('個別', style: TextStyle(fontSize: 11))),
-                                ],
-                                selected: {expenseSettings.preferredSettlementMode},
-                                onSelectionChanged: (val) {
-                                  settingsNotifier.updatePreferredSettlementMode(val.first);
-                                },
-                              ),
+                            SegmentedButton<String>(
+                              segments: const [
+                                ButtonSegment(value: 'payroll', label: Text('給与同時', style: TextStyle(fontSize: 11))),
+                                ButtonSegment(value: 'individual', label: Text('個別', style: TextStyle(fontSize: 11))),
+                              ],
+                              selected: {expenseSettings.preferredSettlementMode},
+                              onSelectionChanged: (val) {
+                                settingsNotifier.updatePreferredSettlementMode(val.first);
+                              },
                             ),
                           ],
                         ),
@@ -142,10 +123,6 @@ class _ExpenseSettingsSectionState
         // 2. 定額固定費マスタ管理 (自動起票元)
         Card(
           color: palette.card,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: BorderSide(color: palette.border, width: 1.0),
-          ),
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(
@@ -177,7 +154,7 @@ class _ExpenseSettingsSectionState
                       style: TextStyle(fontSize: 11, color: AppColors.flightOrange),
                     ),
                   ),
-                if (activeFixedCosts.isEmpty)
+                if (fixedCostsMap.isEmpty)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     child: Text(
@@ -186,7 +163,7 @@ class _ExpenseSettingsSectionState
                     ),
                   )
                 else
-                  ...activeFixedCosts.map((fc) {
+                  ...fixedCostsMap.values.map((fc) {
                     return Container(
                       margin: const EdgeInsets.only(bottom: 8),
                       padding: const EdgeInsets.all(10),
@@ -207,8 +184,8 @@ class _ExpenseSettingsSectionState
                                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: palette.textPrimary),
                                 ),
                                 Text(
-                                  '${fc.category} | ${fc.vendor} | 毎月 ${fc.isMonthEnd ? "末日" : "${fc.payDay}日"} 引き落とし',
-                                  style: TextStyle(fontSize: 11, color: palette.textSecondary),
+                                  '${fc.displayCode} | ${fc.category} | ${fc.vendor} | 毎月 ${fc.isMonthEnd ? "末日" : "${fc.payDay}日"} 引落',
+                                  style: TextStyle(fontSize: 11, color: palette.textSecondary, fontFamily: 'Monospace'),
                                 ),
                               ],
                             ),
@@ -221,7 +198,7 @@ class _ExpenseSettingsSectionState
                               ),
                               IconButton(
                                 icon: const Icon(Icons.delete_outline, size: 18, color: AppColors.errorRed),
-                                onPressed: () => fixedCostsNotifier.deleteFixedCost(fc.id),
+                                onPressed: () => _showFixedCostDeleteDialog(context, fc, fixedCostsNotifier),
                               ),
                             ],
                           ),
@@ -235,20 +212,16 @@ class _ExpenseSettingsSectionState
         ),
         const SizedBox(height: 14),
 
-        // 3. 勘定科目マスタ選択肢の追加・管理
+        // 3. 勘定科目マスタ管理
         Card(
           color: palette.card,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: BorderSide(color: palette.border, width: 1.0),
-          ),
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  '📋 勘定科目マスタ管理',
+                  '📋 勘定科目マスタ管理 (参照整合性ガード付き)',
                   style: TextStyle(
                     color: AppColors.flightOrange,
                     fontWeight: FontWeight.bold,
@@ -256,35 +229,54 @@ class _ExpenseSettingsSectionState
                     fontFamily: 'Monospace',
                   ),
                 ),
+                const SizedBox(height: 8),
+                Text(
+                  '※使用実績のある科目は誤消去防止のため物理削除がロックされます。非表示切り替えを活用してください。',
+                  style: TextStyle(fontSize: 10, color: palette.textSecondary),
+                ),
                 const SizedBox(height: 10),
+
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
                   children: expenseSettings.categories.map((cat) {
-                    return Chip(
-                      label: Text(cat, style: TextStyle(fontSize: 12, color: palette.textPrimary)),
+                    final isHidden = expenseSettings.hiddenCategoryIds.contains(cat);
+
+                    return FilterChip(
+                      label: Text(
+                        cat,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isHidden ? palette.textSecondary : palette.textPrimary,
+                          decoration: isHidden ? TextDecoration.lineThrough : null,
+                        ),
+                      ),
+                      selected: !isHidden,
+                      selectedColor: AppColors.flightOrange.withOpacity(0.2),
                       backgroundColor: palette.background,
-                      deleteIcon: const Icon(Icons.cancel, size: 14),
-                      onDeleted: expenseSettings.categories.length > 1
-                          ? () => settingsNotifier.removeCategory(cat)
-                          : null,
+                      onSelected: (_) {
+                        settingsNotifier.toggleCategoryVisibility(cat);
+                      },
+                      avatar: isHidden
+                          ? const Icon(Icons.visibility_off_outlined, size: 14)
+                          : const Icon(Icons.visibility_outlined, size: 14, color: AppColors.flightOrange),
                     );
                   }).toList(),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
+
+                // 新規勘定科目追加
                 Row(
                   children: [
                     Expanded(
                       child: TextField(
                         controller: _newCategoryController,
                         style: TextStyle(fontSize: 12, color: palette.textPrimary),
-                        decoration: InputDecoration(
-                          hintText: '新しい勘定科目名',
+                        decoration: const InputDecoration(
+                          hintText: '新しい勘定科目名を追加',
                           isDense: true,
-                          filled: true,
-                          fillColor: palette.background,
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          border: OutlineInputBorder(),
+                          contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                         ),
                       ),
                     ),
@@ -317,7 +309,7 @@ class _ExpenseSettingsSectionState
     AppThemePalette palette,
   ) {
     final titleCtrl = TextEditingController(text: initial?.title ?? '');
-    final amountCtrl = TextEditingController(text: initial?.amount.toStringAsFixed(0) ?? '');
+    final amountCtrl = TextEditingController(text: initial != null && initial.amount > 0 ? initial.amount.toStringAsFixed(0) : '');
     final vendorCtrl = TextEditingController(text: initial?.vendor ?? '');
     final invoiceCtrl = TextEditingController(text: initial?.invoiceNumber ?? '');
     final payDayCtrl = TextEditingController(text: (initial?.payDay ?? 25).toString());
@@ -327,6 +319,7 @@ class _ExpenseSettingsSectionState
 
     final expenseSettings = ref.read(expenseSettingsProvider);
     final fixedCostsNotifier = ref.read(fixedCostsProvider.notifier);
+    final appSettings = ref.read(settingsProvider);
 
     showDialog(
       context: context,
@@ -337,7 +330,7 @@ class _ExpenseSettingsSectionState
               backgroundColor: palette.card,
               title: Text(
                 initial == null ? '🏢 定額固定費マスタ追加' : '✏️ 定額固定費マスタ編集',
-                style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontSize: 16),
+                style: TextStyle(color: palette.textPrimary, fontSize: 16),
               ),
               content: SingleChildScrollView(
                 child: Column(
@@ -346,32 +339,23 @@ class _ExpenseSettingsSectionState
                     TextField(
                       controller: titleCtrl,
                       style: TextStyle(color: palette.textPrimary),
-                      decoration: InputDecoration(
-                        labelText: '件名・摘要 (例: 事務所家賃)',
-                        labelStyle: TextStyle(color: palette.textSecondary),
-                      ),
+                      decoration: const InputDecoration(labelText: '件名・摘要 (例: 事務所家賃)*'),
                     ),
                     TextField(
                       controller: amountCtrl,
                       keyboardType: TextInputType.number,
                       style: TextStyle(color: palette.textPrimary, fontFamily: 'Monospace'),
-                      decoration: InputDecoration(
-                        labelText: '金額 (税込¥)',
-                        labelStyle: TextStyle(color: palette.textSecondary),
-                      ),
+                      decoration: const InputDecoration(labelText: '金額 (税込¥)*'),
                     ),
                     TextField(
                       controller: vendorCtrl,
                       style: TextStyle(color: palette.textPrimary),
-                      decoration: InputDecoration(
-                        labelText: '支払先 (例: ○○不動産)',
-                        labelStyle: TextStyle(color: palette.textSecondary),
-                      ),
+                      decoration: const InputDecoration(labelText: '支払先 (例: ○○不動産)'),
                     ),
                     DropdownButtonFormField<String>(
                       value: expenseSettings.categories.contains(category)
                           ? category
-                          : expenseSettings.categories.first,
+                          : (expenseSettings.categories.isNotEmpty ? expenseSettings.categories.first : '地代家賃'),
                       dropdownColor: palette.card,
                       items: expenseSettings.categories
                           .map((c) => DropdownMenuItem(value: c, child: Text(c, style: TextStyle(color: palette.textPrimary))))
@@ -379,19 +363,16 @@ class _ExpenseSettingsSectionState
                       onChanged: (val) {
                         if (val != null) setDialogState(() => category = val);
                       },
-                      decoration: InputDecoration(
-                        labelText: '勘定科目',
-                        labelStyle: TextStyle(color: palette.textSecondary),
-                      ),
+                      decoration: const InputDecoration(labelText: '勘定科目'),
                     ),
                     TextField(
                       controller: invoiceCtrl,
                       style: TextStyle(color: palette.textPrimary, fontFamily: 'Monospace'),
-                      decoration: InputDecoration(
-                        labelText: 'インボイスNo (T13桁・任意)',
-                        labelStyle: TextStyle(color: palette.textSecondary),
-                      ),
+                      decoration: const InputDecoration(labelText: 'インボイスNo (T13桁・任意)'),
                     ),
+                    const SizedBox(height: 10),
+
+                    // 当月末日 ＆ 引落日設定 (isMonthEnd ON 時に payDay クリア・非活性)
                     Row(
                       children: [
                         Expanded(
@@ -399,10 +380,12 @@ class _ExpenseSettingsSectionState
                             controller: payDayCtrl,
                             enabled: !isMonthEnd,
                             keyboardType: TextInputType.number,
-                            style: TextStyle(color: palette.textPrimary, fontFamily: 'Monospace'),
+                            style: TextStyle(
+                              color: isMonthEnd ? palette.textSecondary : palette.textPrimary,
+                              fontFamily: 'Monospace',
+                            ),
                             decoration: InputDecoration(
-                              labelText: '毎月引き落とし日 (1-31)',
-                              labelStyle: TextStyle(color: palette.textSecondary),
+                              labelText: isMonthEnd ? '毎月引落日 (当月末日)' : '毎月引落日 (1-31)',
                             ),
                           ),
                         ),
@@ -410,7 +393,14 @@ class _ExpenseSettingsSectionState
                           value: isMonthEnd,
                           activeColor: AppColors.flightOrange,
                           onChanged: (val) {
-                            setDialogState(() => isMonthEnd = val ?? false);
+                            setDialogState(() {
+                              isMonthEnd = val ?? false;
+                              if (isMonthEnd) {
+                                payDayCtrl.clear();
+                              } else {
+                                payDayCtrl.text = '25';
+                              }
+                            });
                           },
                         ),
                         Text('当月末日', style: TextStyle(fontSize: 12, color: palette.textPrimary)),
@@ -418,7 +408,7 @@ class _ExpenseSettingsSectionState
                     ),
                     if (isCorporate)
                       SwitchListTile(
-                        title: Text('自動起票時要精算 (役員立替)', style: TextStyle(fontSize: 12, color: palette.textPrimary)),
+                        title: const Text('自動起票時要精算 (役員立替)', style: TextStyle(fontSize: 12)),
                         value: defaultReimbursable,
                         activeColor: AppColors.flightOrange,
                         onChanged: (val) {
@@ -440,18 +430,22 @@ class _ExpenseSettingsSectionState
                     final amt = double.tryParse(amountCtrl.text) ?? 0.0;
                     if (title.isEmpty || amt <= 0) return;
 
-                    final id = initial?.id ?? 'FIX-${DateTime.now().millisecondsSinceEpoch}';
+                    final displayCode = initial?.displayCode ?? 'FIX-${DateTime.now().millisecondsSinceEpoch.toString().substring(8)}';
+                    final id = initial?.id ?? displayCode;
+
                     final record = FixedCostRecord(
                       id: id,
+                      displayCode: displayCode,
+                      tenantId: appSettings.tenantId,
+                      userId: appSettings.userId,
                       title: title,
                       amount: amt,
                       category: category,
                       vendor: vendorCtrl.text.trim(),
                       invoiceNumber: invoiceCtrl.text.trim(),
-                      payDay: int.tryParse(payDayCtrl.text) ?? 25,
+                      payDay: isMonthEnd ? 1 : (int.tryParse(payDayCtrl.text) ?? 25),
                       isMonthEnd: isMonthEnd,
                       defaultIsReimbursable: isCorporate ? defaultReimbursable : false,
-                      createdAt: initial?.createdAt,
                     );
 
                     await fixedCostsNotifier.saveFixedCost(record);
@@ -464,6 +458,39 @@ class _ExpenseSettingsSectionState
           },
         );
       },
+    );
+  }
+
+  void _showFixedCostDeleteDialog(
+    BuildContext context,
+    FixedCostRecord fc,
+    FixedCostsNotifier notifier,
+  ) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('⚠️ 定額固定費マスタの削除'),
+        content: Text(
+          '固定費マスタ「${fc.title} (${fc.displayCode})」を削除しますか？\n※来月以降の自動起票が停止し、過去の起票済み明細は保持されます。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('キャンセル'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.errorRed),
+            onPressed: () {
+              notifier.deleteFixedCost(fc.id);
+              Navigator.pop(ctx);
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('固定費マスタを削除しました')),
+              );
+            },
+            child: const Text('削除実行', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
     );
   }
 }

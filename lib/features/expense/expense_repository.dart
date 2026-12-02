@@ -2,10 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/vault/vault_storage.dart';
 import 'expense_model.dart';
 
-/// 💾 経費モジュール リポジトリ (Vault 永続化 ＆ CRUD 操作)
+/// 💾 経費モジュール リポジトリ (Vault 永続化 ＆ 電帳法分離ストレージ CRUD)
 ///
-/// `spec_expense-v3.md` 確定仕様 ＆ `spec_core-v3.md` メタデータ/論理削除規約に100%準拠。
-/// `vault_expenses` および `vault_fixed_costs` 領域に対する永続化・アクセスを担当。
+/// `spec_expense-v5.md` 確定仕様に100%準拠。
+/// `vault_expenses` および `vault_fixed_costs` 領域に対する永続化・論理削除・監査アクセスを担当。
 class ExpenseRepository {
   final VaultStorage _vaultStorage;
 
@@ -59,11 +59,11 @@ class ExpenseRepository {
   }
 
   // ==========================================
-  // 4. 経費明細 (ExpenseRecord) CRUD
+  // 4. 経費明細 (ExpenseRecord) CRUD & 論理削除
   // ==========================================
 
-  /// すべての経費明細を取得 (ID -> ExpenseRecord マップ、論理削除含む)
-  Future<Map<String, ExpenseRecord>> loadExpensesMap() async {
+  /// すべての経費明細を取得 (ID -> ExpenseRecord マップ, 論理削除含む全データ)
+  Future<Map<String, ExpenseRecord>> loadAllExpensesMapIncludingDeleted() async {
     final raw = await _loadRawExpensesVault();
     final recordsJson = raw['records'];
     if (recordsJson is! Map<String, dynamic>) {
@@ -81,10 +81,22 @@ class ExpenseRepository {
     return result;
   }
 
-  /// 有効な経費明細のみを取得（isDeleted == false、日付降順）
+  /// 有効な経費明細を取得 (ID -> ExpenseRecord マップ, isDeleted == false のみ)
+  Future<Map<String, ExpenseRecord>> loadExpensesMap() async {
+    final allMap = await loadAllExpensesMapIncludingDeleted();
+    final Map<String, ExpenseRecord> activeMap = {};
+    for (final entry in allMap.entries) {
+      if (!entry.value.isDeleted) {
+        activeMap[entry.key] = entry.value;
+      }
+    }
+    return activeMap;
+  }
+
+  /// 有効な経費明細をリストで取得 (日付降順)
   Future<List<ExpenseRecord>> fetchAllRecords() async {
     final map = await loadExpensesMap();
-    final list = map.values.where((r) => !r.isDeleted).toList();
+    final list = map.values.toList();
     list.sort((a, b) => b.date.compareTo(a.date));
     return list;
   }
@@ -100,46 +112,40 @@ class ExpenseRepository {
     await _saveRawExpensesVault(raw);
   }
 
-  /// 経費明細の作成・更新 (upsert: メタデータ更新日時・リビジョン刻印)
+  /// 経費明細の作成・更新 (upsert)
   Future<void> saveRecord(ExpenseRecord record) async {
-    final map = await loadExpensesMap();
-    final updated = record.copyWith(
-      updatedAt: DateTime.now(),
-      version: record.version + 1,
-    );
-    map[updated.id] = updated;
+    final map = await loadAllExpensesMapIncludingDeleted();
+    map[record.id] = record;
     await saveExpensesMap(map);
   }
 
-  /// 経費明細の論理削除 (isDeleted: true)
-  Future<void> deleteRecord(String id) async {
-    final map = await loadExpensesMap();
+  /// 経費明細の論理削除 (soft delete & 不可逆監査ログの刻印)
+  Future<void> deleteRecord(String id, {String operatorUserId = 'owner', String? reason}) async {
+    final map = await loadAllExpensesMapIncludingDeleted();
     final existing = map[id];
     if (existing != null) {
-      final deleted = existing.copyWith(
-        isDeleted: true,
-        updatedAt: DateTime.now(),
-        version: existing.version + 1,
+      final auditLog = ExpenseAuditLog(
+        id: 'AUDIT-${DateTime.now().millisecondsSinceEpoch}',
+        timestamp: DateTime.now(),
+        operatorUserId: operatorUserId,
+        action: AuditActionType.softDelete,
+        snapshotBefore: existing.toJson(),
+        reason: reason ?? 'ユーザーによる明細の論理削除',
       );
-      map[id] = deleted;
+
+      final updatedLogs = List<ExpenseAuditLog>.from(existing.auditLogs)..add(auditLog);
+
+      final deletedRecord = existing.copyWith(
+        isDeleted: true,
+        auditLogs: updatedLogs,
+      );
+
+      map[id] = deletedRecord;
       await saveExpensesMap(map);
     }
   }
 
-  /// 物理消去（ゴミ箱を空にする）
-  Future<void> purgeTrash() async {
-    final map = await loadExpensesMap();
-    map.removeWhere((key, record) => record.isDeleted);
-    await saveExpensesMap(map);
-  }
-
-  /// 論理削除件数のカウント
-  Future<int> countLogicalDeletedRecords() async {
-    final map = await loadExpensesMap();
-    return map.values.where((r) => r.isDeleted).length;
-  }
-
-  /// 指定年月 (例: 2026年12月) の有効な経費明細リストを取得 (日付降順)
+  /// 指定年月 (例: 2026年12月) の有効経費明細リストを取得 (日付降順)
   Future<List<ExpenseRecord>> fetchMonthlyRecords(int year, int month) async {
     final list = await fetchAllRecords();
     return list
@@ -151,7 +157,7 @@ class ExpenseRepository {
   // 5. 定額固定費マスタ (FixedCostRecord) CRUD
   // ==========================================
 
-  /// すべての定額固定費マスタを取得 (ID -> FixedCostRecord マップ、論理削除含む)
+  /// すべての定額固定費マスタを取得 (isDeleted == false のみ)
   Future<Map<String, FixedCostRecord>> loadFixedCostsMap() async {
     final raw = await _loadRawFixedCostsVault();
     final listJson = raw['fixed_costs'];
@@ -162,18 +168,21 @@ class ExpenseRepository {
     final Map<String, FixedCostRecord> result = {};
     for (final entry in listJson.entries) {
       if (entry.value is Map<String, dynamic>) {
-        result[entry.key] = FixedCostRecord.fromJson(
+        final fc = FixedCostRecord.fromJson(
           Map<String, dynamic>.from(entry.value as Map),
         );
+        if (!fc.isDeleted) {
+          result[entry.key] = fc;
+        }
       }
     }
     return result;
   }
 
-  /// 有効な定額固定費マスタをリストで取得（isDeleted == false）
+  /// すべての定額固定費マスタをリストで取得
   Future<List<FixedCostRecord>> fetchAllFixedCosts() async {
     final map = await loadFixedCostsMap();
-    return map.values.where((r) => !r.isDeleted).toList();
+    return map.values.toList();
   }
 
   /// 全固定費マスタマップの一括保存
@@ -190,27 +199,47 @@ class ExpenseRepository {
   /// 定額固定費マスタの作成・更新 (upsert)
   Future<void> saveFixedCost(FixedCostRecord record) async {
     final map = await loadFixedCostsMap();
-    final updated = record.copyWith(
-      updatedAt: DateTime.now(),
-      version: record.version + 1,
-    );
-    map[updated.id] = updated;
+    map[record.id] = record;
     await saveFixedCostsMap(map);
   }
 
-  /// 定額固定費マスタの論理削除 (isDeleted: true)
+  /// 定額固定費マスタの論理削除
   Future<void> deleteFixedCost(String id) async {
-    final map = await loadFixedCostsMap();
-    final existing = map[id];
-    if (existing != null) {
-      final deleted = existing.copyWith(
-        isDeleted: true,
-        updatedAt: DateTime.now(),
-        version: existing.version + 1,
-      );
-      map[id] = deleted;
-      await saveFixedCostsMap(map);
+    final raw = await _loadRawFixedCostsVault();
+    final listJson = raw['fixed_costs'];
+    if (listJson is Map<String, dynamic> && listJson.containsKey(id)) {
+      final existingJson = listJson[id];
+      if (existingJson is Map<String, dynamic>) {
+        final fc = FixedCostRecord.fromJson(Map<String, dynamic>.from(existingJson));
+        final deletedFc = fc.copyWith(isDeleted: true);
+        listJson[id] = deletedFc.toJson();
+        raw['fixed_costs'] = listJson;
+        await _saveRawFixedCostsVault(raw);
+      }
     }
+  }
+
+  // ==========================================
+  // 6. 電帳法 証憑分離ストレージ (receipt_blobs) 低レベル CRUD
+  // ==========================================
+
+  /// 証憑バイナリデータ (Base64等) の保存
+  Future<void> saveReceiptBlob(String receiptId, String blobData) async {
+    final raw = await _loadRawExpensesVault();
+    final blobs = (raw['receipt_blobs'] as Map<String, dynamic>?) ?? {};
+    blobs[receiptId] = blobData;
+    raw['receipt_blobs'] = blobs;
+    await _saveRawExpensesVault(raw);
+  }
+
+  /// 証憑バイナリデータの読み込み
+  Future<String?> loadReceiptBlob(String receiptId) async {
+    final raw = await _loadRawExpensesVault();
+    final blobs = raw['receipt_blobs'];
+    if (blobs is Map<String, dynamic>) {
+      return blobs[receiptId] as String?;
+    }
+    return null;
   }
 }
 

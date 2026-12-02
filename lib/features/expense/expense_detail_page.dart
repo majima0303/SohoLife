@@ -10,13 +10,13 @@ import 'expense_model.dart';
 import 'expense_provider.dart';
 import 'expense_quick_sheet.dart';
 
-/// 📸 経費詳細画面 (ExpenseDetailPage)
+/// 📸 経費詳細 ＆ 複合検索 ＆ 精算管理画面 (ExpenseDetailPage - spec_expense-v5.md 準拠)
 ///
-/// `spec_expense.md` (Ver 3.0) 確定仕様に100%準拠。
 /// - ナビゲーションバー: すりガラスブラー (BackdropFilter), 右上に [ ＋ 経費登録 ]
-/// - 月度切替 ＆ 月次KPIサマリーカード: 今月経費合計・未精算立替・消費税内訳 (10%/8%)
-/// - 1人法人モード時の未精算立替一括消込アクション
-/// - 日別経費明細リスト: 科目バッジ, 支払先, 税込金額 (Monospace), 証憑アイコン, 不備バッジ
+/// - 月度切替 ＆ 今月KPIサマリーカード: 経費合計・未精算立替・10%/8%消費税内訳
+/// - 電帳法対応 複合検索バー: キーワード検索、日付範囲、金額範囲、4段階精算ステータスフィルタ
+/// - 個人立替一括選択 ＆ 個別精算消込ダイアログ (支払日設定・自動通知予約)
+/// - 日別経費明細リスト: 管理コード(displayCode), 科目バッジ, 支払先, 税込金額 (Monospace), 電帳法バッジ, 不備バッジ
 class ExpenseDetailPage extends ConsumerStatefulWidget {
   const ExpenseDetailPage({super.key});
 
@@ -27,10 +27,28 @@ class ExpenseDetailPage extends ConsumerStatefulWidget {
 class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
   late DateTime _selectedMonth;
 
+  // 電帳法 複合検索条件
+  final TextEditingController _searchController = TextEditingController();
+  final TextEditingController _minAmountController = TextEditingController();
+  final TextEditingController _maxAmountController = TextEditingController();
+  SettlementStatus? _selectedStatusFilter;
+  bool _isSearchExpanded = false;
+
+  // 一括選択用 ID リスト
+  final Set<String> _selectedIds = {};
+
   @override
   void initState() {
     super.initState();
     _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month, 1);
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _minAmountController.dispose();
+    _maxAmountController.dispose();
+    super.dispose();
   }
 
   @override
@@ -39,17 +57,41 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     final settingsState = ref.watch(settingsProvider);
     final isCorporate = settingsState.businessMode == BusinessMode.corporate;
     final palette = AppThemePalette.fromMode(settingsState.themeMode);
+    final notifier = ref.read(expenseProvider.notifier);
 
     final year = _selectedMonth.year;
     final month = _selectedMonth.month;
 
-    // 選択月の明細フィルター (発生日降順)
+    // 1. 月度フィルター & 有効データ抽出 (isDeleted == false)
     final monthlyExpenses = expenseMap.values.where((e) {
-      return e.date.year == year && e.date.month == month;
+      return !e.isDeleted && e.date.year == year && e.date.month == month;
+    }).toList();
+
+    // 2. 電帳法 複合検索フィルタリング
+    final keyword = _searchController.text.trim().toLowerCase();
+    final minAmt = double.tryParse(_minAmountController.text);
+    final maxAmt = double.tryParse(_maxAmountController.text);
+
+    final filteredExpenses = monthlyExpenses.where((e) {
+      if (keyword.isNotEmpty) {
+        final matchesTitle = e.title.toLowerCase().contains(keyword);
+        final matchesVendor = e.vendor.toLowerCase().contains(keyword);
+        final matchesMemo = (e.memo ?? '').toLowerCase().contains(keyword);
+        final matchesCode = e.displayCode.toLowerCase().contains(keyword);
+        if (!matchesTitle && !matchesVendor && !matchesMemo && !matchesCode) {
+          return false;
+        }
+      }
+      if (minAmt != null && e.amount < minAmt) return false;
+      if (maxAmt != null && e.amount > maxAmt) return false;
+      if (_selectedStatusFilter != null && e.settlementStatus != _selectedStatusFilter) {
+        return false;
+      }
+      return true;
     }).toList()
       ..sort((a, b) => b.date.compareTo(a.date));
 
-    // 今月KPI集計
+    // KPI 集計 (月全件対象)
     final totalAmount = monthlyExpenses.fold(0.0, (sum, e) => sum + e.amount);
     final totalTax10 = monthlyExpenses
         .where((e) => (e.taxRate - 0.10).abs() < 0.001)
@@ -59,7 +101,7 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
         .fold(0.0, (sum, e) => sum + e.taxAmount);
 
     final unsettledExpenses = monthlyExpenses
-        .where((e) => isCorporate && e.isReimbursable && !e.isSettled)
+        .where((e) => isCorporate && e.isReimbursable && e.settlementStatus == SettlementStatus.unsettled)
         .toList();
     final unsettledAmount =
         unsettledExpenses.fold(0.0, (sum, e) => sum + e.amount);
@@ -84,6 +126,16 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                 ),
               ),
               actions: [
+                IconButton(
+                  icon: Icon(
+                    _isSearchExpanded ? Icons.filter_alt_off_rounded : Icons.search_rounded,
+                    color: AppColors.flightOrange,
+                  ),
+                  tooltip: '電帳法 複合検索',
+                  onPressed: () {
+                    setState(() => _isSearchExpanded = !_isSearchExpanded);
+                  },
+                ),
                 IconButton(
                   icon: const Icon(Icons.add_rounded, color: AppColors.flightOrange),
                   tooltip: '新規経費登録',
@@ -116,6 +168,7 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                     setState(() {
                       _selectedMonth =
                           DateTime(_selectedMonth.year, _selectedMonth.month - 1, 1);
+                      _selectedIds.clear();
                     });
                   },
                 ),
@@ -134,6 +187,7 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                     setState(() {
                       _selectedMonth =
                           DateTime(_selectedMonth.year, _selectedMonth.month + 1, 1);
+                      _selectedIds.clear();
                     });
                   },
                 ),
@@ -192,10 +246,106 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                 ],
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
 
-            // 1人法人モード時: 一括精算消込ボタン
-            if (isCorporate && unsettledExpenses.isNotEmpty) ...[
+            // 電帳法 複合検索パネル (トグル展開)
+            if (_isSearchExpanded) ...[
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: palette.card,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.flightOrange, width: 1.2),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '🔍 電帳法 複合条件検索',
+                      style: TextStyle(
+                        fontFamily: 'Monospace',
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.flightOrange,
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+
+                    // キーワード検索 (支払先/件名/メモ/管理コード)
+                    TextField(
+                      controller: _searchController,
+                      style: TextStyle(color: palette.textPrimary, fontSize: 13),
+                      decoration: InputDecoration(
+                        hintText: '支払先、件名、メモ、管理コードで絞り込み',
+                        hintStyle: TextStyle(color: palette.textSecondary.withOpacity(0.6), fontSize: 12),
+                        isDense: true,
+                        prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      onChanged: (_) => setState(() {}),
+                    ),
+                    const SizedBox(height: 10),
+
+                    // 金額範囲
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _minAmountController,
+                            keyboardType: TextInputType.number,
+                            style: TextStyle(fontFamily: 'Monospace', fontSize: 12, color: palette.textPrimary),
+                            decoration: const InputDecoration(
+                              labelText: '最小金額 (円)',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                            onChanged: (_) => setState(() {}),
+                          ),
+                        ),
+                        const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 6),
+                          child: Text('〜', style: TextStyle(fontWeight: FontWeight.bold)),
+                        ),
+                        Expanded(
+                          child: TextField(
+                            controller: _maxAmountController,
+                            keyboardType: TextInputType.number,
+                            style: TextStyle(fontFamily: 'Monospace', fontSize: 12, color: palette.textPrimary),
+                            decoration: const InputDecoration(
+                              labelText: '最大金額 (円)',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                            onChanged: (_) => setState(() {}),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+
+                    // 精算ステータスフィルタチップ
+                    if (isCorporate) ...[
+                      Text('精算ステータス:', style: TextStyle(color: palette.textSecondary, fontSize: 11, fontFamily: 'Monospace')),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        children: [
+                          _buildStatusFilterChip(null, '全件', palette),
+                          _buildStatusFilterChip(SettlementStatus.unsettled, '未精算', palette),
+                          _buildStatusFilterChip(SettlementStatus.scheduled, '支払予定', palette),
+                          _buildStatusFilterChip(SettlementStatus.payrollLinked, '給与紐づけ済', palette),
+                          _buildStatusFilterChip(SettlementStatus.settled, '精算済', palette),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+            ],
+
+            // 1人法人モード時: 選択中の立替経費 一括精算消込ボタン
+            if (isCorporate && _selectedIds.isNotEmpty) ...[
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton.icon(
@@ -209,13 +359,13 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                   ),
                   onPressed: () => _showBatchSettleDialog(
                     context,
-                    unsettledExpenses,
-                    unsettledAmount,
+                    _selectedIds.toList(),
+                    monthlyExpenses,
                     palette,
                   ),
                   icon: const Icon(Icons.check_circle_outline_rounded, size: 20),
                   label: Text(
-                    '未精算立替経費 (${unsettledExpenses.length}件 / ¥${NumberFormat('#,###').format(unsettledAmount)}) を一括消込',
+                    '選択中の個人立替経費 (${_selectedIds.length}件) を個別精算実行',
                     style: const TextStyle(
                       fontFamily: 'Monospace',
                       fontWeight: FontWeight.bold,
@@ -224,7 +374,7 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
             ],
 
             // 日別経費明細一覧
@@ -232,7 +382,7 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  '📋 経費明細一覧 (${monthlyExpenses.length}件)',
+                  '📋 経費明細一覧 (${filteredExpenses.length}件)',
                   style: TextStyle(
                     color: palette.textPrimary,
                     fontFamily: 'Monospace',
@@ -240,11 +390,27 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                     fontSize: 14,
                   ),
                 ),
+                if (isCorporate && unsettledExpenses.isNotEmpty)
+                  TextButton(
+                    onPressed: () {
+                      setState(() {
+                        if (_selectedIds.length == unsettledExpenses.length) {
+                          _selectedIds.clear();
+                        } else {
+                          _selectedIds.addAll(unsettledExpenses.map((e) => e.id));
+                        }
+                      });
+                    },
+                    child: Text(
+                      _selectedIds.length == unsettledExpenses.length ? '全選択解除' : '未精算を全選択',
+                      style: const TextStyle(color: AppColors.flightOrange, fontSize: 12),
+                    ),
+                  ),
               ],
             ),
             const SizedBox(height: 10),
 
-            if (monthlyExpenses.isEmpty)
+            if (filteredExpenses.isEmpty)
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(24),
@@ -258,29 +424,53 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                     Icon(Icons.receipt_long_outlined, size: 40, color: palette.textSecondary),
                     const SizedBox(height: 8),
                     Text(
-                      '該当月度の経費データはありません。',
+                      '条件に該当する経費データはありません。',
                       style: TextStyle(color: palette.textSecondary, fontSize: 13),
                     ),
                   ],
                 ),
               )
             else
-              ...monthlyExpenses.map((rec) {
+              ...filteredExpenses.map((rec) {
                 final dateStr = DateFormat('MM/dd (E)', 'ja_JP').format(rec.date);
                 final isInvalidInvoice = !rec.isValidInvoiceNumber;
+                final isSelected = _selectedIds.contains(rec.id);
 
                 return Container(
                   margin: const EdgeInsets.only(bottom: 8),
                   decoration: BoxDecoration(
-                    color: palette.card,
+                    color: isSelected
+                        ? AppColors.flightOrange.withOpacity(0.08)
+                        : palette.card,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color: isInvalidInvoice ? AppColors.flightOrange : palette.border,
-                      width: isInvalidInvoice ? 1.2 : 1.0,
+                      color: isSelected
+                          ? AppColors.flightOrange
+                          : (isInvalidInvoice ? AppColors.flightOrange : palette.border),
+                      width: isSelected || isInvalidInvoice ? 1.5 : 1.0,
                     ),
                   ),
                   child: ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    leading: isCorporate && rec.isReimbursable && rec.settlementStatus == SettlementStatus.unsettled
+                        ? Checkbox(
+                            value: isSelected,
+                            activeColor: AppColors.flightOrange,
+                            onChanged: (val) {
+                              setState(() {
+                                if (val == true) {
+                                  _selectedIds.add(rec.id);
+                                } else {
+                                  _selectedIds.remove(rec.id);
+                                }
+                              });
+                            },
+                          )
+                        : CircleAvatar(
+                            backgroundColor: AppColors.flightOrange.withOpacity(0.15),
+                            radius: 18,
+                            child: const Icon(Icons.receipt_rounded, color: AppColors.flightOrange, size: 18),
+                          ),
                     title: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
@@ -331,16 +521,30 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                         children: [
                           Expanded(
                             child: Text(
-                              '${rec.vendor.isNotEmpty ? rec.vendor : rec.title} ${rec.memo != null ? "(${rec.memo})" : ""}',
-                              style: TextStyle(color: palette.textSecondary, fontSize: 12),
+                              '${rec.displayCode} | ${rec.vendor.isNotEmpty ? rec.vendor : rec.title}',
+                              style: TextStyle(color: palette.textSecondary, fontSize: 11, fontFamily: 'Monospace'),
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
                           Row(
                             children: [
-                              if (rec.receiptBase64 != null)
+                              // 電帳法 保存区分バッジ
+                              Container(
+                                margin: const EdgeInsets.only(right: 4),
+                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                decoration: BoxDecoration(
+                                  color: palette.background,
+                                  borderRadius: BorderRadius.circular(3),
+                                  border: Border.all(color: palette.border),
+                                ),
+                                child: Text(
+                                  rec.storageType == ExpenseStorageType.scanner ? '撮影' : '電子',
+                                  style: TextStyle(fontSize: 9, color: palette.textSecondary),
+                                ),
+                              ),
+                              if (rec.receiptBase64 != null || rec.receiptIds.isNotEmpty)
                                 const Padding(
-                                  padding: EdgeInsets.only(right: 6),
+                                  padding: EdgeInsets.only(right: 4),
                                   child: Icon(Icons.attach_file_rounded, size: 14, color: AppColors.successGreen),
                                 ),
                               if (isInvalidInvoice)
@@ -357,16 +561,18 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                                   decoration: BoxDecoration(
-                                    color: rec.isSettled
+                                    color: rec.settlementStatus == SettlementStatus.settled
                                         ? AppColors.successGreen.withOpacity(0.2)
                                         : AppColors.warningOrange.withOpacity(0.2),
                                     borderRadius: BorderRadius.circular(3),
                                   ),
                                   child: Text(
-                                    rec.isSettled ? '精算済' : '未精算',
+                                    rec.settlementStatus.label,
                                     style: TextStyle(
                                       fontSize: 9,
-                                      color: rec.isSettled ? AppColors.successGreen : AppColors.warningOrange,
+                                      color: rec.settlementStatus == SettlementStatus.settled
+                                          ? AppColors.successGreen
+                                          : AppColors.warningOrange,
                                     ),
                                   ),
                                 ),
@@ -375,7 +581,15 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                         ],
                       ),
                     ),
-                    trailing: Icon(Icons.chevron_right_rounded, color: palette.textSecondary, size: 18),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Colors.grey),
+                          onPressed: () => _showDeleteConfirmDialog(context, rec, notifier),
+                        ),
+                      ],
+                    ),
                     onTap: () {
                       showModalBottomSheet(
                         context: context,
@@ -390,6 +604,22 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildStatusFilterChip(SettlementStatus? status, String label, AppThemePalette palette) {
+    final isSelected = _selectedStatusFilter == status;
+    return ChoiceChip(
+      label: Text(label, style: const TextStyle(fontSize: 11)),
+      selected: isSelected,
+      selectedColor: AppColors.flightOrange,
+      backgroundColor: palette.background,
+      labelStyle: TextStyle(color: isSelected ? Colors.white : palette.textPrimary),
+      onSelected: (selected) {
+        setState(() {
+          _selectedStatusFilter = selected ? status : null;
+        });
+      },
     );
   }
 
@@ -419,75 +649,150 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     );
   }
 
-  void _showBatchSettleDialog(
-    BuildContext context,
-    List<ExpenseRecord> unsettledList,
-    double totalAmt,
-    AppThemePalette palette,
-  ) {
+  void _showDeleteConfirmDialog(BuildContext context, ExpenseRecord record, ExpenseNotifier notifier) {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: palette.card,
-        title: Text('立替経費の一括精算消込', style: TextStyle(color: palette.textPrimary, fontSize: 16)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '対象月度の未精算個人立替経費 (${unsettledList.length}件) を個別消込します。',
-              style: TextStyle(color: palette.textSecondary, fontSize: 12),
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: palette.background,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text('合計消込額:', style: TextStyle(fontSize: 12, fontFamily: 'Monospace')),
-                  Text(
-                    '¥${NumberFormat('#,###').format(totalAmt)}',
-                    style: const TextStyle(
-                      fontFamily: 'Monospace',
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                      color: AppColors.successGreen,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
+        title: const Text('⚠️ 経費明細の論理削除'),
+        content: Text('経費明細「${record.title} (${record.displayCode})」を論理削除しますか？ 電帳法規約に基づき監査ログが不逆記録されます。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: Text('キャンセル', style: TextStyle(color: palette.textSecondary)),
+            child: const Text('キャンセル'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.successGreen),
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.errorRed),
             onPressed: () {
-              final targetIds = unsettledList.map((e) => e.id).toList();
-              ref.read(expenseProvider.notifier).batchSettleReimbursableExpenses(
-                    settlementMethod: 'individual',
-                    settlementDate: DateTime.now(),
-                  );
+              notifier.deleteExpense(record.id, reason: '画面手動削除');
               Navigator.pop(ctx);
               ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('未精算経費 ${unsettledList.length}件 の消込を完了しました'),
-                  backgroundColor: AppColors.successGreen,
-                ),
+                const SnackBar(content: Text('明細を論理削除しました')),
               );
             },
-            child: const Text('消込実行', style: TextStyle(color: Colors.white)),
+            child: const Text('削除実行', style: TextStyle(color: Colors.white)),
           ),
         ],
       ),
+    );
+  }
+
+  void _showBatchSettleDialog(
+    BuildContext context,
+    List<String> targetIds,
+    List<ExpenseRecord> allExpenses,
+    AppThemePalette palette,
+  ) {
+    DateTime selectedSettlementDate = DateTime.now();
+    final targets = allExpenses.where((e) => targetIds.contains(e.id)).toList();
+    final totalAmt = targets.fold(0.0, (sum, e) => sum + e.amount);
+
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              backgroundColor: palette.card,
+              title: Text('💳 立替経費の個別精算確定', style: TextStyle(color: palette.textPrimary, fontSize: 16)),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '選択された ${targets.length} 件の個人立替経費を精算処理します。',
+                    style: TextStyle(color: palette.textSecondary, fontSize: 12),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: palette.background,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('合計消込額:', style: TextStyle(fontSize: 12, fontFamily: 'Monospace')),
+                        Text(
+                          '¥${NumberFormat('#,###').format(totalAmt)}',
+                          style: const TextStyle(
+                            fontFamily: 'Monospace',
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                            color: AppColors.successGreen,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // 支払予定日ピッカー
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('支払日:', style: TextStyle(color: palette.textSecondary, fontSize: 12, fontFamily: 'Monospace')),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.calendar_today_rounded, size: 14, color: AppColors.flightOrange),
+                        label: Text(
+                          DateFormat('yyyy/MM/dd', 'ja_JP').format(selectedSettlementDate),
+                          style: const TextStyle(fontFamily: 'Monospace', fontSize: 12, fontWeight: FontWeight.bold),
+                        ),
+                        onPressed: () {
+                          showCupertinoModalPopup(
+                            context: context,
+                            builder: (_) => Container(
+                              height: 220,
+                              color: palette.card,
+                              child: CupertinoDatePicker(
+                                mode: CupertinoDatePickerMode.date,
+                                initialDateTime: selectedSettlementDate,
+                                onDateTimeChanged: (dt) {
+                                  setDialogState(() => selectedSettlementDate = dt);
+                                },
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '※未来の支払日を指定した場合「支払予定」となり、支払日到来時に自動で確定仕訳が起票されます。',
+                    style: TextStyle(fontSize: 10, color: palette.textSecondary),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: Text('キャンセル', style: TextStyle(color: palette.textSecondary)),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.successGreen),
+                  onPressed: () {
+                    ref.read(expenseProvider.notifier).batchSettleReimbursableExpenses(
+                          settlementMethod: 'individual',
+                          settlementDate: selectedSettlementDate,
+                          targetIds: targetIds,
+                        );
+                    Navigator.pop(ctx);
+                    setState(() => _selectedIds.clear());
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('立替経費 ${targetIds.length}件 の精算処理を実行しました'),
+                        backgroundColor: AppColors.successGreen,
+                      ),
+                    );
+                  },
+                  child: const Text('精算処理を実行', style: TextStyle(color: Colors.white)),
+                ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 }

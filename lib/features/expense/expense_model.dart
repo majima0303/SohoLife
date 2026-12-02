@@ -1,43 +1,188 @@
 import 'package:intl/intl.dart';
 
-/// 📸 経費明細モデル (ExpenseRecord)
-/// 
-/// `spec_expense-v3.md` 確定仕様 ＆ `spec_core-v3.md` BaseRecord 共通メタデータ規約に完全準拠。
-/// 日次経費登録、領収書Base64管理、T番号検証、個人立替精算管理、論理削除に対応。
-class ExpenseRecord {
-  // --- BaseRecord 共通メタデータフィールド (spec_core-v3.md) ---
-  final String id; // システム一意ID（例: EXP-20261201-01 または UUID）
-  final String displayCode; // 人間視認用管理コード（例: EXP-20261201-01）
-  final String tenantId; // テナント識別子（既定: default-tenant）
-  final String userId; // 所有ユーザー識別子（既定: owner）
-  final DateTime createdAt; // レコード作成日時
-  final DateTime updatedAt; // 最終更新日時
-  final int version; // リビジョン番号
-  final bool isDeleted; // 論理削除（ソフトディリート）フラグ
+/// 🏢 共通 BaseRecord インターフェース (spec_core-v3.md 準拠)
+abstract class BaseRecord {
+  String get id;
+  String get displayCode;
+  String get tenantId;
+  String get userId;
+  ApprovalStatus get status;
+  String get createdBy;
+  String get updatedBy;
+  DateTime get createdAt;
+  DateTime get updatedAt;
+  int get version;
+  bool get isDeleted;
+}
 
-  // --- ドメイン固有フィールド ---
-  final DateTime date; // 発生日
-  final String title; // 件名・摘要
-  final double amount; // 金額（税込）
-  final String category; // 勘定科目（例: 旅費交通費, 通信費, 消耗品費, 会議費, 地代家賃, 雑費）
-  final String vendor; // 支払先
-  final String invoiceNumber; // インボイス登録番号（空欄許容 / T+13桁）
-  final double taxRate; // 消費税率（0.10 または 0.08）
-  final double taxAmount; // 消費税額（自動算出・手動修正可）
-  final bool isReimbursable; // 個人立替（要精算）フラグ（1人法人モード時有効）
-  final bool isSettled; // 精算・消込済みフラグ
-  final String settlementMethod; // 精算方式 ('payroll': 給与同時 / 'individual': 個別 / 'direct': 直払)
-  final DateTime? settlementDate; // 精算日
-  final String? linkedSalaryId; // 給与振込連携ID / 精算リファレンスID
-  final String? fixedCostMasterId; // 固定費マスタ参照ID（自動起票元識別用）
-  final String? memo; // メモ
-  final String? receiptBase64; // 証憑領収書画像Base64データ（圧縮済）
+/// 承認ステータス
+enum ApprovalStatus {
+  draft('draft', '下書き'),
+  pending('pending', '申請中'),
+  approved('approved', '承認済'),
+  rejected('rejected', '却下');
+
+  final String code;
+  final String label;
+  const ApprovalStatus(this.code, this.label);
+
+  factory ApprovalStatus.fromCode(String? code) {
+    return ApprovalStatus.values.firstWhere(
+      (e) => e.code == code,
+      orElse: () => ApprovalStatus.approved,
+    );
+  }
+}
+
+/// 4段階精算ステータス (spec_expense-v5.md 準拠)
+enum SettlementStatus {
+  unsettled('unsettled', '未精算'),
+  scheduled('scheduled', '支払予定'),
+  payrollLinked('payrollLinked', '給与紐づけ済'),
+  settled('settled', '精算済');
+
+  final String code;
+  final String label;
+  const SettlementStatus(this.code, this.label);
+
+  factory SettlementStatus.fromCode(String? code) {
+    return SettlementStatus.values.firstWhere(
+      (e) => e.code == code,
+      orElse: () => SettlementStatus.unsettled,
+    );
+  }
+}
+
+/// 電帳法 保存区分
+enum ExpenseStorageType {
+  scanner('scanner', 'スキャナ保存/撮影'),
+  electronic('electronic', '電子取引データ');
+
+  final String code;
+  final String label;
+  const ExpenseStorageType(this.code, this.label);
+
+  factory ExpenseStorageType.fromCode(String? code) {
+    return ExpenseStorageType.values.firstWhere(
+      (e) => e.code == code,
+      orElse: () => ExpenseStorageType.scanner,
+    );
+  }
+}
+
+/// 電帳法 監査操作種別
+enum AuditActionType {
+  create('create', '新規作成'),
+  update('update', '内容訂正'),
+  softDelete('softDelete', '論理削除'),
+  receiptSwap('receiptSwap', '証憑差し替え'),
+  receiptRemove('receiptRemove', '証憑削除');
+
+  final String code;
+  final String label;
+  const AuditActionType(this.code, this.label);
+
+  factory AuditActionType.fromCode(String? code) {
+    return AuditActionType.values.firstWhere(
+      (e) => e.code == code,
+      orElse: () => AuditActionType.create,
+    );
+  }
+}
+
+/// 電帳法 改ざん不可 監査ログ
+class ExpenseAuditLog {
+  final String id;
+  final DateTime timestamp;
+  final String operatorUserId;
+  final AuditActionType action;
+  final Map<String, dynamic> snapshotBefore;
+  final String? reason;
+
+  ExpenseAuditLog({
+    required this.id,
+    required this.timestamp,
+    required this.operatorUserId,
+    required this.action,
+    required this.snapshotBefore,
+    this.reason,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'timestamp': timestamp.toIso8601String(),
+        'operatorUserId': operatorUserId,
+        'action': action.code,
+        'snapshotBefore': snapshotBefore,
+        'reason': reason,
+      };
+
+  factory ExpenseAuditLog.fromJson(Map<String, dynamic> json) => ExpenseAuditLog(
+        id: json['id'] as String? ?? '',
+        timestamp: json['timestamp'] != null
+            ? DateTime.tryParse(json['timestamp'] as String) ?? DateTime.now()
+            : DateTime.now(),
+        operatorUserId: json['operatorUserId'] as String? ?? 'owner',
+        action: AuditActionType.fromCode(json['action'] as String?),
+        snapshotBefore: (json['snapshotBefore'] as Map<String, dynamic>?) ?? {},
+        reason: json['reason'] as String?,
+      );
+}
+
+/// 📸 経費明細モデル (ExpenseRecord - BaseRecord V3 & spec_expense-v5.md 準拠)
+class ExpenseRecord implements BaseRecord {
+  @override
+  final String id;
+  @override
+  final String displayCode;
+  @override
+  final String tenantId;
+  @override
+  final String userId;
+  @override
+  final ApprovalStatus status;
+  @override
+  final String createdBy;
+  @override
+  final String updatedBy;
+  @override
+  final DateTime createdAt;
+  @override
+  final DateTime updatedAt;
+  @override
+  final int version;
+  @override
+  final bool isDeleted;
+
+  final DateTime date;
+  final String title;
+  final double amount;
+  final String category;
+  final String vendor;
+  final String invoiceNumber;
+  final double taxRate;
+  final double taxAmount;
+  final bool isReimbursable;
+  final SettlementStatus settlementStatus;
+  final String? settlementId;
+  final String? settlementMethod;
+  final DateTime? settlementDate;
+  final String? linkedSalaryId;
+  final String? fixedCostMasterId;
+  final ExpenseStorageType storageType;
+  final List<String> receiptIds;
+  final String? receiptBase64;
+  final List<ExpenseAuditLog> auditLogs;
+  final String? memo;
 
   ExpenseRecord({
     required this.id,
     String? displayCode,
     this.tenantId = 'default-tenant',
     this.userId = 'owner',
+    this.status = ApprovalStatus.approved,
+    this.createdBy = 'owner',
+    this.updatedBy = 'owner',
     DateTime? createdAt,
     DateTime? updatedAt,
     this.version = 1,
@@ -51,35 +196,39 @@ class ExpenseRecord {
     this.taxRate = 0.10,
     double? taxAmount,
     this.isReimbursable = false,
-    this.isSettled = false,
-    this.settlementMethod = 'payroll',
+    this.settlementStatus = SettlementStatus.unsettled,
+    this.settlementId,
+    this.settlementMethod,
     this.settlementDate,
     this.linkedSalaryId,
     this.fixedCostMasterId,
-    this.memo,
+    this.storageType = ExpenseStorageType.scanner,
+    List<String>? receiptIds,
     this.receiptBase64,
+    List<ExpenseAuditLog>? auditLogs,
+    this.memo,
   })  : displayCode = displayCode ?? id,
         createdAt = createdAt ?? DateTime.now(),
         updatedAt = updatedAt ?? DateTime.now(),
-        taxAmount = taxAmount ?? calculateDefaultTaxAmount(amount, taxRate);
+        taxAmount = taxAmount ?? calculateDefaultTaxAmount(amount, taxRate),
+        receiptIds = receiptIds ?? [],
+        auditLogs = auditLogs ?? [];
 
-  /// 税込金額と税率から標準消費税額（内税・小数点以下切り捨て）を自動算出
-  static double calculateDefaultTaxAmount(double amount, double taxRate) {
-    if (amount <= 0 || taxRate <= 0) return 0.0;
-    final rawTax = amount - (amount / (1.0 + taxRate));
-    return rawTax.floorToDouble();
-  }
+  /// 互換性ゲッター: 旧コード参照用
+  bool get isSettled => settlementStatus == SettlementStatus.settled;
 
-  /// 空欄は正常（true）、入力がある場合のみ T+13桁形式を検証
+  /// T+13桁 インボイス番号の形式検証 (空欄は正常扱い)
   bool get isValidInvoiceNumber {
     final trimmed = invoiceNumber.trim();
     if (trimmed.isEmpty) return true;
     return RegExp(r'^T\\d{13}$').hasMatch(trimmed);
   }
 
-  /// 将来的な国税庁API照合用予約スタブメソッド
-  Future<bool> verifyInvoiceExistence(String invoiceNumber) async {
-    return isValidInvoiceNumber;
+  /// 税込金額と税率から標準内税額を自動計算 (切り捨て)
+  static double calculateDefaultTaxAmount(double amount, double taxRate) {
+    if (amount <= 0 || taxRate <= 0) return 0.0;
+    final rawTax = amount - (amount / (1.0 + taxRate));
+    return rawTax.floorToDouble();
   }
 
   ExpenseRecord copyWith({
@@ -87,6 +236,9 @@ class ExpenseRecord {
     String? displayCode,
     String? tenantId,
     String? userId,
+    ApprovalStatus? status,
+    String? createdBy,
+    String? updatedBy,
     DateTime? createdAt,
     DateTime? updatedAt,
     int? version,
@@ -100,22 +252,29 @@ class ExpenseRecord {
     double? taxRate,
     double? taxAmount,
     bool? isReimbursable,
-    bool? isSettled,
+    SettlementStatus? settlementStatus,
+    String? settlementId,
     String? settlementMethod,
     DateTime? settlementDate,
     String? linkedSalaryId,
     String? fixedCostMasterId,
-    String? memo,
+    ExpenseStorageType? storageType,
+    List<String>? receiptIds,
     String? receiptBase64,
+    List<ExpenseAuditLog>? auditLogs,
+    String? memo,
   }) {
     return ExpenseRecord(
       id: id ?? this.id,
       displayCode: displayCode ?? this.displayCode,
       tenantId: tenantId ?? this.tenantId,
       userId: userId ?? this.userId,
+      status: status ?? this.status,
+      createdBy: createdBy ?? this.createdBy,
+      updatedBy: updatedBy ?? this.updatedBy,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? DateTime.now(),
-      version: version ?? (this.version + 1),
+      version: (version ?? this.version) + 1,
       isDeleted: isDeleted ?? this.isDeleted,
       date: date ?? this.date,
       title: title ?? this.title,
@@ -126,13 +285,17 @@ class ExpenseRecord {
       taxRate: taxRate ?? this.taxRate,
       taxAmount: taxAmount ?? this.taxAmount,
       isReimbursable: isReimbursable ?? this.isReimbursable,
-      isSettled: isSettled ?? this.isSettled,
+      settlementStatus: settlementStatus ?? this.settlementStatus,
+      settlementId: settlementId ?? this.settlementId,
       settlementMethod: settlementMethod ?? this.settlementMethod,
       settlementDate: settlementDate ?? this.settlementDate,
       linkedSalaryId: linkedSalaryId ?? this.linkedSalaryId,
       fixedCostMasterId: fixedCostMasterId ?? this.fixedCostMasterId,
-      memo: memo ?? this.memo,
+      storageType: storageType ?? this.storageType,
+      receiptIds: receiptIds ?? List.from(this.receiptIds),
       receiptBase64: receiptBase64 ?? this.receiptBase64,
+      auditLogs: auditLogs ?? List.from(this.auditLogs),
+      memo: memo ?? this.memo,
     );
   }
 
@@ -141,6 +304,9 @@ class ExpenseRecord {
         'displayCode': displayCode,
         'tenantId': tenantId,
         'userId': userId,
+        'status': status.code,
+        'createdBy': createdBy,
+        'updatedBy': updatedBy,
         'createdAt': createdAt.toIso8601String(),
         'updatedAt': updatedAt.toIso8601String(),
         'version': version,
@@ -154,35 +320,44 @@ class ExpenseRecord {
         'taxRate': taxRate,
         'taxAmount': taxAmount,
         'isReimbursable': isReimbursable,
-        'isSettled': isSettled,
+        'settlementStatus': settlementStatus.code,
+        'settlementId': settlementId,
         'settlementMethod': settlementMethod,
         'settlementDate': settlementDate?.toIso8601String(),
         'linkedSalaryId': linkedSalaryId,
         'fixedCostMasterId': fixedCostMasterId,
-        'memo': memo,
+        'storageType': storageType.code,
+        'receiptIds': receiptIds,
         'receiptBase64': receiptBase64,
+        'auditLogs': auditLogs.map((e) => e.toJson()).toList(),
+        'memo': memo,
       };
 
   factory ExpenseRecord.fromJson(Map<String, dynamic> json) {
-    final rawId = json['id'] as String? ?? '';
-    final createdAtStr = json['createdAt'] as String?;
-    final updatedAtStr = json['updatedAt'] as String?;
+    final isSettledOld = json['isSettled'] as bool? ?? false;
+    final settlementStatusStr = json['settlementStatus'] as String?;
+    final settlementStatus = settlementStatusStr != null
+        ? SettlementStatus.fromCode(settlementStatusStr)
+        : (isSettledOld ? SettlementStatus.settled : SettlementStatus.unsettled);
 
     return ExpenseRecord(
-      id: rawId,
-      displayCode: json['displayCode'] as String? ?? rawId,
+      id: json['id'] as String? ?? '',
+      displayCode: json['displayCode'] as String? ?? json['id'] as String? ?? '',
       tenantId: json['tenantId'] as String? ?? 'default-tenant',
       userId: json['userId'] as String? ?? 'owner',
-      createdAt: createdAtStr != null
-          ? DateTime.tryParse(createdAtStr) ?? DateTime.now()
+      status: ApprovalStatus.fromCode(json['status'] as String?),
+      createdBy: json['createdBy'] as String? ?? 'owner',
+      updatedBy: json['updatedBy'] as String? ?? 'owner',
+      createdAt: json['createdAt'] != null
+          ? DateTime.tryParse(json['createdAt'] as String) ?? DateTime.now()
           : DateTime.now(),
-      updatedAt: updatedAtStr != null
-          ? DateTime.tryParse(updatedAtStr) ?? DateTime.now()
+      updatedAt: json['updatedAt'] != null
+          ? DateTime.tryParse(json['updatedAt'] as String) ?? DateTime.now()
           : DateTime.now(),
       version: json['version'] as int? ?? 1,
       isDeleted: json['isDeleted'] as bool? ?? false,
       date: json['date'] != null
-          ? DateTime.parse(json['date'] as String)
+          ? DateTime.tryParse(json['date'] as String) ?? DateTime.now()
           : DateTime.now(),
       title: json['title'] as String? ?? '',
       amount: (json['amount'] as num?)?.toDouble() ?? 0.0,
@@ -192,49 +367,74 @@ class ExpenseRecord {
       taxRate: (json['taxRate'] as num?)?.toDouble() ?? 0.10,
       taxAmount: (json['taxAmount'] as num?)?.toDouble() ?? 0.0,
       isReimbursable: json['isReimbursable'] as bool? ?? false,
-      isSettled: json['isSettled'] as bool? ?? false,
+      settlementStatus: settlementStatus,
+      settlementId: json['settlementId'] as String?,
       settlementMethod: json['settlementMethod'] as String? ?? 'payroll',
       settlementDate: json['settlementDate'] != null
           ? DateTime.tryParse(json['settlementDate'] as String)
           : null,
       linkedSalaryId: json['linkedSalaryId'] as String?,
       fixedCostMasterId: json['fixedCostMasterId'] as String?,
-      memo: json['memo'] as String?,
+      storageType: ExpenseStorageType.fromCode(json['storageType'] as String?),
+      receiptIds: (json['receiptIds'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          [],
       receiptBase64: json['receiptBase64'] as String?,
+      auditLogs: (json['auditLogs'] as List<dynamic>?)
+              ?.map((e) => ExpenseAuditLog.fromJson(Map<String, dynamic>.from(e as Map)))
+              .toList() ??
+          [],
+      memo: json['memo'] as String?,
     );
   }
 }
 
-/// 🏢 定額固定費マスタモデル (FixedCostRecord)
-class FixedCostRecord {
-  // --- BaseRecord 共通メタデータフィールド (spec_core-v3.md) ---
-  final String id; // 固定費マスタID（例: FIX-01）
-  final String displayCode; // 人間視認用管理コード
+/// 🏢 定額固定費マスタモデル (FixedCostRecord - BaseRecord V3 準拠)
+class FixedCostRecord implements BaseRecord {
+  @override
+  final String id;
+  @override
+  final String displayCode;
+  @override
   final String tenantId;
+  @override
   final String userId;
+  @override
+  final ApprovalStatus status;
+  @override
+  final String createdBy;
+  @override
+  final String updatedBy;
+  @override
   final DateTime createdAt;
+  @override
   final DateTime updatedAt;
+  @override
   final int version;
+  @override
   final bool isDeleted;
 
-  // --- ドメイン固有フィールド ---
-  final String title; // 件名・摘要
-  final double amount; // 金額（税込）
-  final String category; // 勘定科目
-  final String vendor; // 支払先
-  final String invoiceNumber; // インボイス登録番号（空欄許容 / T+13桁）
-  final double taxRate; // 消費税率（0.10 または 0.08）
-  final double taxAmount; // 消費税額
-  final int payDay; // 毎月の支払・引き落とし日（1〜31）
-  final bool isMonthEnd; // 当月末日フラグ（true時はpayDayに関わらず末日扱い）
-  final bool defaultIsReimbursable; // 自動起票時の個人立替初期値（1人法人モード用）
-  final String? memo; // メモ
+  final String title;
+  final double amount;
+  final String category;
+  final String vendor;
+  final String invoiceNumber;
+  final double taxRate;
+  final double taxAmount;
+  final int payDay;
+  final bool isMonthEnd;
+  final bool defaultIsReimbursable;
+  final String? memo;
 
   FixedCostRecord({
     required this.id,
     String? displayCode,
     this.tenantId = 'default-tenant',
     this.userId = 'owner',
+    this.status = ApprovalStatus.approved,
+    this.createdBy = 'owner',
+    this.updatedBy = 'owner',
     DateTime? createdAt,
     DateTime? updatedAt,
     this.version = 1,
@@ -260,6 +460,9 @@ class FixedCostRecord {
     String? displayCode,
     String? tenantId,
     String? userId,
+    ApprovalStatus? status,
+    String? createdBy,
+    String? updatedBy,
     DateTime? createdAt,
     DateTime? updatedAt,
     int? version,
@@ -281,9 +484,12 @@ class FixedCostRecord {
       displayCode: displayCode ?? this.displayCode,
       tenantId: tenantId ?? this.tenantId,
       userId: userId ?? this.userId,
+      status: status ?? this.status,
+      createdBy: createdBy ?? this.createdBy,
+      updatedBy: updatedBy ?? this.updatedBy,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? DateTime.now(),
-      version: version ?? (this.version + 1),
+      version: (version ?? this.version) + 1,
       isDeleted: isDeleted ?? this.isDeleted,
       title: title ?? this.title,
       amount: amount ?? this.amount,
@@ -292,7 +498,7 @@ class FixedCostRecord {
       invoiceNumber: invoiceNumber ?? this.invoiceNumber,
       taxRate: taxRate ?? this.taxRate,
       taxAmount: taxAmount ?? this.taxAmount,
-      payDay: payDay ?? this.payDay,
+      payDay:  (isMonthEnd ?? this.isMonthEnd) ? 1 : (payDay ?? this.payDay),
       isMonthEnd: isMonthEnd ?? this.isMonthEnd,
       defaultIsReimbursable: defaultIsReimbursable ?? this.defaultIsReimbursable,
       memo: memo ?? this.memo,
@@ -304,6 +510,9 @@ class FixedCostRecord {
         'displayCode': displayCode,
         'tenantId': tenantId,
         'userId': userId,
+        'status': status.code,
+        'createdBy': createdBy,
+        'updatedBy': updatedBy,
         'createdAt': createdAt.toIso8601String(),
         'updatedAt': updatedAt.toIso8601String(),
         'version': version,
@@ -321,66 +530,68 @@ class FixedCostRecord {
         'memo': memo,
       };
 
-  factory FixedCostRecord.fromJson(Map<String, dynamic> json) {
-    final rawId = json['id'] as String? ?? '';
-    final createdAtStr = json['createdAt'] as String?;
-    final updatedAtStr = json['updatedAt'] as String?;
-
-    return FixedCostRecord(
-      id: rawId,
-      displayCode: json['displayCode'] as String? ?? rawId,
-      tenantId: json['tenantId'] as String? ?? 'default-tenant',
-      userId: json['userId'] as String? ?? 'owner',
-      createdAt: createdAtStr != null
-          ? DateTime.tryParse(createdAtStr) ?? DateTime.now()
-          : DateTime.now(),
-      updatedAt: updatedAtStr != null
-          ? DateTime.tryParse(updatedAtStr) ?? DateTime.now()
-          : DateTime.now(),
-      version: json['version'] as int? ?? 1,
-      isDeleted: json['isDeleted'] as bool? ?? false,
-      title: json['title'] as String? ?? '',
-      amount: (json['amount'] as num?)?.toDouble() ?? 0.0,
-      category: json['category'] as String? ?? '地代家賃',
-      vendor: json['vendor'] as String? ?? '',
-      invoiceNumber: json['invoiceNumber'] as String? ?? '',
-      taxRate: (json['taxRate'] as num?)?.toDouble() ?? 0.10,
-      taxAmount: (json['taxAmount'] as num?)?.toDouble() ?? 0.0,
-      payDay: json['payDay'] as int? ?? 25,
-      isMonthEnd: json['isMonthEnd'] as bool? ?? false,
-      defaultIsReimbursable: json['defaultIsReimbursable'] as bool? ?? false,
-      memo: json['memo'] as String?,
-    );
-  }
+  factory FixedCostRecord.fromJson(Map<String, dynamic> json) => FixedCostRecord(
+        id: json['id'] as String? ?? '',
+        displayCode: json['displayCode'] as String? ?? json['id'] as String? ?? '',
+        tenantId: json['tenantId'] as String? ?? 'default-tenant',
+        userId: json['userId'] as String? ?? 'owner',
+        status: ApprovalStatus.fromCode(json['status'] as String?),
+        createdBy: json['createdBy'] as String? ?? 'owner',
+        updatedBy: json['updatedBy'] as String? ?? 'owner',
+        createdAt: json['createdAt'] != null
+            ? DateTime.tryParse(json['createdAt'] as String) ?? DateTime.now()
+            : DateTime.now(),
+        updatedAt: json['updatedAt'] != null
+            ? DateTime.tryParse(json['updatedAt'] as String) ?? DateTime.now()
+            : DateTime.now(),
+        version: json['version'] as int? ?? 1,
+        isDeleted: json['isDeleted'] as bool? ?? false,
+        title: json['title'] as String? ?? '',
+        amount: (json['amount'] as num?)?.toDouble() ?? 0.0,
+        category: json['category'] as String? ?? '地代家賃',
+        vendor: json['vendor'] as String? ?? '',
+        invoiceNumber: json['invoiceNumber'] as String? ?? '',
+        taxRate: (json['taxRate'] as num?)?.toDouble() ?? 0.10,
+        taxAmount: (json['taxAmount'] as num?)?.toDouble() ?? 0.0,
+        payDay: json['payDay'] as int? ?? 25,
+        isMonthEnd: json['isMonthEnd'] as bool? ?? false,
+        defaultIsReimbursable: json['defaultIsReimbursable'] as bool? ?? false,
+        memo: json['memo'] as String?,
+      );
 }
 
 /// ⚙️ 経費モジュール設定モデル (ExpenseSettings)
 class ExpenseSettings {
-  final String autoPrefix; // 自動採番キープレフィックス（初期値 EXP-）
-  final String preferredSettlementMode; // 精算優先モード ('payroll': 給与同時 / 'individual': 個別)
-  final List<String> categories; // 勘定科目マスタ選択肢
-  final DateTime? lastRollInMonth; // 定額固定費の前回自動起票最終月
+  final String autoPrefix;
+  final String preferredSettlementMode;
+  final List<String> categories;
+  final List<String> hiddenCategoryIds;
+  final DateTime? lastRollInMonth;
 
   ExpenseSettings({
     this.autoPrefix = 'EXP-',
     this.preferredSettlementMode = 'payroll',
     List<String>? categories,
+    List<String>? hiddenCategoryIds,
     this.lastRollInMonth,
-  }) : categories = categories ?? [
-          '旅費交通費',
-          '通信費',
-          '地代家賃',
-          '会議費',
-          '消耗品費',
-          '新聞図書費',
-          '支払手数料',
-          '雑費',
-        ];
+  })  : categories = categories ??
+            [
+              '旅費交通費',
+              '通信費',
+              '地代家賃',
+              '会議費',
+              '消耗品費',
+              '新聞図書費',
+              '支払手数料',
+              '雑費',
+            ],
+        hiddenCategoryIds = hiddenCategoryIds ?? [];
 
   ExpenseSettings copyWith({
     String? autoPrefix,
     String? preferredSettlementMode,
     List<String>? categories,
+    List<String>? hiddenCategoryIds,
     DateTime? lastRollInMonth,
   }) {
     return ExpenseSettings(
@@ -388,6 +599,7 @@ class ExpenseSettings {
       preferredSettlementMode:
           preferredSettlementMode ?? this.preferredSettlementMode,
       categories: categories ?? List.from(this.categories),
+      hiddenCategoryIds: hiddenCategoryIds ?? List.from(this.hiddenCategoryIds),
       lastRollInMonth: lastRollInMonth ?? this.lastRollInMonth,
     );
   }
@@ -396,6 +608,7 @@ class ExpenseSettings {
         'autoPrefix': autoPrefix,
         'preferredSettlementMode': preferredSettlementMode,
         'categories': categories,
+        'hiddenCategoryIds': hiddenCategoryIds,
         'lastRollInMonth': lastRollInMonth?.toIso8601String(),
       };
 
@@ -416,6 +629,10 @@ class ExpenseSettings {
               '支払手数料',
               '雑費',
             ],
+        hiddenCategoryIds: (json['hiddenCategoryIds'] as List?)
+                ?.map((e) => e.toString())
+                .toList() ??
+            [],
         lastRollInMonth: json['lastRollInMonth'] != null
             ? DateTime.tryParse(json['lastRollInMonth'] as String)
             : null,

@@ -12,60 +12,52 @@ import 'expense_model.dart';
 import 'expense_provider.dart';
 import 'expense_quick_sheet.dart';
 
-/// 📸 経費管理 コックピットホームカード (ExpenseHomeCard)
+/// 📸 経費管理 コックピットホームカード (ExpenseHomeCard - spec_expense-v5.md 準拠)
 ///
-/// `spec_core-v3.md` ＆ `spec_expense-v3.md` 確定仕様に100%準拠。
 /// - スタート画面（HomePage）用アコーディオンモジュールカード
-/// - 論理削除レコード (`isDeleted == true`) の全集計除外フィルター
-/// - メイン数値: 今月の経費合計額（等幅 Monospace）
+/// - メイン数値: 今月の確定経費合計額（等幅 Monospace）
 /// - 未精算個人立替経費 / T番号不備件数の自動検知 ＆ 枠線フライトオレンジ強調・自動強制展開
-/// - 定額固定費さかのぼり自動起票 (`rollInFixedCosts`) の描画後安全予約実行
-/// - 直近の経費明細プレビューリスト
+/// - 直近の経費明細プレビューリスト (今月分・最大3件)
 /// - 常時アクションバー: [ ＋ 経費登録 ] クイックシート起動
-class ExpenseHomeCard extends ConsumerStatefulWidget {
+class ExpenseHomeCard extends ConsumerWidget {
   const ExpenseHomeCard({super.key});
 
   @override
-  ConsumerState<ExpenseHomeCard> createState() => _ExpenseHomeCardState();
-}
-
-class _ExpenseHomeCardState extends ConsumerState<ExpenseHomeCard> {
-  @override
-  void initState() {
-    super.initState();
-    // 描画サイクル完了後に安全に定額固定費さかのぼり自動起票を実行 (Riverpod Safe Lifecycle)
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final isCorporate = ref.read(settingsProvider).businessMode == BusinessMode.corporate;
-      ref.read(expenseSettingsProvider.notifier).rollInFixedCosts(isCorporateMode: isCorporate);
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final expenseMap = ref.watch(expenseProvider);
     final settingsState = ref.watch(settingsProvider);
     final isCorporate = settingsState.businessMode == BusinessMode.corporate;
     final palette = AppThemePalette.fromMode(settingsState.themeMode);
 
+    // 描画完了後に定額固定費の自動起票 ＆ 支払日到来分の自動消込を安全に実行
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(expenseSettingsProvider.notifier).rollInFixedCosts(
+            isCorporateMode: isCorporate,
+            currentUserId: settingsState.userId,
+          );
+    });
+
     final now = DateTime.now();
     final currentYear = now.year;
     final currentMonth = now.month;
 
-    // 今月の有効な経費明細リスト抽出（論理削除済みは除外）
+    // 今月の有効な経費明細リスト抽出 (isDeleted == false)
     final monthlyExpenses = expenseMap.values.where((e) {
       return !e.isDeleted && e.date.year == currentYear && e.date.month == currentMonth;
     }).toList()
       ..sort((a, b) => b.date.compareTo(a.date));
 
-    // 今月の経費合計額
+    // 今月の確定経費合計額
     final totalAmount = monthlyExpenses.fold(0.0, (sum, e) => sum + e.amount);
 
-    // 未精算立替経費件数 (1人法人モード時、有効レコード対象)
+    // 未精算立替経費件数 (1人法人モード時)
     final unsettledCount = isCorporate
-        ? expenseMap.values.where((e) => !e.isDeleted && e.isReimbursable && !e.isSettled).length
+        ? expenseMap.values
+            .where((e) => !e.isDeleted && e.isReimbursable && e.settlementStatus == SettlementStatus.unsettled)
+            .length
         : 0;
 
-    // T番号不備件数 (有効レコード、空欄以外の形式エラー)
+    // T番号不備件数 (空欄以外の形式エラー)
     final invalidInvoiceCount = expenseMap.values
         .where((e) => !e.isDeleted && !e.isValidInvoiceNumber)
         .length;
@@ -203,7 +195,7 @@ class _ExpenseHomeCardState extends ConsumerState<ExpenseHomeCard> {
                     ),
                     Row(
                       children: [
-                        if (isCorporate && rec.isReimbursable && !rec.isSettled)
+                        if (isCorporate && rec.isReimbursable && rec.settlementStatus == SettlementStatus.unsettled)
                           Container(
                             margin: const EdgeInsets.only(right: 6),
                             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
