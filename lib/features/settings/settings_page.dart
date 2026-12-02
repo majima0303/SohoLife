@@ -4,6 +4,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/module/module_registry_provider.dart';
 import '../../core/constants/module_type.dart';
+import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import 'settings_provider.dart';
 
 /// ⚙️ プラグイン設定画面 UI (`spec_core-v3.md` 準拠)
@@ -337,6 +338,15 @@ class SettingsPage extends ConsumerWidget {
                             onPressed: deletedCount == 0
                                 ? null
                                 : () async {
+                                    final confirmed = await SohoConfirmDeleteDialog.show(
+                                      context,
+                                      title: 'ゴミ箱を空にする',
+                                      itemName: '保管中の削除レコード：$deletedCount 件',
+                                      message: 'ゴミ箱内の論理削除データを完全に物理消去します。\nこの操作は取り消すことができません。よろしいですか？',
+                                      confirmLabel: '完全消去する',
+                                      confirmColor: AppColors.warningOrange,
+                                    );
+                                    if (!confirmed) return;
                                     await notifier.purgeTrash();
                                     if (context.mounted) {
                                       ScaffoldMessenger.of(context).showSnackBar(
@@ -389,7 +399,15 @@ class SettingsPage extends ConsumerWidget {
                           icon: const Icon(Icons.delete_forever, size: 18, color: AppColors.errorRed),
                           label: const Text('全初期化', style: TextStyle(color: AppColors.errorRed)),
                           onPressed: () async {
-                            await notifier.resetAllData();
+                            final confirmed = await SohoConfirmDeleteDialog.show(
+                              context,
+                              title: '全データの完全初期化',
+                              itemName: '全領域 ＆ アプリ共通設定',
+                              message: '勤怠・経費・販売・給与・会計・年末調整・納税およびすべての設定データが完全に消去され、初期状態に戻ります。\nバックアップを取っていない場合、データの復元はできません。本当に実行しますか？',
+                              confirmLabel: '全初期化する',
+                              confirmColor: AppColors.errorRed,
+                            );
+                            if (!confirmed) return;                            await notifier.resetAllData();
                             if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(

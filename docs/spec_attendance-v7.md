@@ -1,6 +1,6 @@
 # SOHO LIFE 仕様書 02：勤怠モジュール確定仕様書 (spec_attendance-v7.md)
 
-* ※前提となる共通基盤規則（3軸カラー統治、5パターンUIテーマ、3階層ストレージ・9領域Vault仕様、BaseRecordメタデータ拡張、OSローカル通知基盤）は `spec_core-v3.md` に準拠する。
+* ※前提となる共通基盤規則（3軸カラー統治、5パターンUIテーマ、3階層ストレージ・9領域Vault仕様、BaseRecordメタデータ拡張、OSローカル通知基盤）は `spec_core-v4.md` に準拠する。
 
 #### 📌 勤怠モジュール (features/attendance/) 【Phase 1 確定仕様】
 

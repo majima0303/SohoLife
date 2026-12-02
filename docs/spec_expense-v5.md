@@ -1,6 +1,6 @@
 # SOHO LIFE 仕様書 03：経費モジュール確定仕様書 (spec_expense-v5.md)
 
-* ※前提となる共通基盤規則（3軸カラー統治、5パターン動的テーマ `AppThemePalette`、iOS風UI・Inset Grouped・すりガラス規則、9領域Vault仕様、BaseRecord V3メタデータ規約、論理削除、OSローカル通知基盤、先祖返り防止バックアップ）は `spec_core-v3.md` を参照のこと。
+* ※前提となる共通基盤規則（3軸カラー統治、5パターン動的テーマ `AppThemePalette`、iOS風UI・Inset Grouped・すりガラス規則、9領域Vault仕様、BaseRecord V3メタデータ規約、論理削除、OSローカル通知基盤、先祖返り防止バックアップ）は `spec_core-v4.md` を参照のこと。
 
 #### 📸 経費モジュール (features/expense/) 【Phase 2 確定仕様】
 
