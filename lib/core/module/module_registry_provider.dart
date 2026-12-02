@@ -12,6 +12,11 @@ class ModuleRegistryNotifier extends StateNotifier<Map<ModuleType, SohoModule>> 
       : super({
           ModuleType.attendance: const AttendanceModule(),
           ModuleType.expense: const ExpenseModule(),
+          // ModuleType.payroll: const PayrollModule(),
+          // ModuleType.sales: const SalesModule(),
+          // ModuleType.accounting: const AccountingModule(),
+          // ModuleType.yearEndTax: const YearEndTaxModule(),
+          // ModuleType.taxPayment: const TaxPaymentModule(),
         });
 
   /// モジュールの動的登録

@@ -133,15 +133,15 @@ enum ModuleType {
       case ModuleType.expense:
         return true;
       case ModuleType.payroll:
-        return false;
+        return true;
       case ModuleType.sales:
-        return false;
+        return true;
       case ModuleType.accounting:
-        return false;
+        return true;
       case ModuleType.yearEndTax:
-        return false;
+        return true;
       case ModuleType.taxPayment:
-        return false;
+        return true;
     }
   }
 }
