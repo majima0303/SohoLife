@@ -12,10 +12,10 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
     loadAttendance();
   }
 
-  /// Vaultから全勤怠レコードを読み込み
+  /// Vaultから全勤怠レコードを読み込み (論理削除除外)
   Future<void> loadAttendance() async {
     try {
-      final records = await _repository.loadAttendanceMap();
+      final records = await _repository.fetchAllRecords();
       state = records;
     } catch (_) {
       state = {};
@@ -52,11 +52,11 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
 
     if (needsUpdate) {
       state = updatedMap;
-      _repository.saveAttendanceMap(updatedMap);
+      _repository.saveRecord(updatedMap.values.first);
     }
   }
 
-  /// 平日の指定工数一括適用 (BatchScheduleDialog用)
+  /// 指定月の平日予定・休日を一括適用 (BatchScheduleDialog用)
   Future<void> batchApplySchedule({
     required DateTime targetMonth,
     required double weekdayHours,
@@ -69,33 +69,36 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
       final dateObj = DateTime(targetMonth.year, targetMonth.month, day);
       final dateKey =
           '${targetMonth.year}-${targetMonth.month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
+
       final isWeekend = dateObj.weekday == DateTime.saturday ||
           dateObj.weekday == DateTime.sunday;
 
       final existing = updatedMap[dateKey];
 
       if (isWeekend) {
-        // 土日祝は公休・0.0h
-        updatedMap[dateKey] = (existing ?? AttendanceRecord(dateKey: dateKey)).copyWith(
-          dayType: AttendanceDayType.legalHoliday,
-          expectedHours: 0.0,
-        );
+        if (existing == null || overwriteExisting || existing.expectedHours == 0.0) {
+          final rec = (existing ?? AttendanceRecord(dateKey: dateKey)).copyWith(
+            dayType: AttendanceDayType.legalHoliday,
+            expectedHours: 0.0,
+            updatedAt: DateTime.now(),
+          );
+          updatedMap[dateKey] = rec;
+          await _repository.saveRecord(rec);
+        }
       } else {
-        // 平日
-        final hasCustomSetting = existing != null &&
-            (existing.dayType != AttendanceDayType.work || existing.expectedHours > 0.0);
-
-        if (!hasCustomSetting || overwriteExisting) {
-          updatedMap[dateKey] = (existing ?? AttendanceRecord(dateKey: dateKey)).copyWith(
+        if (existing == null || overwriteExisting || existing.expectedHours == 0.0) {
+          final rec = (existing ?? AttendanceRecord(dateKey: dateKey)).copyWith(
             dayType: AttendanceDayType.work,
             expectedHours: weekdayHours,
+            updatedAt: DateTime.now(),
           );
+          updatedMap[dateKey] = rec;
+          await _repository.saveRecord(rec);
         }
       }
     }
 
     state = updatedMap;
-    await _repository.saveAttendanceMap(updatedMap);
   }
 
   /// 出刻処理（リアルタイム / 時刻指定）
@@ -107,11 +110,12 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
     final updated = existing.copyWith(
       clockIn: now,
       clearClockOut: true, // 出勤再押下時は退勤リセット
+      updatedAt: DateTime.now(),
     );
 
     final newState = {...state, key: updated};
     state = newState;
-    await _repository.saveAttendanceMap(newState);
+    await _repository.saveRecord(updated);
   }
 
   /// 退勤処理（リアルタイム / 時刻指定）
@@ -125,26 +129,31 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
     final updated = existing.copyWith(
       clockIn: clockInTime,
       clockOut: now,
+      updatedAt: DateTime.now(),
     );
 
     final newState = {...state, key: updated};
     state = newState;
-    await _repository.saveAttendanceMap(newState);
+    await _repository.saveRecord(updated);
   }
 
   /// 勤怠レコードの直接更新・保存
   Future<void> updateRecord(AttendanceRecord record) async {
-    final newState = {...state, record.dateKey: record};
+    final updated = record.copyWith(
+      updatedAt: DateTime.now(),
+      version: record.version + 1,
+    );
+    final newState = {...state, updated.dateKey: updated};
     state = newState;
-    await _repository.saveAttendanceMap(newState);
+    await _repository.saveRecord(updated);
   }
 
-  /// 指定日付のレコード削除
+  /// 指定日付のレコード論理削除
   Future<void> deleteRecord(String dateKey) async {
     final newState = Map<String, AttendanceRecord>.from(state);
     newState.remove(dateKey);
     state = newState;
-    await _repository.saveAttendanceMap(newState);
+    await _repository.deleteRecord(dateKey);
   }
 
   /// 前日以前の退勤漏れ（未退勤）アラートチェック
@@ -190,20 +199,20 @@ class AttendanceSettingsNotifier extends StateNotifier<AttendanceSettings> {
   /// Vaultから設定を読み込み
   Future<void> loadSettings() async {
     try {
-      final settings = await _repository.loadSettings();
+      final settings = await _repository.fetchSettings();
       state = settings;
     } catch (_) {
       state = AttendanceSettings();
     }
   }
 
-  /// 勤怠設定全体の更新・保存
+  /// 勤怠設定の更新・保存
   Future<void> updateSettings(AttendanceSettings settings) async {
     state = settings;
     await _repository.saveSettings(settings);
   }
 
-  /// 自動採番キープレフィックスの更新
+  /// 自動採番プレフィックスの更新
   Future<void> updateAutoPrefix(String prefix) async {
     final updated = state.copyWith(autoPrefix: prefix);
     state = updated;
@@ -233,16 +242,14 @@ class AttendanceSettingsNotifier extends StateNotifier<AttendanceSettings> {
     await _repository.saveSettings(updated);
   }
 
-  /// 案件プリセットの削除
+  /// 案件プリセットの削除（削除／除去エイリアス）
   Future<void> deleteTaskPreset(String presetId) async {
-    final updatedList =
-        state.taskPresets.where((p) => p.id != presetId).toList();
+    final updatedList = state.taskPresets.where((p) => p.id != presetId).toList();
     final updated = state.copyWith(taskPresets: updatedList);
     state = updated;
     await _repository.saveSettings(updated);
   }
 
-  /// 案件プリセット削除のエイリアス (互換性維持)
   Future<void> removeTaskPreset(String presetId) async => deleteTaskPreset(presetId);
 
   /// 丸め単位の更新

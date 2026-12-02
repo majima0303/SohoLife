@@ -1,5 +1,3 @@
-import 'dart:ui';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
@@ -8,398 +6,424 @@ import '../../core/module/module_registry_provider.dart';
 import '../../core/constants/module_type.dart';
 import 'settings_provider.dart';
 
-/// ⚙️ SOHO LIFE コックピットプラグイン設定画面 UI
-class SettingsPage extends ConsumerStatefulWidget {
+/// ⚙️ プラグイン設定画面 UI (`spec_core-v3.md` 準拠)
+class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
 
   @override
-  ConsumerState<SettingsPage> createState() => _SettingsPageState();
-}
-
-class _SettingsPageState extends ConsumerState<SettingsPage> {
-  late TextEditingController _companyController;
-
-  @override
-  void initState() {
-    super.initState();
-    final settings = ref.read(settingsProvider);
-    _companyController = TextEditingController(text: settings.companyName);
-  }
-
-  @override
-  void dispose() {
-    _companyController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
+    final notifier = ref.read(settingsProvider.notifier);
     final registry = ref.watch(moduleRegistryProvider);
-    final palette = AppThemePalette.of(context, settings.themeMode);
 
     return Scaffold(
-      backgroundColor: palette.background,
       appBar: AppBar(
         title: const Text(
-          '⚙️ システム ＆ プラグイン設定',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-        ),
-        backgroundColor: palette.card.withOpacity(0.85),
-        elevation: 0,
-        flexibleSpace: ClipRect(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-            child: Container(color: Colors.transparent),
-          ),
+          '⚙️ 設定・環境構築',
+          style: TextStyle(fontFamily: 'Monospace', fontWeight: FontWeight.bold),
         ),
       ),
       body: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+        padding: const EdgeInsets.all(16),
         children: [
-          // ==========================================
-          // グループ A: アプリ共通基盤設定
-          // ==========================================
-          _buildSectionHeader(palette, '🏢 アプリ共通設定', '事業者・テーマ・バックアップ'),
-          const SizedBox(height: 10),
-
-          // 1. 事業者名 / 会社名設定
-          _buildCard(
-            palette: palette,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('事業者名 / 会社名',
-                    style: TextStyle(color: palette.textSecondary, fontSize: 13)),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _companyController,
-                  style: TextStyle(color: palette.textPrimary, fontSize: 15),
-                  decoration: InputDecoration(
-                    filled: true,
-                    fillColor: palette.background,
-                    hintText: '例: 株式会社SOHOラボ / 田中太郎事務所',
-                    hintStyle: TextStyle(color: palette.textSecondary.withOpacity(0.5)),
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide(color: palette.border),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide(color: palette.border),
+          // -------------------------------------------------------------
+          // グループA：共通設定項目（事業者名・テナント/ユーザー・運営形態・UIテーマ）
+          // -------------------------------------------------------------
+          _buildGroupHeader('グループA：事業者・共通基盤設定'),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // 事業者名入力
+                  Text(
+                    '事業者名 / 会社名',
+                    style: TextStyle(
+                      color: Theme.of(context).textTheme.bodyMedium?.color,
+                      fontSize: 12,
+                      fontFamily: 'Monospace',
                     ),
                   ),
-                  onSubmitted: (val) {
-                    ref.read(settingsProvider.notifier).updateCompanyName(val);
-                  },
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
+                  const SizedBox(height: 6),
+                  TextFormField(
+                    initialValue: settings.companyName,
+                    style: const TextStyle(fontFamily: 'Monospace'),
+                    decoration: const InputDecoration(
+                      filled: true,
+                      border: OutlineInputBorder(),
+                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    ),
+                    onChanged: (val) => notifier.updateCompanyName(val),
+                  ),
+                  const SizedBox(height: 16),
 
-          // 2. 運営形態モード選択
-          _buildCard(
-            palette: palette,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('運営形態モード',
-                    style: TextStyle(color: palette.textSecondary, fontSize: 13)),
-                const SizedBox(height: 10),
-                SegmentedButton<BusinessMode>(
-                  segments: BusinessMode.values.map((mode) {
-                    return ButtonSegment<BusinessMode>(
-                      value: mode,
-                      label: Text(mode.label,
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                    );
-                  }).toList(),
-                  selected: {settings.businessMode},
-                  onSelectionChanged: (set) {
-                    if (set.isNotEmpty) {
-                      ref
-                          .read(settingsProvider.notifier)
-                          .updateBusinessMode(set.first);
-                    }
-                  },
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  settings.businessMode.description,
-                  style: const TextStyle(
-                      color: AppColors.flightOrange,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          // 3. UIテーマ切替
-          _buildCard(
-            palette: palette,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('カラーテーマ ＆ UIバリエーション',
-                    style: TextStyle(color: palette.textSecondary, fontSize: 13)),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: AppThemeMode.values.map((tMode) {
-                    final isSelected = settings.themeMode == tMode;
-                    return ChoiceChip(
-                      label: Text(tMode.label),
-                      selected: isSelected,
-                      selectedColor: AppColors.flightOrange,
-                      labelStyle: TextStyle(
-                        color: isSelected ? Colors.white : palette.textPrimary,
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
+                  // セッション・マルチテナント情報 (テナントID / ユーザーID)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'テナントID (Tenant)',
+                              style: TextStyle(
+                                color: Theme.of(context).textTheme.bodyMedium?.color,
+                                fontSize: 11,
+                                fontFamily: 'Monospace',
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: Theme.of(context).cardColor,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: AppColors.borderNavy),
+                              ),
+                              child: Text(
+                                settings.tenantId,
+                                style: const TextStyle(
+                                  fontFamily: 'Monospace',
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                      onSelected: (selected) {
-                        if (selected) {
-                          ref
-                              .read(settingsProvider.notifier)
-                              .updateThemeMode(tMode);
-                        }
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'ユーザーID (User)',
+                              style: TextStyle(
+                                color: Theme.of(context).textTheme.bodyMedium?.color,
+                                fontSize: 11,
+                                fontFamily: 'Monospace',
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: Theme.of(context).cardColor,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: AppColors.borderNavy),
+                              ),
+                              child: Text(
+                                settings.userId,
+                                style: const TextStyle(
+                                  fontFamily: 'Monospace',
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+
+                  // ユーザー権限ロール選択
+                  Text(
+                    '操作権限ロール (RBAC)',
+                    style: TextStyle(
+                      color: Theme.of(context).textTheme.bodyMedium?.color,
+                      fontSize: 12,
+                      fontFamily: 'Monospace',
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<UserRole>(
+                      segments: UserRole.values.map((role) {
+                        return ButtonSegment<UserRole>(
+                          value: role,
+                          label: Text(role.label.split(' ').first, style: const TextStyle(fontSize: 11)),
+                        );
+                      }).toList(),
+                      selected: {settings.userRole},
+                      onSelectionChanged: (newSelection) {
+                        notifier.updateUserRole(newSelection.first);
                       },
-                    );
-                  }).toList(),
-                ),
-              ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // 運営形態モード選択
+                  Text(
+                    '運営形態モード',
+                    style: TextStyle(
+                      color: Theme.of(context).textTheme.bodyMedium?.color,
+                      fontSize: 12,
+                      fontFamily: 'Monospace',
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<BusinessMode>(
+                      segments: const [
+                        ButtonSegment(
+                          value: BusinessMode.corporate,
+                          label: Text('1人法人モード', style: TextStyle(fontSize: 12)),
+                        ),
+                        ButtonSegment(
+                          value: BusinessMode.soleProprietor,
+                          label: Text('個人事業主モード', style: TextStyle(fontSize: 12)),
+                        ),
+                      ],
+                      selected: {settings.businessMode},
+                      onSelectionChanged: (newSelection) {
+                        notifier.updateBusinessMode(newSelection.first);
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // カラーテーマ選択 (OSデフォルトを含む5択)
+                  Text(
+                    'カラーテーマ / ダークモード選択',
+                    style: TextStyle(
+                      color: Theme.of(context).textTheme.bodyMedium?.color,
+                      fontSize: 12,
+                      fontFamily: 'Monospace',
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: SegmentedButton<AppThemeMode>(
+                      segments: const [
+                        ButtonSegment(value: AppThemeMode.system, label: Text('OS')),
+                        ButtonSegment(value: AppThemeMode.navy, label: Text('Navy')),
+                        ButtonSegment(value: AppThemeMode.oled, label: Text('OLED')),
+                        ButtonSegment(value: AppThemeMode.slate, label: Text('Slate')),
+                        ButtonSegment(value: AppThemeMode.light, label: Text('Light')),
+                      ],
+                      selected: {settings.themeMode},
+                      onSelectionChanged: (newSelection) {
+                        notifier.updateThemeMode(newSelection.first);
+                      },
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 24),
 
-          // ==========================================
-          // グループ B: 機能モジュール プラグインスイッチ
-          // ==========================================
-          _buildSectionHeader(palette, '🔌 機能モジュールプラグイン', '必要な機能のみONに設定'),
-          const SizedBox(height: 10),
+          // -------------------------------------------------------------
+          // グループB：機能モジュールスイッチ（初期値 ALL OFF）
+          // -------------------------------------------------------------
+          _buildGroupHeader('グループB：機能モジュール管理（プラグインDI）'),
+          const Padding(
+            padding: EdgeInsets.only(bottom: 12),
+            child: Text(
+              '初期値はすべてOFFです。ONにした機能だけがスタート画面および設定画面で活性化します。',
+              style: TextStyle(fontSize: 12, height: 1.4),
+            ),
+          ),
 
-          ...ModuleType.values.map((mType) {
-            final isActive = settings.activeModules.contains(mType);
-            final registeredModule = registry[mType];
-            final customSettingsSection =
-                isActive ? registeredModule?.buildSettingsSection(context) : null;
+          ...ModuleType.values.map((type) {
+            final isRegistered = registry.containsKey(type);
+            final isEnabled = settings.activeModules.contains(type);
+            final modulePlugin = registry[type];
 
-            return Container(
+            return Card(
               margin: const EdgeInsets.only(bottom: 12),
-              decoration: BoxDecoration(
-                color: palette.card,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: isActive ? AppColors.flightOrange : palette.border,
-                  width: isActive ? 1.5 : 1.0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(
+                  color: isEnabled ? AppColors.flightOrange : AppColors.borderNavy,
+                  width: isEnabled ? 1.5 : 1.0,
                 ),
               ),
-              child: ExpansionTile(
-                initiallyExpanded: isActive,
-                key: ValueKey('${mType.id}_$isActive'),
-                leading: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: (isActive ? AppColors.flightOrange : palette.border)
-                        .withOpacity(0.2),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(mType.icon,
-                      color: isActive ? AppColors.flightOrange : palette.textSecondary,
-                      size: 20),
-                ),
-                title: Text(
-                  mType.title,
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                subtitle: Text(
-                  '${mType.phaseName} // ${mType.subtitle}',
-                  style: TextStyle(color: palette.textSecondary, fontSize: 12),
-                ),
-                trailing: CupertinoSwitch(
-                  value: isActive,
-                  activeColor: AppColors.flightOrange,
-                  onChanged: (val) {
-                    ref.read(settingsProvider.notifier).toggleModule(mType, val);
-                  },
-                ),
+              child: Column(
                 children: [
-                  if (isActive)
-                    Padding(
-                      padding: const EdgeInsets.all(16.0),
-                      child: customSettingsSection ??
+                  SwitchListTile(
+                    value: isEnabled && isRegistered,
+                    onChanged: isRegistered
+                        ? (val) => notifier.toggleModule(type, val)
+                        : null,
+                    activeColor: AppColors.flightOrange,
+                    title: Row(
+                      children: [
+                        Text(type.iconEmoji, style: const TextStyle(fontSize: 18)),
+                        const SizedBox(width: 8),
+                        Text(
+                          type.title,
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: isRegistered ? null : Colors.grey,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        if (!isRegistered)
                           Container(
-                            padding: const EdgeInsets.all(12),
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
-                              color: palette.background,
-                              borderRadius: BorderRadius.circular(10),
+                              color: Colors.grey.withOpacity(0.3),
+                              borderRadius: BorderRadius.circular(4),
                             ),
-                            child: Row(
-                              children: [
-                                const Icon(Icons.info_outline_rounded,
-                                    color: AppColors.flightOrange, size: 18),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    '${mType.title} の基本設定は有効化されています。',
-                                    style: TextStyle(
-                                        color: palette.textSecondary, fontSize: 12),
-                                  ),
-                                ),
-                              ],
+                            child: Text(
+                              '準備中 (${type.phaseName})',
+                              style: const TextStyle(fontSize: 10, fontFamily: 'Monospace'),
                             ),
                           ),
+                      ],
                     ),
+                    subtitle: Text(
+                      type.subtitle,
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                  ),
+
+                  // ONの時だけ動的にアコーディオン直下へ各モジュール専用設定UIを挿入
+                  if (isEnabled && isRegistered && modulePlugin != null) ...[
+                    const Divider(height: 1),
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: modulePlugin.buildSettingsSection(context),
+                    ),
+                  ],
                 ],
               ),
             );
-          }).toList(),
-
+          }),
           const SizedBox(height: 24),
 
-          // ==========================================
-          // グループ C: 9-Vault データ統合管理
-          // ==========================================
-          _buildSectionHeader(palette, '💾 データ統合管理 (Vault)', '統合JSON出力・復元'),
-          const SizedBox(height: 10),
-          _buildCard(
-            palette: palette,
-            child: Column(
-              children: [
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    final json = await ref
-                        .read(settingsProvider.notifier)
-                        .exportBackupData();
-                    if (context.mounted) {
-                      _showBackupDialog(context, palette, 'エクスポート成功', json);
-                    }
-                  },
-                  icon: const Icon(Icons.download_rounded, size: 18),
-                  label: const Text('統合JSONバックアップを出力'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: palette.textPrimary,
-                    side: BorderSide(color: palette.border),
-                    minimumSize: const Size.fromHeight(44),
+          // -------------------------------------------------------------
+          // グループC：データ統合管理 (ゴミ箱・JSONバックアップ/リストア)
+          // -------------------------------------------------------------
+          _buildGroupHeader('グループC：データ統合管理 (Single Source of Truth)'),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    '🗑️ 論理削除済みデータ (ゴミ箱) の管理',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                   ),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: () {
-                    _showResetConfirmDialog(context, palette, ref);
-                  },
-                  icon: const Icon(Icons.delete_forever_rounded,
-                      color: AppColors.errorRed, size: 18),
-                  label: const Text('全データを初期化',
-                      style: TextStyle(color: AppColors.errorRed)),
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: AppColors.errorRed),
-                    minimumSize: const Size.fromHeight(44),
+                  const SizedBox(height: 4),
+                  const Text(
+                    '削除操作されたレコードは論理削除マークが付き安全に保持されています。完全消去する場合はゴミ箱を空にしてください。',
+                    style: TextStyle(fontSize: 11, color: Colors.grey),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 10),
+                  FutureBuilder<int>(
+                    future: notifier.countLogicalDeletedRecords(),
+                    builder: (context, snapshot) {
+                      final deletedCount = snapshot.data ?? 0;
+                      return Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            '保管中の削除レコード: $deletedCount 件',
+                            style: const TextStyle(fontFamily: 'Monospace', fontSize: 12),
+                          ),
+                          OutlinedButton.icon(
+                            icon: const Icon(Icons.delete_sweep_rounded, size: 16, color: AppColors.warningOrange),
+                            label: const Text('ゴミ箱を空にする', style: TextStyle(fontSize: 11, color: AppColors.warningOrange)),
+                            onPressed: deletedCount == 0
+                                ? null
+                                : () async {
+                                    await notifier.purgeTrash();
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(
+                                          content: Text('ゴミ箱を空にし、論理削除データを完全消去しました'),
+                                          backgroundColor: AppColors.successGreen,
+                                        ),
+                                      );
+                                    }
+                                  },
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                  const Divider(height: 24),
+
+                  const Text(
+                    '📦 統合データバックアップ ＆ 復元 (9-Vault)',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    '9つのVault領域を1つの統合JSONファイルとして出力・復元します。',
+                    style: TextStyle(fontSize: 11, color: Colors.grey),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          icon: const Icon(Icons.download, size: 18),
+                          label: const Text('バックアップ'),
+                          onPressed: () async {
+                            final jsonStr = await notifier.exportBackupData();
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('バックアップデータを生成しました (${jsonStr.length} bytes)'),
+                                  backgroundColor: AppColors.successGreen,
+                                ),
+                              );
+                            }
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          icon: const Icon(Icons.delete_forever, size: 18, color: AppColors.errorRed),
+                          label: const Text('全初期化', style: TextStyle(color: AppColors.errorRed)),
+                          onPressed: () async {
+                            await notifier.resetAllData();
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('すべてのデータと設定を初期化しました'),
+                                  backgroundColor: AppColors.errorRed,
+                                ),
+                              );
+                            }
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
-          const SizedBox(height: 40),
+          const SizedBox(height: 32),
         ],
       ),
     );
   }
 
-  Widget _buildSectionHeader(
-      AppThemePalette palette, String title, String subtitle) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(title,
-            style: TextStyle(
-                color: palette.textPrimary,
-                fontSize: 16,
-                fontWeight: FontWeight.bold)),
-        Text(subtitle,
-            style: TextStyle(color: palette.textSecondary, fontSize: 12)),
-      ],
-    );
-  }
-
-  Widget _buildCard(
-      {required AppThemePalette palette, required Widget child}) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: palette.card,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: palette.border, width: 1.0),
-      ),
-      child: child,
-    );
-  }
-
-  void _showBackupDialog(BuildContext context, AppThemePalette palette,
-      String title, String content) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: palette.card,
-        title: Text(title, style: TextStyle(color: palette.textPrimary)),
-        content: SingleChildScrollView(
-          child: SelectableText(
-            content,
-            style: const TextStyle(
-                fontFamily: 'Monospace', fontSize: 11, color: AppColors.textMuted),
-          ),
+  Widget _buildGroupHeader(String title) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8, left: 4),
+      child: Text(
+        title,
+        style: const TextStyle(
+          color: AppColors.flightOrange,
+          fontWeight: FontWeight.bold,
+          fontSize: 13,
+          fontFamily: 'Monospace',
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('閉じる', style: TextStyle(color: AppColors.flightOrange)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showResetConfirmDialog(
-      BuildContext context, AppThemePalette palette, WidgetRef ref) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: palette.card,
-        title: const Text('⚠️ 全データ初期化の確認',
-            style: TextStyle(color: AppColors.errorRed)),
-        content: Text(
-          '9領域すべてのローカルVaultデータおよび共通設定が消去されます。この操作は取り消せません。実行しますか？',
-          style: TextStyle(color: palette.textPrimary, fontSize: 13),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text('キャンセル', style: TextStyle(color: palette.textSecondary)),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              Navigator.pop(ctx);
-              await ref.read(settingsProvider.notifier).resetAllData();
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('全データを初期化しました')),
-                );
-              }
-            },
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.errorRed),
-            child: const Text('初期化実行', style: TextStyle(color: Colors.white)),
-          ),
-        ],
       ),
     );
   }

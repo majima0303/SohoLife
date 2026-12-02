@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:flutter/foundation.dart'; // debugPrint用
 
 /// 🔒 SOHO LIFE 9-Vault 統合ローカルストレージエンジン
 /// 
@@ -47,6 +48,10 @@ class VaultStorage {
   /// 初期化：ローカルドキュメントディレクトリの取得
   Future<void> initialize() async {
     _documentsDir ??= await getApplicationDocumentsDirectory();
+      // // 1. 保存先を出力
+      // debugPrint('==================================================');
+      // debugPrint('💾 [file] : $_documentsDir');
+      // debugPrint('==================================================');
   }
 
   File _getVaultFile(String vaultKey) {
