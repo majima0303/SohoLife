@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/attendance/attendance_module.dart';
 import '../../features/Expense/Expense_module.dart';
+import '../../features/sales/sales_module.dart';
 import '../constants/module_type.dart';
 import 'soho_module.dart';
 
@@ -13,7 +14,7 @@ class ModuleRegistryNotifier extends StateNotifier<Map<ModuleType, SohoModule>> 
           ModuleType.attendance: const AttendanceModule(),
           ModuleType.expense: const ExpenseModule(),
           // ModuleType.payroll: const PayrollModule(),
-          // ModuleType.sales: const SalesModule(),
+          ModuleType.sales: const SalesModule(),
           // ModuleType.accounting: const AccountingModule(),
           // ModuleType.yearEndTax: const YearEndTaxModule(),
           // ModuleType.taxPayment: const TaxPaymentModule(),

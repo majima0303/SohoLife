@@ -1,0 +1,194 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/widgets/cockpit_module_card.dart';
+import '../settings/settings_provider.dart';
+import 'sales_detail_page.dart';
+import 'sales_model.dart';
+import 'sales_provider.dart';
+import 'sales_quick_sheet.dart';
+
+/// 💰 販売・売上管理 コックピットホームカード UI (SalesHomeCard)
+///
+/// `spec_sales-v4.md` 確定仕様に100%準拠。
+/// - コックピット（HomePage）のアコーディオンモジュールとして配置
+/// - タイトル: `💰 販売・売上管理 // 今月の売上`
+/// - メイン数値: 今月の確定売上高 (発生主義: billed + received、等幅 Monospace)
+/// - 未完了タスク (入金遅延・受注済放置) 自動検知 ＆ フライトオレンジ枠強調・優先展開
+/// - 常時アクションバー: `[ ＋ 見積・売上登録 ]` クイックシート起動
+class SalesHomeCard extends ConsumerWidget {
+  const SalesHomeCard({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final appThemeMode = ref.watch(settingsProvider.select((s) => s.themeMode));
+    final palette = AppThemePalette.fromMode(appThemeMode);
+
+    final currentMonthRecords = ref.watch(currentMonthSalesProvider);
+    final totalConfirmedSales = ref.watch(currentMonthConfirmedSalesTotalProvider);
+    final hasWarning = ref.watch(salesPendingTaskWarningProvider);
+
+    // 件数サマリー
+    int billedCount = 0;
+    int orderedCount = 0;
+    int receivedCount = 0;
+    for (final r in currentMonthRecords) {
+      if (r.salesStatus == SalesStatus.billed) billedCount++;
+      if (r.salesStatus == SalesStatus.ordered) orderedCount++;
+      if (r.salesStatus == SalesStatus.received) receivedCount++;
+    }
+
+    return CockpitModuleCard(
+      title: '💰 販売・売上管理 // 今月の売上',
+      mainSummary: '¥\${NumberFormat(''#,###'').format(totalConfirmedSales)}',
+      icon: Container(
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          color: AppColors.flightOrange.withOpacity(0.2),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: const Icon(
+          Icons.monetization_on_rounded,
+          color: AppColors.flightOrange,
+          size: 18,
+        ),
+      ),
+      hasPendingTask: hasWarning,
+      pendingTaskMessage: hasWarning
+          ? '入金期限超過の売掛金、または未請求の受注案件が存在します。'
+          : null,
+      onDetailTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => const SalesDetailPage(),
+          ),
+        );
+      },
+      accordionContent: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 1. バッジサマリー行
+          Row(
+            children: [
+              _buildBadge(palette, '請求済: \$billedCount件', AppColors.flightOrange),
+              const SizedBox(width: 6),
+              _buildBadge(palette, '未請求: \$orderedCount件', palette.textSecondary),
+              const SizedBox(width: 6),
+              _buildBadge(palette, '入金完了: \$receivedCount件', AppColors.successGreen),
+            ],
+          ),
+          const SizedBox(height: 10),
+
+          // 2. 直近の販売明細リスト (最大3件)
+          if (currentMonthRecords.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                '今月の販売明細はありません',
+                style: TextStyle(color: palette.textSecondary, fontSize: 11),
+              ),
+            )
+          else
+            Column(
+              children: currentMonthRecords.take(3).map((record) {
+                Color statusColor = palette.textSecondary;
+                if (record.salesStatus == SalesStatus.billed) statusColor = AppColors.flightOrange;
+                if (record.salesStatus == SalesStatus.received) statusColor = AppColors.successGreen;
+
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 6),
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: palette.background.withOpacity(0.5),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: palette.border, width: 0.8),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              record.title,
+                              style: TextStyle(color: palette.textPrimary, fontSize: 12, fontWeight: FontWeight.bold),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              '\${record.clientSnapshot.clientName} (\${record.salesStatus.label})',
+                              style: TextStyle(color: statusColor, fontSize: 10),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                      Text(
+                        '¥\${NumberFormat(''#,###'').format(record.totalClaimAmount)}',
+                        style: const TextStyle(
+                          color: AppColors.flightOrange,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          fontFamily: 'Monospace',
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+        ],
+      ),
+      alwaysActions: [
+        Expanded(
+          child: ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.flightOrange,
+              foregroundColor: Colors.white,
+              elevation: 2,
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            onPressed: () {
+              showModalBottomSheet(
+                context: context,
+                isScrollControlled: true,
+                backgroundColor: Colors.transparent,
+                builder: (context) => const SalesQuickSheet(),
+              );
+            },
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: const Text(
+              '＋ 見積・売上登録',
+              style: TextStyle(
+                fontFamily: 'Monospace',
+                fontWeight: FontWeight.bold,
+                fontSize: 13,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBadge(AppThemePalette palette, String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.15),
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: color.withOpacity(0.4), width: 0.8),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.bold),
+      ),
+    );
+  }
+}
