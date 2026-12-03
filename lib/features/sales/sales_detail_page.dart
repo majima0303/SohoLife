@@ -15,6 +15,8 @@ import 'sales_model.dart';
 import 'sales_provider.dart';
 import 'sales_quick_sheet.dart';
 import '../../core/presentation/soho_document_preview_page.dart';
+import '../../core/widgets/soho_glass_app_bar.dart';
+import '../../core/constants/module_type.dart';
 
 /// 💰 販売・売上管理 詳細一覧画面 (SalesDetailPage)
 class SalesDetailPage extends ConsumerStatefulWidget {
@@ -95,128 +97,93 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
 
     return Scaffold(
       backgroundColor: palette.background,
-      body: CustomScrollView(
-        slivers: [
-          SliverAppBar(
-            pinned: true,
-            expandedHeight: 120,
-            backgroundColor: palette.card.withOpacity(0.85),
-            flexibleSpace: FlexibleSpaceBar(
-              titlePadding: const EdgeInsets.only(left: 16, bottom: 12),
-              title: Text(
-                '💰 販売・売上管理',
+      appBar: SohoGlassAppBar(
+        moduleType: ModuleType.sales,
+        title: '販売・売上管理',
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.add_rounded, color: AppColors.flightOrange),
+            tooltip: '新規作成',
+            onPressed: () {
+              showModalBottomSheet(
+                context: context,
+                isScrollControlled: true,
+                backgroundColor: Colors.transparent,
+                builder: (context) => const SalesQuickSheet(),
+              );
+            },
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          // 1. 共通：対象年度セレクター ＆ 12ヶ月期間指定バー
+          FiscalPeriodSelector(
+            palette: palette,
+            fiscalYear: fiscalYear,
+            fiscalEndMonth: fiscalEndMonth,
+            startMonthIndex: monthRange.start,
+            endMonthIndex: monthRange.end,
+            onFiscalYearChanged: (newYear) {
+              ref.read(selectedSalesFiscalYearProvider.notifier).state =
+                  newYear;
+              ref.read(selectedSalesMonthRangeProvider.notifier).state = (
+                start: 0,
+                end: 11,
+              );
+            },
+            onRangeChanged: (startIdx, endIdx) {
+              ref.read(selectedSalesMonthRangeProvider.notifier).state = (
+                start: startIdx,
+                end: endIdx,
+              );
+            },
+          ),
+          const SizedBox(height: 12),
+
+          // 2. KPI カード (当年度累計：売上高 / 売掛残高 / 着金額 / 源泉徴収)
+          _buildKpiSection(
+            palette,
+            confirmedSales,
+            outstandingReceivable,
+            actualReceived,
+            withholdingTotal,
+          ),
+          const SizedBox(height: 16),
+
+          // 3. 検索バー ＆ ステータスフィルタチップ
+          _buildSearchAndFilterSection(palette),
+          const SizedBox(height: 12),
+
+          // 4. 販売明細ヘッダー
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '📋 販売・売上明細一覧 (${filteredRecords.length}件)',
                 style: TextStyle(
                   color: palette.textPrimary,
-                  fontSize: 16,
+                  fontSize: 13,
                   fontWeight: FontWeight.bold,
-                  fontFamily: 'Monospace',
                 ),
-              ),
-            ),
-            actions: [
-              IconButton(
-                icon: const Icon(
-                  Icons.add_rounded,
-                  color: AppColors.flightOrange,
-                ),
-                tooltip: '新規作成',
-                onPressed: () {
-                  showModalBottomSheet(
-                    context: context,
-                    isScrollControlled: true,
-                    backgroundColor: Colors.transparent,
-                    builder: (context) => const SalesQuickSheet(),
-                  );
-                },
               ),
             ],
           ),
+          const SizedBox(height: 8),
 
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 1. 共通：対象年度セレクター ＆ 12ヶ月期間指定バー
-                  FiscalPeriodSelector(
-                    palette: palette,
-                    fiscalYear: fiscalYear,
-                    fiscalEndMonth: fiscalEndMonth,
-                    startMonthIndex: monthRange.start,
-                    endMonthIndex: monthRange.end,
-                    onFiscalYearChanged: (newYear) {
-                      ref.read(selectedSalesFiscalYearProvider.notifier).state =
-                          newYear;
-                      ref.read(selectedSalesMonthRangeProvider.notifier).state =
-                          (start: 0, end: 11);
-                    },
-                    onRangeChanged: (startIdx, endIdx) {
-                      ref.read(selectedSalesMonthRangeProvider.notifier).state =
-                          (start: startIdx, end: endIdx);
-                    },
-                  ),
-                  const SizedBox(height: 12),
-
-                  // 2. KPI カード (当年度累計：売上高 / 売掛残高 / 着金額 / 源泉徴収)
-                  _buildKpiSection(
-                    palette,
-                    confirmedSales,
-                    outstandingReceivable,
-                    actualReceived,
-                    withholdingTotal,
-                  ),
-                  const SizedBox(height: 16),
-
-                  // 3. 検索バー ＆ ステータスフィルタチップ
-                  _buildSearchAndFilterSection(palette),
-                  const SizedBox(height: 12),
-
-                  // 4. 販売明細ヘッダー
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        '📋 販売・売上明細一覧 (${filteredRecords.length}件)',
-                        style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-
-                  // 5. リスト描画
-                  if (filteredRecords.isEmpty)
-                    Container(
-                      padding: const EdgeInsets.all(32),
-                      alignment: Alignment.center,
-                      child: Text(
-                        '該当する販売明細はありません',
-                        style: TextStyle(
-                          color: palette.textSecondary,
-                          fontSize: 12,
-                        ),
-                      ),
-                    )
-                  else
-                    ListView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: filteredRecords.length,
-                      itemBuilder: (context, index) {
-                        return _buildRecordCard(
-                          palette,
-                          filteredRecords[index],
-                        );
-                      },
-                    ),
-                ],
+          // 5. リスト描画
+          if (filteredRecords.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(32),
+              alignment: Alignment.center,
+              child: Text(
+                '該当する販売明細はありません',
+                style: TextStyle(color: palette.textSecondary, fontSize: 12),
               ),
-            ),
-          ),
+            )
+          else
+            ...filteredRecords.map((rec) => _buildRecordCard(palette, rec)),
         ],
       ),
     );

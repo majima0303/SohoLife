@@ -11,6 +11,8 @@ import '../settings/settings_provider.dart';
 import 'expense_model.dart';
 import 'expense_provider.dart';
 import 'expense_quick_sheet.dart';
+import '../../core/widgets/soho_glass_app_bar.dart';
+import '../../core/constants/module_type.dart';
 
 /// 📸 経費詳細 ＆ 複合検索 ＆ 精算管理画面 (ExpenseDetailPage - spec_expense-v5.md 準拠)
 ///
@@ -117,55 +119,35 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
 
     return Scaffold(
       backgroundColor: palette.background,
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(kToolbarHeight),
-        child: ClipRRect(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-            child: AppBar(
-              backgroundColor: palette.card.withOpacity(0.85),
-              elevation: 0,
-              title: Text(
-                '📸 経費詳細 // ${year}年${month.toString().padLeft(2, '0')}月度',
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontFamily: 'Monospace',
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15,
-                ),
-              ),
-              actions: [
-                IconButton(
-                  icon: Icon(
-                    _isSearchExpanded
-                        ? Icons.filter_alt_off_rounded
-                        : Icons.search_rounded,
-                    color: AppColors.flightOrange,
-                  ),
-                  tooltip: '電帳法 複合検索',
-                  onPressed: () {
-                    setState(() => _isSearchExpanded = !_isSearchExpanded);
-                  },
-                ),
-                IconButton(
-                  icon: const Icon(
-                    Icons.add_rounded,
-                    color: AppColors.flightOrange,
-                  ),
-                  tooltip: '新規経費登録',
-                  onPressed: () {
-                    showModalBottomSheet(
-                      context: context,
-                      isScrollControlled: true,
-                      backgroundColor: Colors.transparent,
-                      builder: (context) => const ExpenseQuickSheet(),
-                    );
-                  },
-                ),
-              ],
+      appBar: SohoGlassAppBar(
+        moduleType: ModuleType.expense,
+        title: '経費詳細',
+        actions: [
+          IconButton(
+            icon: Icon(
+              _isSearchExpanded
+                  ? Icons.filter_alt_off_rounded
+                  : Icons.search_rounded,
+              color: AppColors.flightOrange,
             ),
+            tooltip: '電帳法 複合検索',
+            onPressed: () {
+              setState(() => _isSearchExpanded = !_isSearchExpanded);
+            },
           ),
-        ),
+          IconButton(
+            icon: const Icon(Icons.add_rounded, color: AppColors.flightOrange),
+            tooltip: '新規経費登録',
+            onPressed: () {
+              showModalBottomSheet(
+                context: context,
+                isScrollControlled: true,
+                backgroundColor: Colors.transparent,
+                builder: (context) => const ExpenseQuickSheet(),
+              );
+            },
+          ),
+        ],
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),

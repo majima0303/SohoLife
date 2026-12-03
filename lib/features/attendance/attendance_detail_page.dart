@@ -13,6 +13,8 @@ import 'attendance_model.dart';
 import 'attendance_provider.dart';
 import 'batch_schedule_dialog.dart';
 import '../../core/presentation/soho_document_preview_page.dart';
+import '../../core/widgets/soho_glass_app_bar.dart';
+import '../../core/constants/module_type.dart';
 
 /// 📅 勤怠明細 ＆ 月次集計詳細画面 UI (AttendanceDetailPage)
 ///
@@ -129,24 +131,9 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
 
     return Scaffold(
       backgroundColor: palette.background,
-      appBar: AppBar(
-        title: Text(
-          '📌 勤怠詳細 // ${year}年${month.toString().padLeft(2, '0')}月度',
-          style: TextStyle(
-            color: palette.textPrimary,
-            fontWeight: FontWeight.bold,
-            fontSize: 17,
-            fontFamily: 'Monospace',
-          ),
-        ),
-        backgroundColor: palette.card.withOpacity(0.85),
-        elevation: 0,
-        flexibleSpace: ClipRect(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-            child: Container(color: Colors.transparent),
-          ),
-        ),
+      appBar: SohoGlassAppBar(
+        moduleType: ModuleType.attendance,
+        title: '勤怠詳細',
         actions: [
           IconButton(
             icon: const Icon(
@@ -154,7 +141,7 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
               color: AppColors.flightOrange,
               size: 22,
             ),
-            tooltip: '📄 月次勤務表・作業報告書PDF',
+            tooltip: '月次勤務表・作業報告書PDF',
             onPressed: () => _showPdfReportDialog(
               context: context,
               palette: palette,
@@ -168,7 +155,7 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
               color: AppColors.flightOrange,
               size: 22,
             ),
-            tooltip: '⚡ 平日予定一括セット',
+            tooltip: '平日予定一括セット',
             onPressed: () {
               showDialog(
                 context: context,
