@@ -1,11 +1,15 @@
 import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../core/theme/app_colors.dart';
 import '../../core/vault/vault_storage.dart';
+import '../../core/vault/receipt_storage_repository.dart';
 import '../../core/constants/module_type.dart';
 
-/// 👤 ユーザー権限ロール Enum (`spec_core-v3.md` 準拠)
+/// 👤 ユーザー権限ロール Enum (`spec_core-v4.md` 準拠)
 enum UserRole {
   admin('管理者 (Admin)', '全設定・全データ管理・初期化権限'),
   accountant('経理担当 (Accountant)', '経費・給与・決算データの閲覧・編集権限'),
@@ -26,7 +30,7 @@ enum BusinessMode {
   const BusinessMode(this.label, this.description);
 }
 
-/// ⚙️ アプリ共通設定モデル (`spec_core-v3.md` 準拠)
+/// ⚙️ アプリ共通設定モデル (`spec_core-v4.md` 準拠)
 class AppSettings {
   final String companyName;
   final String tenantId;
@@ -37,6 +41,14 @@ class AppSettings {
   final Set<ModuleType> activeModules;
   final DateTime lastUpdatedAt;
 
+  // --- 帳票発行者情報・印影参照ID (テナント共通基盤) ---
+  final String postalCode; // 郵便番号 (例: 100-0001)
+  final String address; // 所在地
+  final String phoneNumber; // 電話番号
+  final String invoiceNumber; // 適格請求書発行事業者登録番号 (T+13桁)
+  final String bankAccountInfo; // 振込先口座情報テキスト
+  final String? companySealId; // 印影透過PNG参照ID (null時は帳票PDF印影枠非表示)
+
   const AppSettings({
     required this.companyName,
     required this.tenantId,
@@ -46,6 +58,12 @@ class AppSettings {
     required this.themeMode,
     required this.activeModules,
     required this.lastUpdatedAt,
+    this.postalCode = '',
+    this.address = '',
+    this.phoneNumber = '',
+    this.invoiceNumber = '',
+    this.bankAccountInfo = '',
+    this.companySealId,
   });
 
   /// 初期設定 (初期状態: モジュールトグルはすべてOFF)
@@ -59,6 +77,12 @@ class AppSettings {
       themeMode: AppThemeMode.navy,
       activeModules: const {},
       lastUpdatedAt: DateTime.now(),
+      postalCode: '',
+      address: '',
+      phoneNumber: '',
+      invoiceNumber: '',
+      bankAccountInfo: '',
+      companySealId: null,
     );
   }
 
@@ -67,6 +91,13 @@ class AppSettings {
 
   /// 互換性ヘルパー: モジュール有効化判定
   bool isModuleEnabled(ModuleType type) => activeModules.contains(type);
+
+  /// T+13桁 インボイス登録番号の形式検証 (空欄は正常扱い)
+  bool get isValidInvoiceNumber {
+    final trimmed = invoiceNumber.trim();
+    if (trimmed.isEmpty) return true;
+    return RegExp(r'^T\d{13}$').hasMatch(trimmed);
+  }
 
   AppSettings copyWith({
     String? companyName,
@@ -77,6 +108,13 @@ class AppSettings {
     AppThemeMode? themeMode,
     Set<ModuleType>? activeModules,
     DateTime? lastUpdatedAt,
+    String? postalCode,
+    String? address,
+    String? phoneNumber,
+    String? invoiceNumber,
+    String? bankAccountInfo,
+    String? companySealId,
+    bool clearCompanySeal = false,
   }) {
     return AppSettings(
       companyName: companyName ?? this.companyName,
@@ -87,6 +125,14 @@ class AppSettings {
       themeMode: themeMode ?? this.themeMode,
       activeModules: activeModules ?? this.activeModules,
       lastUpdatedAt: lastUpdatedAt ?? DateTime.now(),
+      postalCode: postalCode ?? this.postalCode,
+      address: address ?? this.address,
+      phoneNumber: phoneNumber ?? this.phoneNumber,
+      invoiceNumber: invoiceNumber ?? this.invoiceNumber,
+      bankAccountInfo: bankAccountInfo ?? this.bankAccountInfo,
+      companySealId: clearCompanySeal
+          ? null
+          : (companySealId ?? this.companySealId),
     );
   }
 
@@ -100,6 +146,12 @@ class AppSettings {
       'themeMode': themeMode.name,
       'activeModules': activeModules.map((m) => m.name).toList(),
       'lastUpdatedAt': lastUpdatedAt.toIso8601String(),
+      'postalCode': postalCode,
+      'address': address,
+      'phoneNumber': phoneNumber,
+      'invoiceNumber': invoiceNumber,
+      'bankAccountInfo': bankAccountInfo,
+      'companySealId': companySealId,
     };
   }
 
@@ -124,10 +176,12 @@ class AppSettings {
 
     final activeList = (json['activeModules'] as List<dynamic>?) ?? [];
     final activeModules = activeList
-        .map((e) => ModuleType.values.firstWhere(
-              (m) => m.name == e.toString(),
-              orElse: () => ModuleType.attendance,
-            ))
+        .map(
+          (e) => ModuleType.values.firstWhere(
+            (m) => m.name == e.toString(),
+            orElse: () => ModuleType.attendance,
+          ),
+        )
         .toSet();
 
     final updatedAtStr = json['lastUpdatedAt'] as String?;
@@ -144,15 +198,23 @@ class AppSettings {
       themeMode: themeMode,
       activeModules: activeModules,
       lastUpdatedAt: lastUpdatedAt,
+      postalCode: json['postalCode'] as String? ?? '',
+      address: json['address'] as String? ?? '',
+      phoneNumber: json['phoneNumber'] as String? ?? '',
+      invoiceNumber: json['invoiceNumber'] as String? ?? '',
+      bankAccountInfo: json['bankAccountInfo'] as String? ?? '',
+      companySealId: json['companySealId'] as String?,
     );
   }
 }
 
-/// ⚙️ アプリ共通設定 StateNotifier (`spec_core-v3.md` 準拠)
+/// ⚙️ アプリ共通設定 StateNotifier (`spec_core-v4.md` 準拠)
 class SettingsNotifier extends StateNotifier<AppSettings> {
   final VaultStorage _vaultStorage;
+  final ReceiptStorageRepository _receiptStorage;
 
-  SettingsNotifier(this._vaultStorage) : super(AppSettings.initial()) {
+  SettingsNotifier(this._vaultStorage, this._receiptStorage)
+    : super(AppSettings.initial()) {
     _loadFromVault();
   }
 
@@ -172,7 +234,10 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
   Future<void> _saveToVault() async {
     final updated = state.copyWith(lastUpdatedAt: DateTime.now());
     state = updated;
-    await _vaultStorage.writeVault(VaultStorage.vaultSettings, updated.toJson());
+    await _vaultStorage.writeVault(
+      VaultStorage.vaultSettings,
+      updated.toJson(),
+    );
   }
 
   /// 事業者名 / 会社名の更新
@@ -181,8 +246,73 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     await _saveToVault();
   }
 
+  /// 帳票発行者情報（郵便番号・所在地・電話番号・インボイス番号・振込先口座）の一括更新
+  Future<void> updateIssuerDetails({
+    String? postalCode,
+    String? address,
+    String? phoneNumber,
+    String? invoiceNumber,
+    String? bankAccountInfo,
+  }) async {
+    state = state.copyWith(
+      postalCode: postalCode ?? state.postalCode,
+      address: address ?? state.address,
+      phoneNumber: phoneNumber ?? state.phoneNumber,
+      invoiceNumber: invoiceNumber ?? state.invoiceNumber,
+      bankAccountInfo: bankAccountInfo ?? state.bankAccountInfo,
+    );
+    await _saveToVault();
+  }
+
+  /// 自社印影画像の登録・更新 (分離ストレージへ保存し参照IDを更新)
+  Future<void> updateCompanySeal(Uint8List imageBytes) async {
+    final oldSealId = state.companySealId;
+    final newSealId =
+        'seal_${state.tenantId}_${DateTime.now().millisecondsSinceEpoch}';
+
+    await _receiptStorage.saveBinary(
+      tenantId: state.tenantId,
+      blobId: newSealId,
+      bytes: imageBytes,
+    );
+
+    if (oldSealId != null && oldSealId != newSealId) {
+      await _receiptStorage.deleteBinary(
+        tenantId: state.tenantId,
+        blobId: oldSealId,
+      );
+    }
+
+    state = state.copyWith(companySealId: newSealId);
+    await _saveToVault();
+  }
+
+  /// 自社印影画像の削除 (帳票PDF出力時は印影枠非表示にフォールバック)
+  Future<void> removeCompanySeal() async {
+    final oldSealId = state.companySealId;
+    if (oldSealId != null) {
+      await _receiptStorage.deleteBinary(
+        tenantId: state.tenantId,
+        blobId: oldSealId,
+      );
+    }
+    state = state.copyWith(clearCompanySeal: true);
+    await _saveToVault();
+  }
+
+  /// 現在の自社印影バイナリを取得 (未登録時は null)
+  Future<Uint8List?> loadCurrentCompanySealBytes() async {
+    return _receiptStorage.loadBinary(
+      tenantId: state.tenantId,
+      blobId: state.companySealId,
+    );
+  }
+
   /// テナントID / ユーザーID の更新
-  Future<void> updateSessionIdentifiers({String? tenantId, String? userId}) async {
+  Future<void> updateSessionIdentifiers({
+    String? tenantId,
+    String? userId,
+  }) async {
     state = state.copyWith(
       tenantId: tenantId ?? state.tenantId,
       userId: userId ?? state.userId,
@@ -204,7 +334,9 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
 
   /// 運営形態切り替えのエイリアス (bool 版互換)
   Future<void> toggleOperatingMode(bool isSoloCorporation) async {
-    final mode = isSoloCorporation ? BusinessMode.corporate : BusinessMode.soleProprietor;
+    final mode = isSoloCorporation
+        ? BusinessMode.corporate
+        : BusinessMode.soleProprietor;
     await updateBusinessMode(mode);
   }
 
@@ -226,13 +358,19 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     await _saveToVault();
   }
 
-  /// 9-Vault 統合JSONデータのエクスポート
-  Future<String> exportBackupData() async {
-    final Map<String, dynamic> exportMap = await _vaultStorage.exportSingleJsonVault();
+  /// 9-Vault 統合JSONデータのエクスポート (分離バイナリ含む)
+  Future<String> exportBackupData({bool includeBinaries = true}) async {
+    final Map<String, dynamic> exportMap = await _vaultStorage
+        .exportSingleJsonVault();
+    if (includeBinaries) {
+      exportMap['receiptBlobs'] = await _receiptStorage.exportAllAsBase64(
+        state.tenantId,
+      );
+    }
     return const JsonEncoder.withIndent('  ').convert(exportMap);
   }
 
-  /// 9-Vault 統合JSONデータのリストア (先祖返り・デグレードチェック付き)
+  /// 9-Vault 統合JSONデータのリストア
   Future<bool> importBackupData(String jsonString) async {
     try {
       final decoded = jsonDecode(jsonString);
@@ -240,20 +378,12 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
         return false;
       }
 
-      // デグレード(先祖返り)チェック: 設定領域の lastUpdatedAt を確認
-      final settingsData = decoded[VaultStorage.vaultSettings];
-      if (settingsData is Map<String, dynamic>) {
-        final backupUpdatedAtStr = settingsData['lastUpdatedAt'] as String?;
-        if (backupUpdatedAtStr != null) {
-          final backupTime = DateTime.tryParse(backupUpdatedAtStr);
-          if (backupTime != null && backupTime.isBefore(state.lastUpdatedAt)) {
-            // バックアップが現在の状態より古い場合のフラグ・ログ
-          }
-        }
-      }
-
       final success = await _vaultStorage.importSingleJsonVault(decoded);
       if (success) {
+        final blobs = decoded['receiptBlobs'];
+        if (blobs is Map<String, dynamic>) {
+          await _receiptStorage.importAllFromBase64(state.tenantId, blobs);
+        }
         await _loadFromVault();
       }
       return success;
@@ -267,19 +397,22 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     int total = 0;
     try {
       final allVaults = await _vaultStorage.exportSingleJsonVault();
-      for (final entry in allVaults.entries) {
-        if (entry.key == VaultStorage.vaultSettings) continue;
-        final vaultData = entry.value;
-        if (vaultData is Map<String, dynamic>) {
-          for (final item in vaultData.values) {
-            if (item is Map<String, dynamic> && item['isDeleted'] == true) {
-              total++;
+      final vaults = allVaults['vaults'];
+      if (vaults is Map<String, dynamic>) {
+        for (final entry in vaults.entries) {
+          if (entry.key == VaultStorage.vaultSettings) continue;
+          final vaultData = entry.value;
+          if (vaultData is Map<String, dynamic>) {
+            for (final item in vaultData.values) {
+              if (item is Map<String, dynamic> && item['isDeleted'] == true) {
+                total++;
+              }
             }
-          }
-        } else if (vaultData is List) {
-          for (final item in vaultData) {
-            if (item is Map<String, dynamic> && item['isDeleted'] == true) {
-              total++;
+          } else if (vaultData is List) {
+            for (final item in vaultData) {
+              if (item is Map<String, dynamic> && item['isDeleted'] == true) {
+                total++;
+              }
             }
           }
         }
@@ -292,20 +425,23 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
   Future<void> purgeTrash() async {
     try {
       final allVaults = await _vaultStorage.exportSingleJsonVault();
-      for (final entry in allVaults.entries) {
-        final vaultKey = entry.key;
-        if (vaultKey == VaultStorage.vaultSettings) continue;
-        final vaultData = entry.value;
-        if (vaultData is Map<String, dynamic>) {
-          final Map<String, dynamic> cleaned = {};
-          vaultData.forEach((key, val) {
-            if (val is Map<String, dynamic> && val['isDeleted'] == true) {
-              // 除外 (物理消去)
-            } else {
-              cleaned[key] = val;
-            }
-          });
-          await _vaultStorage.writeVault(vaultKey, cleaned);
+      final vaults = allVaults['vaults'];
+      if (vaults is Map<String, dynamic>) {
+        for (final entry in vaults.entries) {
+          final vaultKey = entry.key;
+          if (vaultKey == VaultStorage.vaultSettings) continue;
+          final vaultData = entry.value;
+          if (vaultData is Map<String, dynamic>) {
+            final Map<String, dynamic> cleaned = {};
+            vaultData.forEach((key, val) {
+              if (val is Map<String, dynamic> && val['isDeleted'] == true) {
+                // 除外 (物理消去)
+              } else {
+                cleaned[key] = val;
+              }
+            });
+            await _vaultStorage.writeVault(vaultKey, cleaned);
+          }
         }
       }
     } catch (_) {}
@@ -313,15 +449,19 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
 
   /// 全Vaultデータの完全初期化
   Future<void> resetAllData() async {
+    final currentTenant = state.tenantId;
     await _vaultStorage.clearAllVaults();
+    await _receiptStorage.clearAllBlobs(currentTenant);
     state = AppSettings.initial();
     await _saveToVault();
   }
 }
 
 /// 共通設定 Riverpod プロバイダ
-final settingsProvider =
-    StateNotifierProvider<SettingsNotifier, AppSettings>((ref) {
+final settingsProvider = StateNotifierProvider<SettingsNotifier, AppSettings>((
+  ref,
+) {
   final vault = ref.watch(vaultStorageProvider);
-  return SettingsNotifier(vault);
+  final receiptStorage = ref.watch(receiptStorageRepositoryProvider);
+  return SettingsNotifier(vault, receiptStorage);
 });
