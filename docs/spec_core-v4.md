@@ -59,32 +59,33 @@
   * 確認ダイアログで削除が承認された場合、ストレージからの物理削除を行わず `isDeleted = true` および `updatedAt` の更新を行う。
   * 通常の検索・集計クエリおよびUI一覧表示では、`isDeleted == false` のレコードのみを抽出・カウント対象とする。
   * 設定画面のデータ管理セクションにて、論理削除された全データを一括復元または完全に物理消去 (`purgeTrash`) する機能を提供する。
-
 ---
 
 ## 3. 3層ストレージ構造 ＆ 9領域 Vault 仕様
 
 ローカルファーストの強固な永続化を実現するため、データストレージは3つの概念階層および9つの独立Vault領域へ分割管理される。
 
-### 3.1 3層ストレージ階層構造
-1. **組織 / テナント階層**: `tenantId`（標準: `'default-tenant'`）。事業者名・会社識別情報・適格請求書発行事業者登録番号（`T+13桁`）・振込先口座情報・印影画像ID（`companySealId`）を `TenantSettings` に保持する。
+### 3.1 3層ストレージ階層構造 ＆ 帳票発行者情報の一元管理
+1. **組織 / テナント階層**: `tenantId`（標準: `'default-tenant'`）。アプリ全体および全帳票（見積書・適格請求書等）の**単一の真実（Single Source of Truth）**として、事業者名/屋号（`companyName`）、郵便番号（`postalCode`）、所在地（`address`）、電話番号（`phoneNumber`）、適格請求書発行事業者登録番号（`invoiceNumber`: `T+13桁`）、振込先口座情報（`bankAccountInfo`）、および印影画像参照ID（`companySealId`）を `AppSettings`（`vault_settings`）に一元保持する。各業務モジュール（販売管理等）は独自に重複設定を持たず、帳票確定時にここから `IssuerSnapshot` を生成する。
 2. **ユーザー / 権限階層**: `userId`（標準: `'owner'`）、`userRole`（`admin` 管理者 / `accountant` 経理 / `member` メンバー）。
-3. **端末ローカル階層**: 各端末内の `SharedPreferences` / ローカルストレージ上に独立Vaultとして保存。
+3. **端末ローカル階層**: 各端末内のローカルストレージ（Hive / `SharedPreferences`）上に独立Vaultとして保存。
 
-### 3.2 9領域 Vault パーティショニング ＆ 分離バイナリストレージ
+### 3.2 9領域 Vault パーティショニング ＆ 分離バイナリストレージ (`ReceiptStorageRepository`)
 データモデルの肥大化を防ぎ、モジュールごとの独立性と高速アクセスを保証するため、以下の9つのVault識別キーで完全分離保持する。
 
-1. `vault_settings`: アプリ全体共通設定・テナント事業者情報（`TenantSettings`）・有効化モジュール一覧・機能別通知ルール設定（`NotificationRuleConfig`）
+1. `vault_settings`: アプリ全体共通設定・帳票発行者情報・自社印影参照ID（`AppSettings`）・有効化モジュール一覧・機能別通知ルール設定（`NotificationRuleConfig`）
 2. `vault_attendance`: 勤怠明細・シフト予定・打刻拠点・案件プリセット
 3. `vault_expenses`: 経費明細・領収書画像参照
 4. `vault_fixed_costs`: 定額固定費マスタ・自動起票設定
-5. `vault_sales`: 売上明細・取引先スナップショット・入金履歴・定期売上マスタ
+5. `vault_sales`: 売上明細・取引先スナップショット・入金履歴・監査履歴（`auditLogs`）
 6. `vault_payroll`: 給与明細・役員報酬・ユーザー別控除・住民税12ヶ月マスタ
 7. `vault_accounting`: 年間仕訳元帳設定・主要BS期首残高・特例ダイレクト仕訳・繰越ロック年度リスト・監査ログ
 8. `vault_year_end_tax`: 年末調整データ・控除証明書支払額・税制ルールバージョン
 9. `vault_tax_payment`: 確定申告・納税スケジュール・納付履歴
 
-* **バイナリ分離ストレージ (`ReceiptStorageRepository`)**: 経費領収書画像、年末調整の控除証明書画像、自社印影透過PNG画像（`companySealId`）、および帳票出力用のアセット日本語フォント（`Noto Sans JP` Regular/Bold）はVaultのJSON本体を肥大化させないよう分離ファイルシステム（バックアップ時はBase64テキスト変換同梱）で管理する。
+* **バイナリ分離ストレージ (`ReceiptStorageRepository` / `core/vault/receipt_storage_repository.dart`)**:
+  * 経費領収書画像、年末調整の控除証明書画像、自社印影透過PNG画像（`companySealId`）、および帳票出力用のアセット日本語フォント（`assets/fonts/NotoSansJP-Regular.ttf` / `Bold.ttf`）はVaultのJSON本体を肥大化させないよう、テナント単位の分離ファイルシステム（`soho_vault_binaries/<tenantId>/<blobId>`、Web/メモリ環境フォールバック対応）で管理する。
+  * 統合バックアップ実行時は `ReceiptStorageRepository` 内の実体バイナリを自動的にBase64テキスト変換して同梱し、リストア時に復元・再紐づけする。
 
 ---
 
@@ -100,7 +101,7 @@
 
 ---
 
-## 5. プラグイン DI アーキテクチャ (`SohoModule`)
+## 5. プラグイン DI アーキテクチャ (`SohoModule`) ＆ 設定画面セクション分割
 
 アプリの機能をモジュール単位で自由に着脱可能なプラグインアーキテクチャを採用する。
 
@@ -112,6 +113,13 @@
 
 ### 5.2 DI レジストリ (`moduleRegistryProvider`)
 * `ModuleRegistry` プロバイダを通じて、有効化されたモジュールのUIカード（`buildCockpitCard`）および設定セクション（`buildSettingsSection`）が自動レンダリングされる。
+
+### 5.3 共通基盤設定画面 (`SettingsPage`) のプラグイン的セクション分割
+設定画面の肥大化を防ぎ保守性を高めるため、グループA（事業者・共通基盤設定）の各設定ブロックを `features/settings/sections/` 配下の独立ウィジェットへ分割配置し、`SettingsPage` はアコーディオンメニューの統括と描画のみを担う。
+1. `GeneralTenantSection` (`sections/general_tenant_section.dart`): 基本情報（事業者/法人名、運営形態切替、法人決算月）、テーマカラー（5パターン）、通貨記号、通帳ビュー（`AnnualLedgerSheet`）導線。
+2. `IssuerSealSection` (`sections/issuer_seal_section.dart`): 帳票発行者情報（インボイス登録番号 `T+13桁`、郵便番号、所在地、電話番号、振込先口座情報）および自社印影透過PNG登録・プレビュー・削除（`ReceiptStorageRepository` 連携）。
+3. `NotificationSettingsSection` (`sections/notification_settings_section.dart`): 機能別OSリマインド通知ルール（`NotificationRuleConfig`）の一元管理。
+4. `DataManagementSection` (`sections/data_management_section.dart`): JSONバックアップ出力・復元、論理削除ゴミ箱管理、データ初期化。
 ---
 
 ## 6. OSローカル通知サービス基盤 (`NotificationService`) ＆ 画面通知連携
@@ -119,7 +127,7 @@
 サーバーレス・オフラインで動作するOS標準のローカル通知サービス。全モジュールの通知は、アプリを閉じている間に期限を知らせる **「OS通知（`NotificationService`）」** と、アプリ起動時に未完了タスクを最上部へ自動ピン留め＆フライトオレンジ (`0xFFF18F01`) 枠線で強調する **「画面通知（`hasPendingTask` コックピット連動）」** の2段構えで構成される。
 
 ### 6.1 機能別カスタマイズ通知ルール（設定画面一元管理）
-ユーザーは設定画面の「🔔 通知・リマインド設定」セクションから、機能ごとに以下の項目を自由に変更できる。
+ユーザーは設定画面の「🔔 通知・リマインド設定」セクション（`NotificationSettingsSection`）から、機能ごとに以下の項目を自由に変更できる。
 1. **通知の有無 (`isEnabled`: ON / OFF)**: 機能単位での通知有効・無効切替（OFF に切り替えた瞬間、該当セグメントの予約済み通知を即時キャンセル）。
 2. **開始タイミング (`businessDaysBefore`: 整数入力)**: トリガとなる基準日付から**何営業日前（`holiday_jp` 除く）**に通知を開始するかを数値入力（例: `7` 営業日前、`3` 営業日前、`0` ＝基準日当日のみ）。
 3. **毎日通知 ＆ 対象イベント限定発火**: 算出された「開始日（基準日の `N` 営業日前）」から「基準日付（当日）」まで**毎日指定時刻（初期値 `08:00`）に通知**を行う。ただし、**未完了の対象イベントが存在する場合に限定して発火**し、該当タスクが0件または完了ステータスへ遷移した時点で翌日以降の予約通知を即座に自動キャンセルする。
@@ -136,52 +144,3 @@
 | **📑 年末調整**<br>（本人向け） | **`4001`** | 該当年のステータスが `completed`（承認完了）以外の場合 | **OS通知**<br>＋<br>**画面通知** | **ON** | **12月給与還流の最終締切日 (`decemberCutoffDate`)**<br>（※12月給与支払日の5営業日前） | **`7` 営業日前** | 開始日〜締切日まで毎日通知。<br>ステータスが `completed` になった時点で自動停止。 |
 | **📑 年末調整**<br>（担当者向け） | **`4002`** | 従業員が入力完了・提出（`pendingApproval`）を実行したイベント | **OS通知**<br>＋<br>**画面通知** | **ON** | **提出実行日時**<br>（イベント即時発火） | **即時（`0`日）** | 提出時に即時発火。<br>担当者が承認 (`completed`) または差し戻し (`rejected`) 実行で停止。 |
 | **🏛️ 納税** | **`5001`** | ステータスが未納付（`isPaid == false`）の税目がある場合 | **OS通知**<br>＋<br>**画面通知** | **ON** | **法定納付期限日 (`dueDate`)**<br>（※土日祝後ろ倒し補正後） | **`10` 営業日前** | 開始日〜納付期限日まで毎日通知。<br>納付完了 (`isPaid == true`) 登録で自動停止。 |
-
-### 6.3 通知制御の共通ガードルール
-1. **ノイズゼロ原則（対象イベント限定）**: 設定された「○営業日前〜基準日当日」の期間内であっても、未完了の対象イベントが存在しない場合は通知を発火しない。完了ステータスへ遷移した時点で翌日以降の予約通知を即座にキャンセルする。
-2. **安全網としての画面通知**: ユーザーが設定画面で OS通知を `OFF` にしていても、アプリ起動時の「画面通知（最上部ピン留め・フライトオレンジ枠線強調）」は常にセーフティネットとして機能する。
-3. **運営形態モード連動の自動抑止**: 個人事業主モード（`BusinessMode.soleProprietor`）時は、給与・年末調整モジュールが完全非表示となるため、`3001`・`4001`・`4002` のOS通知および画面通知の双方を自動的に完全抑止・キャンセルする。
-
-### 6.4 通知ルール設定データモデル (`notification_rule_config.dart` / `vault_settings`)
-
-```dart
-/// 🔔 機能別リマインド通知ルール設定モデル (NotificationRuleConfig)
-/// 仕様: 設定された基準日付の何営業日前から基準日まで毎日通知
-///       （※対象となる未完了イベントが存在する場合のみ発火し、完了時に自動キャンセル）
-class NotificationRuleConfig {
-  final int notificationId;         // 1001:勤怠, 200000:販売, 3001:給与経費, 4001:年調, 5001:納税
-  final String moduleKey;           // 'attendance', 'sales', 'payroll', 'year_end_tax', 'tax_payment'
-  final String title;               // 設定画面表示タイトル
-  final bool isEnabled;             // 通知の有無 (ON / OFF)
-  final int businessDaysBefore;     // 基準日付の何営業日前から通知を開始するか (例: 7, 3, 10 / 0=当日のみ)
-  final int notifyHour;             // 通知時刻 (時: 0〜23, 初期値 8)
-  final int notifyMinute;           // 通知時刻 (分: 0〜59, 初期値 0)
-
-  const NotificationRuleConfig({
-    required this.notificationId,
-    required this.moduleKey,
-    required this.title,
-    this.isEnabled = true,
-    required this.businessDaysBefore,
-    this.notifyHour = 8,
-    this.notifyMinute = 0,
-  });
-
-  NotificationRuleConfig copyWith({
-    bool? isEnabled,
-    int? businessDaysBefore,
-    int? notifyHour,
-    int? notifyMinute,
-  }) {
-    return NotificationRuleConfig(
-      notificationId: notificationId,
-      moduleKey: moduleKey,
-      title: title,
-      isEnabled: isEnabled ?? this.isEnabled,
-      businessDaysBefore: businessDaysBefore ?? this.businessDaysBefore,
-      notifyHour: notifyHour ?? this.notifyHour,
-      notifyMinute: notifyMinute ?? this.notifyMinute,
-    );
-  }
-}
-```
