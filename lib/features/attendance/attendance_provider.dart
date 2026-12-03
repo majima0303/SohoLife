@@ -1,8 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+
 import '../../core/vault/vault_storage.dart';
 import 'attendance_model.dart';
 import 'attendance_repository.dart';
+import '../../core/vault/receipt_storage_repository.dart';
+import 'services/attendance_pdf_generator.dart';
 
 /// 📅 勤怠データ状態管理 Notifier
 class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
@@ -38,12 +41,15 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
 
       if (!updatedMap.containsKey(dateKey)) {
         needsUpdate = true;
-        final isWeekend = dateObj.weekday == DateTime.saturday ||
+        final isWeekend =
+            dateObj.weekday == DateTime.saturday ||
             dateObj.weekday == DateTime.sunday;
-        
+
         updatedMap[dateKey] = AttendanceRecord(
           dateKey: dateKey,
-          dayType: isWeekend ? AttendanceDayType.legalHoliday : AttendanceDayType.work,
+          dayType: isWeekend
+              ? AttendanceDayType.legalHoliday
+              : AttendanceDayType.work,
           expectedHours: 0.0, // 未選択・未一括適用状態は0.0h
           breakHours: 1.0,
         );
@@ -62,7 +68,11 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
     required double weekdayHours,
     required bool overwriteExisting,
   }) async {
-    final daysInMonth = DateTime(targetMonth.year, targetMonth.month + 1, 0).day;
+    final daysInMonth = DateTime(
+      targetMonth.year,
+      targetMonth.month + 1,
+      0,
+    ).day;
     final Map<String, AttendanceRecord> updatedMap = Map.from(state);
 
     for (int day = 1; day <= daysInMonth; day++) {
@@ -70,13 +80,16 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
       final dateKey =
           '${targetMonth.year}-${targetMonth.month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
 
-      final isWeekend = dateObj.weekday == DateTime.saturday ||
+      final isWeekend =
+          dateObj.weekday == DateTime.saturday ||
           dateObj.weekday == DateTime.sunday;
 
       final existing = updatedMap[dateKey];
 
       if (isWeekend) {
-        if (existing == null || overwriteExisting || existing.expectedHours == 0.0) {
+        if (existing == null ||
+            overwriteExisting ||
+            existing.expectedHours == 0.0) {
           final rec = (existing ?? AttendanceRecord(dateKey: dateKey)).copyWith(
             dayType: AttendanceDayType.legalHoliday,
             expectedHours: 0.0,
@@ -86,7 +99,9 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
           await _repository.saveRecord(rec);
         }
       } else {
-        if (existing == null || overwriteExisting || existing.expectedHours == 0.0) {
+        if (existing == null ||
+            overwriteExisting ||
+            existing.expectedHours == 0.0) {
           final rec = (existing ?? AttendanceRecord(dateKey: dateKey)).copyWith(
             dayType: AttendanceDayType.work,
             expectedHours: weekdayHours,
@@ -124,7 +139,8 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
     final now = customTime ?? DateTime.now();
     final existing = state[key] ?? AttendanceRecord(dateKey: key);
 
-    final clockInTime = existing.clockIn ?? now.subtract(const Duration(hours: 8));
+    final clockInTime =
+        existing.clockIn ?? now.subtract(const Duration(hours: 8));
 
     final updated = existing.copyWith(
       clockIn: clockInTime,
@@ -176,10 +192,12 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
 
 /// 勤怠データ Riverpod プロバイダ
 final attendanceProvider =
-    StateNotifierProvider<AttendanceNotifier, Map<String, AttendanceRecord>>((ref) {
-  final repo = ref.watch(attendanceRepositoryProvider);
-  return AttendanceNotifier(repo);
-});
+    StateNotifierProvider<AttendanceNotifier, Map<String, AttendanceRecord>>((
+      ref,
+    ) {
+      final repo = ref.watch(attendanceRepositoryProvider);
+      return AttendanceNotifier(repo);
+    });
 
 /// 今日の勤怠レコードを提供するセレクトプロバイダ
 final todayAttendanceProvider = Provider<AttendanceRecord>((ref) {
@@ -236,7 +254,9 @@ class AttendanceSettingsNotifier extends StateNotifier<AttendanceSettings> {
 
   /// 案件プリセットの更新
   Future<void> updateTaskPreset(TaskPreset preset) async {
-    final updatedList = state.taskPresets.map((p) => p.id == preset.id ? preset : p).toList();
+    final updatedList = state.taskPresets
+        .map((p) => p.id == preset.id ? preset : p)
+        .toList();
     final updated = state.copyWith(taskPresets: updatedList);
     state = updated;
     await _repository.saveSettings(updated);
@@ -244,13 +264,16 @@ class AttendanceSettingsNotifier extends StateNotifier<AttendanceSettings> {
 
   /// 案件プリセットの削除（削除／除去エイリアス）
   Future<void> deleteTaskPreset(String presetId) async {
-    final updatedList = state.taskPresets.where((p) => p.id != presetId).toList();
+    final updatedList = state.taskPresets
+        .where((p) => p.id != presetId)
+        .toList();
     final updated = state.copyWith(taskPresets: updatedList);
     state = updated;
     await _repository.saveSettings(updated);
   }
 
-  Future<void> removeTaskPreset(String presetId) async => deleteTaskPreset(presetId);
+  Future<void> removeTaskPreset(String presetId) async =>
+      deleteTaskPreset(presetId);
 
   /// 丸め単位の更新
   Future<void> updateRoundingUnit(TimeRoundingUnit unit) async {
@@ -269,7 +292,14 @@ class AttendanceSettingsNotifier extends StateNotifier<AttendanceSettings> {
 
 /// 勤怠設定 Riverpod プロバイダ
 final attendanceSettingsProvider =
-    StateNotifierProvider<AttendanceSettingsNotifier, AttendanceSettings>((ref) {
-  final repo = ref.watch(attendanceRepositoryProvider);
-  return AttendanceSettingsNotifier(repo);
+    StateNotifierProvider<AttendanceSettingsNotifier, AttendanceSettings>((
+      ref,
+    ) {
+      final repo = ref.watch(attendanceRepositoryProvider);
+      return AttendanceSettingsNotifier(repo);
+    });
+
+/// 月次勤務表・作業報告書 PDF 生成プロバイダ
+final attendancePdfGeneratorProvider = Provider<AttendancePdfGenerator>((ref) {
+  return AttendancePdfGenerator(ref.watch(receiptStorageRepositoryProvider));
 });
