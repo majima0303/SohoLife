@@ -12,6 +12,7 @@ import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../settings/settings_provider.dart';
 import 'sales_model.dart';
 import 'sales_provider.dart';
+import './presentation/sales_document_preview_page.dart';
 
 /// 💰 見積・売上登録クイックシート (SalesQuickSheet)
 class SalesQuickSheet extends ConsumerStatefulWidget {
@@ -337,6 +338,32 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
       email: _emailController.text.trim(),
     );
 
+    // 共通設定（appSettings）と販売設定（settings）をマージしてスナップショット作成
+    final appSettings = ref.read(settingsProvider);
+    final baseSnapshot = settings.createIssuerSnapshot();
+
+    final latestIssuerSnapshot = IssuerSnapshot(
+      companyName: appSettings.companyName.trim().isNotEmpty
+          ? appSettings.companyName
+          : baseSnapshot.companyName,
+      postalCode: appSettings.postalCode.trim().isNotEmpty
+          ? appSettings.postalCode
+          : baseSnapshot.postalCode,
+      address: appSettings.address.trim().isNotEmpty
+          ? appSettings.address
+          : baseSnapshot.address,
+      phoneNumber: appSettings.phoneNumber.trim().isNotEmpty
+          ? appSettings.phoneNumber
+          : baseSnapshot.phoneNumber,
+      invoiceNumber: appSettings.invoiceNumber.trim().isNotEmpty
+          ? appSettings.invoiceNumber
+          : baseSnapshot.invoiceNumber,
+      bankAccountInfo: appSettings.bankAccountInfo.trim().isNotEmpty
+          ? appSettings.bankAccountInfo
+          : baseSnapshot.bankAccountInfo,
+      companySealId: appSettings.companySealId ?? baseSnapshot.companySealId,
+    );
+
     final existing = widget.editRecord;
     final record = SalesRecord(
       id: existing?.id ?? 'SAL-${now.millisecondsSinceEpoch}',
@@ -371,7 +398,11 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
       salesStatus: _selectedStatus,
       cancelledAt: existing?.cancelledAt,
       issuerSnapshot:
-          existing?.issuerSnapshot ?? settings.createIssuerSnapshot(),
+          (existing != null &&
+              existing.salesStatus.hasAccountingEntry &&
+              existing.issuerSnapshot != null)
+          ? existing.issuerSnapshot
+          : latestIssuerSnapshot,
       auditLogs: existing?.auditLogs,
       memo: _memoController.text.trim().isEmpty
           ? null
@@ -493,7 +524,25 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                       ),
                       Row(
                         children: [
-                          if (isExistingEdit)
+                          if (isExistingEdit) ...{
+                            IconButton(
+                              icon: const Icon(
+                                Icons.picture_as_pdf_rounded,
+                                color: AppColors.flightOrange,
+                                size: 20,
+                              ),
+                              tooltip: '帳票PDFプレビュー',
+                              onPressed: () {
+                                Navigator.push(
+                                  context,
+                                  CupertinoPageRoute(
+                                    builder: (_) => SalesDocumentPreviewPage(
+                                      record: widget.editRecord!,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
                             IconButton(
                               icon: const Icon(
                                 Icons.copy_rounded,
@@ -520,6 +569,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                                 }
                               },
                             ),
+                          },
                           IconButton(
                             icon: Icon(
                               Icons.close_rounded,

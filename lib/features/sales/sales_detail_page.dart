@@ -14,6 +14,7 @@ import '../settings/settings_provider.dart';
 import 'sales_model.dart';
 import 'sales_provider.dart';
 import 'sales_quick_sheet.dart';
+import './presentation/sales_document_preview_page.dart';
 
 /// 💰 販売・売上管理 詳細一覧画面 (SalesDetailPage)
 class SalesDetailPage extends ConsumerStatefulWidget {
@@ -507,6 +508,25 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
+              // 帳票PDFプレビューボタン（見積書 / 適格請求書）
+              if (record.salesStatus != SalesStatus.cancelled &&
+                  record.salesStatus != SalesStatus.badDebt)
+                TextButton.icon(
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      CupertinoPageRoute(
+                        builder: (_) =>
+                            SalesDocumentPreviewPage(record: record),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.picture_as_pdf_rounded, size: 14),
+                  label: Text(
+                    record.isEstimateRecord ? '見積書PDF' : '請求書PDF',
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                ),
               TextButton(
                 onPressed: () {
                   showModalBottomSheet(

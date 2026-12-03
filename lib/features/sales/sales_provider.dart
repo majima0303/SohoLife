@@ -5,6 +5,8 @@ import '../../core/widgets/fiscal_period_selector.dart';
 import '../settings/settings_provider.dart';
 import 'sales_model.dart';
 import 'sales_repository.dart';
+import 'services/pdf_document_generator.dart';
+import '../../core/vault/receipt_storage_repository.dart';
 
 /// 選択中の対象月 Provider（ホームカード月次集計用）
 final selectedSalesMonthProvider = StateProvider<DateTime>((ref) {
@@ -529,3 +531,7 @@ final salesSettingsProvider =
       final repo = ref.watch(salesRepositoryProvider);
       return SalesSettingsNotifier(repo);
     });
+
+final pdfDocumentGeneratorProvider = Provider<PdfDocumentGenerator>((ref) {
+  return PdfDocumentGenerator(ref.watch(receiptStorageRepositoryProvider));
+});
