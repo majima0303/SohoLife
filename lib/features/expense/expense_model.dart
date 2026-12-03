@@ -1,38 +1,5 @@
 import 'package:intl/intl.dart';
-
-/// 🏢 共通 BaseRecord インターフェース (spec_core-v3.md 準拠)
-abstract class BaseRecord {
-  String get id;
-  String get displayCode;
-  String get tenantId;
-  String get userId;
-  ApprovalStatus get status;
-  String get createdBy;
-  String get updatedBy;
-  DateTime get createdAt;
-  DateTime get updatedAt;
-  int get version;
-  bool get isDeleted;
-}
-
-/// 承認ステータス
-enum ApprovalStatus {
-  draft('draft', '下書き'),
-  pending('pending', '申請中'),
-  approved('approved', '承認済'),
-  rejected('rejected', '却下');
-
-  final String code;
-  final String label;
-  const ApprovalStatus(this.code, this.label);
-
-  factory ApprovalStatus.fromCode(String? code) {
-    return ApprovalStatus.values.firstWhere(
-      (e) => e.code == code,
-      orElse: () => ApprovalStatus.approved,
-    );
-  }
-}
+import '../../core/models/base_record.dart';
 
 /// 4段階精算ステータス (spec_expense-v5.md 準拠)
 enum SettlementStatus {

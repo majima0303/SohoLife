@@ -1,8 +1,10 @@
 import 'dart:ui';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../settings/settings_provider.dart';
@@ -84,12 +86,12 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
       }
       if (minAmt != null && e.amount < minAmt) return false;
       if (maxAmt != null && e.amount > maxAmt) return false;
-      if (_selectedStatusFilter != null && e.settlementStatus != _selectedStatusFilter) {
+      if (_selectedStatusFilter != null &&
+          e.settlementStatus != _selectedStatusFilter) {
         return false;
       }
       return true;
-    }).toList()
-      ..sort((a, b) => b.date.compareTo(a.date));
+    }).toList()..sort((a, b) => b.date.compareTo(a.date));
 
     // KPI 集計 (月全件対象)
     final totalAmount = monthlyExpenses.fold(0.0, (sum, e) => sum + e.amount);
@@ -101,10 +103,17 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
         .fold(0.0, (sum, e) => sum + e.taxAmount);
 
     final unsettledExpenses = monthlyExpenses
-        .where((e) => isCorporate && e.isReimbursable && e.settlementStatus == SettlementStatus.unsettled)
+        .where(
+          (e) =>
+              isCorporate &&
+              e.isReimbursable &&
+              e.settlementStatus == SettlementStatus.unsettled,
+        )
         .toList();
-    final unsettledAmount =
-        unsettledExpenses.fold(0.0, (sum, e) => sum + e.amount);
+    final unsettledAmount = unsettledExpenses.fold(
+      0.0,
+      (sum, e) => sum + e.amount,
+    );
 
     return Scaffold(
       backgroundColor: palette.background,
@@ -128,7 +137,9 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
               actions: [
                 IconButton(
                   icon: Icon(
-                    _isSearchExpanded ? Icons.filter_alt_off_rounded : Icons.search_rounded,
+                    _isSearchExpanded
+                        ? Icons.filter_alt_off_rounded
+                        : Icons.search_rounded,
                     color: AppColors.flightOrange,
                   ),
                   tooltip: '電帳法 複合検索',
@@ -137,7 +148,10 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                   },
                 ),
                 IconButton(
-                  icon: const Icon(Icons.add_rounded, color: AppColors.flightOrange),
+                  icon: const Icon(
+                    Icons.add_rounded,
+                    color: AppColors.flightOrange,
+                  ),
                   tooltip: '新規経費登録',
                   onPressed: () {
                     showModalBottomSheet(
@@ -163,11 +177,17 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 IconButton(
-                  icon: Icon(Icons.chevron_left_rounded, color: palette.textPrimary),
+                  icon: Icon(
+                    Icons.chevron_left_rounded,
+                    color: palette.textPrimary,
+                  ),
                   onPressed: () {
                     setState(() {
-                      _selectedMonth =
-                          DateTime(_selectedMonth.year, _selectedMonth.month - 1, 1);
+                      _selectedMonth = DateTime(
+                        _selectedMonth.year,
+                        _selectedMonth.month - 1,
+                        1,
+                      );
                       _selectedIds.clear();
                     });
                   },
@@ -182,11 +202,17 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                   ),
                 ),
                 IconButton(
-                  icon: Icon(Icons.chevron_right_rounded, color: palette.textPrimary),
+                  icon: Icon(
+                    Icons.chevron_right_rounded,
+                    color: palette.textPrimary,
+                  ),
                   onPressed: () {
                     setState(() {
-                      _selectedMonth =
-                          DateTime(_selectedMonth.year, _selectedMonth.month + 1, 1);
+                      _selectedMonth = DateTime(
+                        _selectedMonth.year,
+                        _selectedMonth.month + 1,
+                        1,
+                      );
                       _selectedIds.clear();
                     });
                   },
@@ -218,7 +244,8 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                         _buildKpiTile(
                           palette: palette,
                           label: '未精算立替額',
-                          value: '¥${NumberFormat('#,###').format(unsettledAmount)}',
+                          value:
+                              '¥${NumberFormat('#,###').format(unsettledAmount)}',
                           color: unsettledAmount > 0
                               ? AppColors.warningOrange
                               : palette.textSecondary,
@@ -274,13 +301,21 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                     // キーワード検索 (支払先/件名/メモ/管理コード)
                     TextField(
                       controller: _searchController,
-                      style: TextStyle(color: palette.textPrimary, fontSize: 13),
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 13,
+                      ),
                       decoration: InputDecoration(
                         hintText: '支払先、件名、メモ、管理コードで絞り込み',
-                        hintStyle: TextStyle(color: palette.textSecondary.withOpacity(0.6), fontSize: 12),
+                        hintStyle: TextStyle(
+                          color: palette.textSecondary.withOpacity(0.6),
+                          fontSize: 12,
+                        ),
                         isDense: true,
                         prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                       ),
                       onChanged: (_) => setState(() {}),
                     ),
@@ -293,7 +328,11 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                           child: TextField(
                             controller: _minAmountController,
                             keyboardType: TextInputType.number,
-                            style: TextStyle(fontFamily: 'Monospace', fontSize: 12, color: palette.textPrimary),
+                            style: TextStyle(
+                              fontFamily: 'Monospace',
+                              fontSize: 12,
+                              color: palette.textPrimary,
+                            ),
                             decoration: const InputDecoration(
                               labelText: '最小金額 (円)',
                               isDense: true,
@@ -304,13 +343,20 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                         ),
                         const Padding(
                           padding: EdgeInsets.symmetric(horizontal: 6),
-                          child: Text('〜', style: TextStyle(fontWeight: FontWeight.bold)),
+                          child: Text(
+                            '〜',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
                         ),
                         Expanded(
                           child: TextField(
                             controller: _maxAmountController,
                             keyboardType: TextInputType.number,
-                            style: TextStyle(fontFamily: 'Monospace', fontSize: 12, color: palette.textPrimary),
+                            style: TextStyle(
+                              fontFamily: 'Monospace',
+                              fontSize: 12,
+                              color: palette.textPrimary,
+                            ),
                             decoration: const InputDecoration(
                               labelText: '最大金額 (円)',
                               isDense: true,
@@ -325,16 +371,39 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
 
                     // 精算ステータスフィルタチップ
                     if (isCorporate) ...[
-                      Text('精算ステータス:', style: TextStyle(color: palette.textSecondary, fontSize: 11, fontFamily: 'Monospace')),
+                      Text(
+                        '精算ステータス:',
+                        style: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 11,
+                          fontFamily: 'Monospace',
+                        ),
+                      ),
                       const SizedBox(height: 4),
                       Wrap(
                         spacing: 6,
                         children: [
                           _buildStatusFilterChip(null, '全件', palette),
-                          _buildStatusFilterChip(SettlementStatus.unsettled, '未精算', palette),
-                          _buildStatusFilterChip(SettlementStatus.scheduled, '支払予定', palette),
-                          _buildStatusFilterChip(SettlementStatus.payrollLinked, '給与紐づけ済', palette),
-                          _buildStatusFilterChip(SettlementStatus.settled, '精算済', palette),
+                          _buildStatusFilterChip(
+                            SettlementStatus.unsettled,
+                            '未精算',
+                            palette,
+                          ),
+                          _buildStatusFilterChip(
+                            SettlementStatus.scheduled,
+                            '支払予定',
+                            palette,
+                          ),
+                          _buildStatusFilterChip(
+                            SettlementStatus.payrollLinked,
+                            '給与紐づけ済',
+                            palette,
+                          ),
+                          _buildStatusFilterChip(
+                            SettlementStatus.settled,
+                            '精算済',
+                            palette,
+                          ),
                         ],
                       ),
                     ],
@@ -363,7 +432,10 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                     monthlyExpenses,
                     palette,
                   ),
-                  icon: const Icon(Icons.check_circle_outline_rounded, size: 20),
+                  icon: const Icon(
+                    Icons.check_circle_outline_rounded,
+                    size: 20,
+                  ),
                   label: Text(
                     '選択中の個人立替経費 (${_selectedIds.length}件) を個別精算実行',
                     style: const TextStyle(
@@ -397,13 +469,20 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                         if (_selectedIds.length == unsettledExpenses.length) {
                           _selectedIds.clear();
                         } else {
-                          _selectedIds.addAll(unsettledExpenses.map((e) => e.id));
+                          _selectedIds.addAll(
+                            unsettledExpenses.map((e) => e.id),
+                          );
                         }
                       });
                     },
                     child: Text(
-                      _selectedIds.length == unsettledExpenses.length ? '全選択解除' : '未精算を全選択',
-                      style: const TextStyle(color: AppColors.flightOrange, fontSize: 12),
+                      _selectedIds.length == unsettledExpenses.length
+                          ? '全選択解除'
+                          : '未精算を全選択',
+                      style: const TextStyle(
+                        color: AppColors.flightOrange,
+                        fontSize: 12,
+                      ),
                     ),
                   ),
               ],
@@ -421,18 +500,28 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                 ),
                 child: Column(
                   children: [
-                    Icon(Icons.receipt_long_outlined, size: 40, color: palette.textSecondary),
+                    Icon(
+                      Icons.receipt_long_outlined,
+                      size: 40,
+                      color: palette.textSecondary,
+                    ),
                     const SizedBox(height: 8),
                     Text(
                       '条件に該当する経費データはありません。',
-                      style: TextStyle(color: palette.textSecondary, fontSize: 13),
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 13,
+                      ),
                     ),
                   ],
                 ),
               )
             else
               ...filteredExpenses.map((rec) {
-                final dateStr = DateFormat('MM/dd (E)', 'ja_JP').format(rec.date);
+                final dateStr = DateFormat(
+                  'MM/dd (E)',
+                  'ja_JP',
+                ).format(rec.date);
                 final isInvalidInvoice = !rec.isValidInvoiceNumber;
                 final isSelected = _selectedIds.contains(rec.id);
 
@@ -446,13 +535,21 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                     border: Border.all(
                       color: isSelected
                           ? AppColors.flightOrange
-                          : (isInvalidInvoice ? AppColors.flightOrange : palette.border),
+                          : (isInvalidInvoice
+                                ? AppColors.flightOrange
+                                : palette.border),
                       width: isSelected || isInvalidInvoice ? 1.5 : 1.0,
                     ),
                   ),
                   child: ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    leading: isCorporate && rec.isReimbursable && rec.settlementStatus == SettlementStatus.unsettled
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    leading:
+                        isCorporate &&
+                            rec.isReimbursable &&
+                            rec.settlementStatus == SettlementStatus.unsettled
                         ? Checkbox(
                             value: isSelected,
                             activeColor: AppColors.flightOrange,
@@ -467,9 +564,15 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                             },
                           )
                         : CircleAvatar(
-                            backgroundColor: AppColors.flightOrange.withOpacity(0.15),
+                            backgroundColor: AppColors.flightOrange.withOpacity(
+                              0.15,
+                            ),
                             radius: 18,
-                            child: const Icon(Icons.receipt_rounded, color: AppColors.flightOrange, size: 18),
+                            child: const Icon(
+                              Icons.receipt_rounded,
+                              color: AppColors.flightOrange,
+                              size: 18,
+                            ),
                           ),
                     title: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -487,7 +590,10 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                             ),
                             const SizedBox(width: 8),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
                               decoration: BoxDecoration(
                                 color: AppColors.flightOrange.withOpacity(0.15),
                                 borderRadius: BorderRadius.circular(4),
@@ -522,7 +628,11 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                           Expanded(
                             child: Text(
                               '${rec.displayCode} | ${rec.vendor.isNotEmpty ? rec.vendor : rec.title}',
-                              style: TextStyle(color: palette.textSecondary, fontSize: 11, fontFamily: 'Monospace'),
+                              style: TextStyle(
+                                color: palette.textSecondary,
+                                fontSize: 11,
+                                fontFamily: 'Monospace',
+                              ),
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
@@ -531,46 +641,81 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                               // 電帳法 保存区分バッジ
                               Container(
                                 margin: const EdgeInsets.only(right: 4),
-                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 1,
+                                ),
                                 decoration: BoxDecoration(
                                   color: palette.background,
                                   borderRadius: BorderRadius.circular(3),
                                   border: Border.all(color: palette.border),
                                 ),
                                 child: Text(
-                                  rec.storageType == ExpenseStorageType.scanner ? '撮影' : '電子',
-                                  style: TextStyle(fontSize: 9, color: palette.textSecondary),
+                                  rec.storageType == ExpenseStorageType.scanner
+                                      ? '撮影'
+                                      : '電子',
+                                  style: TextStyle(
+                                    fontSize: 9,
+                                    color: palette.textSecondary,
+                                  ),
                                 ),
                               ),
-                              if (rec.receiptBase64 != null || rec.receiptIds.isNotEmpty)
+                              if (rec.receiptBase64 != null ||
+                                  rec.receiptIds.isNotEmpty)
                                 const Padding(
                                   padding: EdgeInsets.only(right: 4),
-                                  child: Icon(Icons.attach_file_rounded, size: 14, color: AppColors.successGreen),
+                                  child: Icon(
+                                    Icons.attach_file_rounded,
+                                    size: 14,
+                                    color: AppColors.successGreen,
+                                  ),
                                 ),
                               if (isInvalidInvoice)
                                 Container(
                                   margin: const EdgeInsets.only(right: 4),
-                                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                    vertical: 1,
+                                  ),
                                   decoration: BoxDecoration(
-                                    color: AppColors.flightOrange.withOpacity(0.2),
+                                    color: AppColors.flightOrange.withOpacity(
+                                      0.2,
+                                    ),
                                     borderRadius: BorderRadius.circular(3),
                                   ),
-                                  child: const Text('T番号不備', style: TextStyle(fontSize: 9, color: AppColors.flightOrange)),
+                                  child: const Text(
+                                    'T番号不備',
+                                    style: TextStyle(
+                                      fontSize: 9,
+                                      color: AppColors.flightOrange,
+                                    ),
+                                  ),
                                 ),
                               if (isCorporate && rec.isReimbursable)
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                    vertical: 1,
+                                  ),
                                   decoration: BoxDecoration(
-                                    color: rec.settlementStatus == SettlementStatus.settled
-                                        ? AppColors.successGreen.withOpacity(0.2)
-                                        : AppColors.warningOrange.withOpacity(0.2),
+                                    color:
+                                        rec.settlementStatus ==
+                                            SettlementStatus.settled
+                                        ? AppColors.successGreen.withOpacity(
+                                            0.2,
+                                          )
+                                        : AppColors.warningOrange.withOpacity(
+                                            0.2,
+                                          ),
                                     borderRadius: BorderRadius.circular(3),
                                   ),
                                   child: Text(
                                     rec.settlementStatus.label,
                                     style: TextStyle(
                                       fontSize: 9,
-                                      color: rec.settlementStatus == SettlementStatus.settled
+                                      color:
+                                          rec.settlementStatus ==
+                                              SettlementStatus.settled
                                           ? AppColors.successGreen
                                           : AppColors.warningOrange,
                                     ),
@@ -585,8 +730,13 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         IconButton(
-                          icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Colors.grey),
-                          onPressed: () => _showDeleteConfirmDialog(context, rec, notifier),
+                          icon: const Icon(
+                            Icons.delete_outline_rounded,
+                            size: 18,
+                            color: Colors.grey,
+                          ),
+                          onPressed: () =>
+                              _showDeleteConfirmDialog(context, rec, notifier),
                         ),
                       ],
                     ),
@@ -595,7 +745,8 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                         context: context,
                         isScrollControlled: true,
                         backgroundColor: Colors.transparent,
-                        builder: (context) => ExpenseQuickSheet(initialRecord: rec),
+                        builder: (context) =>
+                            ExpenseQuickSheet(initialRecord: rec),
                       );
                     },
                   ),
@@ -607,14 +758,20 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     );
   }
 
-  Widget _buildStatusFilterChip(SettlementStatus? status, String label, AppThemePalette palette) {
+  Widget _buildStatusFilterChip(
+    SettlementStatus? status,
+    String label,
+    AppThemePalette palette,
+  ) {
     final isSelected = _selectedStatusFilter == status;
     return ChoiceChip(
       label: Text(label, style: const TextStyle(fontSize: 11)),
       selected: isSelected,
       selectedColor: AppColors.flightOrange,
       backgroundColor: palette.background,
-      labelStyle: TextStyle(color: isSelected ? Colors.white : palette.textPrimary),
+      labelStyle: TextStyle(
+        color: isSelected ? Colors.white : palette.textPrimary,
+      ),
       onSelected: (selected) {
         setState(() {
           _selectedStatusFilter = selected ? status : null;
@@ -633,7 +790,11 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
       children: [
         Text(
           label,
-          style: TextStyle(color: palette.textSecondary, fontSize: 11, fontFamily: 'Monospace'),
+          style: TextStyle(
+            color: palette.textSecondary,
+            fontSize: 11,
+            fontFamily: 'Monospace',
+          ),
         ),
         const SizedBox(height: 4),
         Text(
@@ -649,25 +810,32 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     );
   }
 
-  void _showDeleteConfirmDialog(BuildContext context, ExpenseRecord record, ExpenseNotifier notifier) {
+  void _showDeleteConfirmDialog(
+    BuildContext context,
+    ExpenseRecord record,
+    ExpenseNotifier notifier,
+  ) {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('⚠️ 経費明細の論理削除'),
-        content: Text('経費明細「${record.title} (${record.displayCode})」を論理削除しますか？ 電帳法規約に基づき監査ログが不逆記録されます。'),
+        content: Text(
+          '経費明細「${record.title} (${record.displayCode})」を論理削除しますか？ 電帳法規約に基づき監査ログが不逆記録されます。',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: const Text('キャンセル'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.errorRed),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.errorRed,
+            ),
             onPressed: () {
               notifier.deleteExpense(record.id, reason: '画面手動削除');
               Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('明細を論理削除しました')),
-              );
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(const SnackBar(content: Text('明細を論理削除しました')));
             },
             child: const Text('削除実行', style: TextStyle(color: Colors.white)),
           ),
@@ -693,14 +861,20 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
           builder: (context, setDialogState) {
             return AlertDialog(
               backgroundColor: palette.card,
-              title: Text('💳 立替経費の個別精算確定', style: TextStyle(color: palette.textPrimary, fontSize: 16)),
+              title: Text(
+                '💳 立替経費の個別精算確定',
+                style: TextStyle(color: palette.textPrimary, fontSize: 16),
+              ),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     '選択された ${targets.length} 件の個人立替経費を精算処理します。',
-                    style: TextStyle(color: palette.textSecondary, fontSize: 12),
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 12,
+                    ),
                   ),
                   const SizedBox(height: 12),
                   Container(
@@ -712,7 +886,13 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('合計消込額:', style: TextStyle(fontSize: 12, fontFamily: 'Monospace')),
+                        const Text(
+                          '合計消込額:',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontFamily: 'Monospace',
+                          ),
+                        ),
                         Text(
                           '¥${NumberFormat('#,###').format(totalAmt)}',
                           style: const TextStyle(
@@ -731,12 +911,30 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text('支払日:', style: TextStyle(color: palette.textSecondary, fontSize: 12, fontFamily: 'Monospace')),
+                      Text(
+                        '支払日:',
+                        style: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 12,
+                          fontFamily: 'Monospace',
+                        ),
+                      ),
                       OutlinedButton.icon(
-                        icon: const Icon(Icons.calendar_today_rounded, size: 14, color: AppColors.flightOrange),
+                        icon: const Icon(
+                          Icons.calendar_today_rounded,
+                          size: 14,
+                          color: AppColors.flightOrange,
+                        ),
                         label: Text(
-                          DateFormat('yyyy/MM/dd', 'ja_JP').format(selectedSettlementDate),
-                          style: const TextStyle(fontFamily: 'Monospace', fontSize: 12, fontWeight: FontWeight.bold),
+                          DateFormat(
+                            'yyyy/MM/dd',
+                            'ja_JP',
+                          ).format(selectedSettlementDate),
+                          style: const TextStyle(
+                            fontFamily: 'Monospace',
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                         onPressed: () {
                           showCupertinoModalPopup(
@@ -748,7 +946,9 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                                 mode: CupertinoDatePickerMode.date,
                                 initialDateTime: selectedSettlementDate,
                                 onDateTimeChanged: (dt) {
-                                  setDialogState(() => selectedSettlementDate = dt);
+                                  setDialogState(
+                                    () => selectedSettlementDate = dt,
+                                  );
                                 },
                               ),
                             ),
@@ -760,19 +960,29 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                   const SizedBox(height: 8),
                   Text(
                     '※未来の支払日を指定した場合「支払予定」となり、支払日到来時に自動で確定仕訳が起票されます。',
-                    style: TextStyle(fontSize: 10, color: palette.textSecondary),
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: palette.textSecondary,
+                    ),
                   ),
                 ],
               ),
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(ctx),
-                  child: Text('キャンセル', style: TextStyle(color: palette.textSecondary)),
+                  child: Text(
+                    'キャンセル',
+                    style: TextStyle(color: palette.textSecondary),
+                  ),
                 ),
                 ElevatedButton(
-                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.successGreen),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.successGreen,
+                  ),
                   onPressed: () {
-                    ref.read(expenseProvider.notifier).batchSettleReimbursableExpenses(
+                    ref
+                        .read(expenseProvider.notifier)
+                        .batchSettleReimbursableExpenses(
                           settlementMethod: 'individual',
                           settlementDate: selectedSettlementDate,
                           targetIds: targetIds,
@@ -786,7 +996,10 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                       ),
                     );
                   },
-                  child: const Text('精算処理を実行', style: TextStyle(color: Colors.white)),
+                  child: const Text(
+                    '精算処理を実行',
+                    style: TextStyle(color: Colors.white),
+                  ),
                 ),
               ],
             );

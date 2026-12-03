@@ -1,8 +1,10 @@
 import 'dart:ui';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../settings/settings_provider.dart';
@@ -31,7 +33,9 @@ class ExpenseHomeCard extends ConsumerWidget {
 
     // 描画完了後に定額固定費の自動起票 ＆ 支払日到来分の自動消込を安全に実行
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(expenseSettingsProvider.notifier).rollInFixedCosts(
+      ref
+          .read(expenseSettingsProvider.notifier)
+          .rollInFixedCosts(
             isCorporateMode: isCorporate,
             currentUserId: settingsState.userId,
           );
@@ -43,9 +47,10 @@ class ExpenseHomeCard extends ConsumerWidget {
 
     // 今月の有効な経費明細リスト抽出 (isDeleted == false)
     final monthlyExpenses = expenseMap.values.where((e) {
-      return !e.isDeleted && e.date.year == currentYear && e.date.month == currentMonth;
-    }).toList()
-      ..sort((a, b) => b.date.compareTo(a.date));
+      return !e.isDeleted &&
+          e.date.year == currentYear &&
+          e.date.month == currentMonth;
+    }).toList()..sort((a, b) => b.date.compareTo(a.date));
 
     // 今月の確定経費合計額
     final totalAmount = monthlyExpenses.fold(0.0, (sum, e) => sum + e.amount);
@@ -53,8 +58,13 @@ class ExpenseHomeCard extends ConsumerWidget {
     // 未精算立替経費件数 (1人法人モード時)
     final unsettledCount = isCorporate
         ? expenseMap.values
-            .where((e) => !e.isDeleted && e.isReimbursable && e.settlementStatus == SettlementStatus.unsettled)
-            .length
+              .where(
+                (e) =>
+                    !e.isDeleted &&
+                    e.isReimbursable &&
+                    e.settlementStatus == SettlementStatus.unsettled,
+              )
+              .length
         : 0;
 
     // T番号不備件数 (空欄以外の形式エラー)
@@ -65,7 +75,7 @@ class ExpenseHomeCard extends ConsumerWidget {
     final hasPendingTask = unsettledCount > 0 || invalidInvoiceCount > 0;
 
     return CockpitModuleCard(
-      title: '📸 経費管理 // 今月の経費',
+      title: '経費管理 // 今月の経費',
       mainSummary: '¥${NumberFormat('#,###').format(totalAmount)}',
       icon: Container(
         padding: const EdgeInsets.all(6),
@@ -86,9 +96,7 @@ class ExpenseHomeCard extends ConsumerWidget {
       onDetailTap: () {
         Navigator.push(
           context,
-          CupertinoPageRoute(
-            builder: (context) => const ExpenseDetailPage(),
-          ),
+          CupertinoPageRoute(builder: (context) => const ExpenseDetailPage()),
         );
       },
       accordionContent: Column(
@@ -147,7 +155,10 @@ class ExpenseHomeCard extends ConsumerWidget {
             ...monthlyExpenses.take(3).map((rec) {
               return Container(
                 margin: const EdgeInsets.only(bottom: 6),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: palette.background.withOpacity(0.5),
                   borderRadius: BorderRadius.circular(10),
@@ -164,7 +175,10 @@ class ExpenseHomeCard extends ConsumerWidget {
                       child: Row(
                         children: [
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
                             decoration: BoxDecoration(
                               color: AppColors.flightOrange.withOpacity(0.15),
                               borderRadius: BorderRadius.circular(4),
@@ -195,17 +209,25 @@ class ExpenseHomeCard extends ConsumerWidget {
                     ),
                     Row(
                       children: [
-                        if (isCorporate && rec.isReimbursable && rec.settlementStatus == SettlementStatus.unsettled)
+                        if (isCorporate &&
+                            rec.isReimbursable &&
+                            rec.settlementStatus == SettlementStatus.unsettled)
                           Container(
                             margin: const EdgeInsets.only(right: 6),
-                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 2,
+                            ),
                             decoration: BoxDecoration(
                               color: AppColors.warningOrange.withOpacity(0.2),
                               borderRadius: BorderRadius.circular(4),
                             ),
                             child: const Text(
                               '要精算',
-                              style: TextStyle(fontSize: 9, color: AppColors.warningOrange),
+                              style: TextStyle(
+                                fontSize: 9,
+                                color: AppColors.warningOrange,
+                              ),
                             ),
                           ),
                         Text(
@@ -289,13 +311,17 @@ class ExpenseHomeCard extends ConsumerWidget {
                 Icon(
                   icon,
                   size: 14,
-                  color: isWarning ? AppColors.flightOrange : palette.textSecondary,
+                  color: isWarning
+                      ? AppColors.flightOrange
+                      : palette.textSecondary,
                 ),
                 const SizedBox(width: 4),
                 Text(
                   label,
                   style: TextStyle(
-                    color: isWarning ? AppColors.flightOrange : palette.textSecondary,
+                    color: isWarning
+                        ? AppColors.flightOrange
+                        : palette.textSecondary,
                     fontSize: 11,
                     fontFamily: 'Monospace',
                   ),

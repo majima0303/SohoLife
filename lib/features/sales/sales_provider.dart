@@ -1,398 +1,531 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+
+import '../../core/widgets/fiscal_period_selector.dart';
+import '../settings/settings_provider.dart';
 import 'sales_model.dart';
 import 'sales_repository.dart';
 
-// ==========================================
-// 1. 販売設定 Provider (SalesSettings)
-// ==========================================
-
-class SalesSettingsNotifier extends StateNotifier<SalesSettings> {
-  final SalesRepository _repository;
-
-  SalesSettingsNotifier(this._repository) : super(SalesSettings()) {
-    _loadSettings();
-  }
-
-  Future<void> _loadSettings() async {
-    state = await _repository.loadSettings();
-  }
-
-  Future<void> updateSettings(SalesSettings newSettings) async {
-    state = newSettings;
-    await _repository.saveSettings(newSettings);
-  }
-
-  Future<void> addOrUpdateClientPreset(ClientPreset preset) async {
-    final list = List<ClientPreset>.from(state.clientPresets);
-    final index = list.indexWhere((c) => c.id == preset.id);
-    if (index >= 0) {
-      list[index] = preset;
-    } else {
-      list.add(preset);
-    }
-    final updated = state.copyWith(clientPresets: list);
-    await updateSettings(updated);
-  }
-
-  Future<void> deleteClientPreset(String presetId) async {
-    final list = List<ClientPreset>.from(state.clientPresets);
-    final index = list.indexWhere((c) => c.id == presetId);
-    if (index >= 0) {
-      list[index] = list[index].copyWith(isDeleted: true);
-      final updated = state.copyWith(clientPresets: list);
-      await updateSettings(updated);
-    }
-  }
-}
-
-final salesSettingsProvider =
-    StateNotifierProvider<SalesSettingsNotifier, SalesSettings>((ref) {
-  final repo = ref.watch(salesRepositoryProvider);
-  return SalesSettingsNotifier(repo);
+/// 選択中の対象月 Provider（ホームカード月次集計用）
+final selectedSalesMonthProvider = StateProvider<DateTime>((ref) {
+  final now = DateTime.now();
+  return DateTime(now.year, now.month, 1);
 });
 
-// ==========================================
-// 2. 定期売上マスタ Provider (RecurringSalesMaster)
-// ==========================================
-
-class RecurringSalesNotifier extends StateNotifier<Map<String, RecurringSalesMaster>> {
-  final SalesRepository _repository;
-
-  RecurringSalesNotifier(this._repository) : super({}) {
-    _loadMasters();
+/// 運営形態に応じた有効決算月 Provider（個人事業主=12固定 / 法人=設定決算月）
+final effectiveFiscalEndMonthProvider = Provider<int>((ref) {
+  final settings = ref.watch(settingsProvider);
+  if (settings.businessMode.name == 'soleProprietor') {
+    return 12;
   }
-
-  Future<void> _loadMasters() async {
-    state = await _repository.loadRecurringMastersMap();
-  }
-
-  Future<void> saveMaster(RecurringSalesMaster master) async {
-    await _repository.saveRecurringMaster(master);
-    await _loadMasters();
-  }
-
-  Future<void> deleteMaster(String id) async {
-    await _repository.deleteRecurringMaster(id);
-    await _loadMasters();
-  }
-}
-
-final recurringSalesProvider =
-    StateNotifierProvider<RecurringSalesNotifier, Map<String, RecurringSalesMaster>>((ref) {
-  final repo = ref.watch(salesRepositoryProvider);
-  return RecurringSalesNotifier(repo);
+  return 3; // 法人デフォルト3月決算
 });
 
-// ==========================================
-// 3. 販売明細レコード Provider (SalesRecord Map)
-// ==========================================
+/// 詳細画面：選択中の対象年度 Provider
+final selectedSalesFiscalYearProvider = StateProvider<int>((ref) {
+  final endMonth = ref.watch(effectiveFiscalEndMonthProvider);
+  return FiscalYearHelper.getCurrentFiscalYear(
+    now: DateTime.now(),
+    fiscalEndMonth: endMonth,
+  );
+});
 
-class SalesNotifier extends StateNotifier<Map<String, SalesRecord>> {
+/// 詳細画面：期間指定バーの選択月インデックス範囲 (0〜11, 初期値: 0〜11 全月)
+final selectedSalesMonthRangeProvider = StateProvider<({int start, int end})>((
+  ref,
+) {
+  return (start: 0, end: 11);
+});
+
+/// 販売レコードリスト StateNotifier
+class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
   final SalesRepository _repository;
-  final Ref _ref;
 
-  SalesNotifier(this._repository, this._ref) : super({}) {
-    _loadRecords();
+  SalesRecordListNotifier(this._repository) : super([]) {
+    loadRecords();
   }
 
-  Future<void> _loadRecords() async {
-    final map = await _repository.loadSalesMap();
-    state = map;
-    // ロード時に定期売上の自動起票判定を実行
-    await rollInRecurringSales();
+  Future<void> loadRecords() async {
+    final list = await _repository.loadSalesRecords();
+    state = list;
   }
 
-  /// 定期売上マスタのさかのぼり冪等自動起票 (rollInRecurringSales)
-  Future<void> rollInRecurringSales() async {
-    final activeMasters = await _repository.fetchActiveRecurringMasters();
-    if (activeMasters.isEmpty) return;
+  /// 販売レコードの追加・更新（訂正理由 auditReason 対応）
+  Future<void> saveRecord(SalesRecord record, {String? auditReason}) async {
+    final isNew = !state.any((r) => r.id == record.id);
+    SalesRecord recordToSave = record;
 
-    final now = DateTime.now();
-    final currentMonthStr = DateFormat('yyyy-MM').format(now);
-    final currentSettings = _ref.read(salesSettingsProvider);
-
-    Map<String, SalesRecord> currentMap = Map.from(state);
-    bool modified = false;
-
-    for (final master in activeMasters) {
-      // 最終起票月をチェック (未起票の場合は当月)
-      final startMonthDate = master.lastCreatedMonth ?? DateTime(now.year, now.month, 1);
-      DateTime checkDate = DateTime(startMonthDate.year, startMonthDate.month, 1);
-
-      while (!checkDate.isAfter(now)) {
-        final monthKey = DateFormat('yyyy-MM').format(checkDate);
-        final idempotencyKey = 'REC-\${master.id}-\$monthKey';
-
-        // 冪等性チェック: 同一キーまたは同一マスタで当月起票済みが存在するか
-        bool alreadyExists = currentMap.values.any((r) =>
-            !r.isDeleted &&
-            r.recurringMasterId == master.id &&
-            r.billingMonth == monthKey);
-
-        if (!alreadyExists) {
-          int day = master.isMonthEnd
-              ? DateTime(checkDate.year, checkDate.month + 1, 0).day
-              : master.issueDay.clamp(1, 28);
-          final issueDate = DateTime(checkDate.year, checkDate.month, day);
-          final expectedPayDate = issueDate.add(const Duration(days: 30)); // 30日後想定
-
-          final newRecord = SalesRecord(
-            id: 'SAL-\$monthKey-\${master.id}',
-            displayCode: 'SAL-${monthKey.replaceAll('-', '')}-${master.id.substring(0, master.id.length.clamp(0, 4))}',
-            tenantId: master.tenantId,
-            userId: master.userId,
-            clientId: master.clientId,
-            clientSnapshot: master.clientSnapshot,
-            title: master.title,
-            items: master.items,
-            taxMode: master.taxMode,
-            recurringMasterId: master.id,
-            billingMonth: monthKey,
-            issueDate: issueDate,
-            expectedPayDate: expectedPayDate,
-            salesStatus: master.initialStatus,
-            issuerSnapshot: currentSettings.createIssuerSnapshot(),
-          );
-
-          currentMap[newRecord.id] = newRecord;
-          modified = true;
-
-          // マスタ側の最終起票月を更新
-          final updatedMaster = master.copyWith(
-            lastCreatedMonth: DateTime(checkDate.year, checkDate.month, 1),
-          );
-          await _repository.saveRecurringMaster(updatedMaster);
-        }
-
-        // 次月へ進める
-        checkDate = DateTime(checkDate.year, checkDate.month + 1, 1);
+    if (!isNew) {
+      final existing = state.firstWhere((r) => r.id == record.id);
+      if (existing.salesStatus.hasAccountingEntry) {
+        final auditLog = SalesAuditLog(
+          id: 'AUDIT-${DateTime.now().millisecondsSinceEpoch}',
+          timestamp: DateTime.now(),
+          operatorUserId: record.userId,
+          action: 'update',
+          snapshotBefore: existing.toJson(),
+          reason: (auditReason != null && auditReason.trim().isNotEmpty)
+              ? auditReason.trim()
+              : '請求書内容訂正（第${existing.auditLogs.length + 2}版）',
+        );
+        final updatedAuditLogs = List<SalesAuditLog>.from(record.auditLogs)
+          ..add(auditLog);
+        recordToSave = record.copyWith(auditLogs: updatedAuditLogs);
       }
     }
 
-    if (modified) {
-      state = currentMap;
-      await _repository.saveSalesMap(currentMap);
-    }
+    await _repository.saveSalesRecord(recordToSave);
+    await loadRecords();
   }
 
-  /// 販売明細の作成・更新 (upsert) 監査ログフフック付き
-  Future<void> saveSalesRecord(SalesRecord record, {String? operatorUserId, String? reason}) async {
-    final existing = state[record.id];
-    SalesRecord recordToSave = record;
+  /// 見積から単月請求書の作成 (1:N 紐づけ)
+  Future<SalesRecord> createInvoiceFromEstimate(SalesRecord estimate) async {
+    final now = DateTime.now();
+    final monthKey = DateFormat('yyyy-MM').format(now);
+    final count =
+        state.where((r) => r.displayCode.startsWith('INV-')).length + 1;
+    final codeIndex = count.toString().padLeft(2, '0');
+    final displayCode = 'INV-${DateFormat('yyyyMMdd').format(now)}-$codeIndex';
+    final newId = 'SAL-INV-${now.millisecondsSinceEpoch}';
 
-    // billed 以降の確定状態レコード更新時は不可逆監査ログを追記
-    if (existing != null && existing.salesStatus.hasAccountingEntry) {
-      final updatedAuditLogs = List<SalesAuditLog>.from(record.auditLogs);
-      updatedAuditLogs.add(SalesAuditLog(
-        id: 'AUDIT-\${DateTime.now().millisecondsSinceEpoch}',
-        timestamp: DateTime.now(),
-        operatorUserId: operatorUserId ?? 'owner',
-        action: 'update',
-        snapshotBefore: existing.toJson(),
-        reason: reason ?? '明細内容の訂正更新',
-      ));
-      recordToSave = record.copyWith(
-        auditLogs: updatedAuditLogs,
-        updatedAt: DateTime.now(),
-      );
-    }
+    final invoiceRecord = SalesRecord(
+      id: newId,
+      displayCode: displayCode,
+      tenantId: estimate.tenantId,
+      userId: estimate.userId,
+      clientId: estimate.clientId,
+      clientSnapshot: estimate.clientSnapshot,
+      title: estimate.title,
+      items: estimate.items.map((i) => i.copyWith()).toList(),
+      taxMode: estimate.taxMode,
+      sourceEstimateId: estimate.id,
+      sourceEstimateDisplayCode: estimate.displayCode,
+      subtotalAmount: estimate.subtotalAmount,
+      taxAmount: estimate.taxAmount,
+      withholdingTaxAmount: estimate.withholdingTaxAmount,
+      totalClaimAmount: estimate.totalClaimAmount,
+      currency: estimate.currency,
+      exchangeRate: estimate.exchangeRate,
+      billingMonth: monthKey,
+      contractStartDate: estimate.contractStartDate,
+      contractEndDate: estimate.contractEndDate,
+      estimateDate: estimate.estimateDate ?? estimate.createdAt,
+      invoiceDate: null,
+      salesStatus: SalesStatus.ordered,
+      issuerSnapshot: estimate.issuerSnapshot,
+      memo: estimate.memo,
+    );
 
-    final newMap = Map<String, SalesRecord>.from(state)..[recordToSave.id] = recordToSave;
-    state = newMap;
-    await _repository.saveRecord(recordToSave);
+    await _repository.saveSalesRecord(invoiceRecord);
+    await loadRecords();
+    return invoiceRecord;
   }
 
-  /// 請求確定 (confirmBill) 処理
-  Future<void> confirmBill(String recordId, {String? operatorUserId}) async {
-    final record = state[recordId];
-    if (record == null) return;
+  /// 見積から単月請求書の下書きオブジェクトを生成 (SalesQuickSheet 起動用)
+  SalesRecord buildDraftInvoiceFromEstimate(SalesRecord estimate) {
+    final now = DateTime.now();
+    final monthKey = DateFormat('yyyy-MM').format(now);
+    final count =
+        state.where((r) => r.displayCode.startsWith('INV-')).length + 1;
+    final codeIndex = count.toString().padLeft(2, '0');
+    final displayCode = 'INV-${DateFormat('yyyyMMdd').format(now)}-$codeIndex';
+    final newId = 'SAL-INV-${now.millisecondsSinceEpoch}';
 
-    final settings = _ref.read(salesSettingsProvider);
-    final issuerSnapshot = settings.createIssuerSnapshot();
+    return SalesRecord(
+      id: newId,
+      displayCode: displayCode,
+      tenantId: estimate.tenantId,
+      userId: estimate.userId,
+      clientId: estimate.clientId,
+      clientSnapshot: estimate.clientSnapshot,
+      title: estimate.title,
+      items: estimate.items.map((i) => i.copyWith()).toList(),
+      taxMode: estimate.taxMode,
+      sourceEstimateId: estimate.id,
+      sourceEstimateDisplayCode: estimate.displayCode,
+      subtotalAmount: estimate.subtotalAmount,
+      taxAmount: estimate.taxAmount,
+      withholdingTaxAmount: estimate.withholdingTaxAmount,
+      totalClaimAmount: estimate.totalClaimAmount,
+      currency: estimate.currency,
+      exchangeRate: estimate.exchangeRate,
+      billingMonth: monthKey,
+      contractStartDate: DateTime(now.year, now.month, 1),
+      contractEndDate: DateTime(now.year, now.month + 1, 0),
+      estimateDate: estimate.estimateDate ?? estimate.createdAt,
+      invoiceDate: now,
+      salesStatus: SalesStatus.billed,
+      issuerSnapshot: estimate.issuerSnapshot,
+      memo: estimate.memo,
+    );
+  }
 
-    final updatedAuditLogs = List<SalesAuditLog>.from(record.auditLogs);
-    updatedAuditLogs.add(SalesAuditLog(
-      id: 'AUDIT-\${DateTime.now().millisecondsSinceEpoch}',
+  /// レコード複製 (コピー)
+  Future<SalesRecord> duplicateRecord(
+    SalesRecord source, {
+    required bool isEstimateCopy,
+  }) async {
+    final now = DateTime.now();
+    final monthKey = DateFormat('yyyy-MM').format(now);
+    final prefix = isEstimateCopy ? 'EST-' : 'INV-';
+    final count =
+        state.where((r) => r.displayCode.startsWith(prefix)).length + 1;
+    final codeIndex = count.toString().padLeft(2, '0');
+    final displayCode =
+        '$prefix${DateFormat('yyyyMMdd').format(now)}-$codeIndex';
+    final newId = 'SAL-DUP-${now.millisecondsSinceEpoch}';
+
+    DateTime? nextContractStart;
+    DateTime? nextContractEnd;
+    if (source.contractStartDate != null) {
+      final curStart = source.contractStartDate!;
+      nextContractStart = DateTime(curStart.year, curStart.month + 1, 1);
+      nextContractEnd = DateTime(curStart.year, curStart.month + 2, 0);
+    }
+
+    final newRecord = SalesRecord(
+      id: newId,
+      displayCode: displayCode,
+      tenantId: source.tenantId,
+      userId: source.userId,
+      clientId: source.clientId,
+      clientSnapshot: source.clientSnapshot,
+      title: source.title,
+      items: source.items.map((i) => i.copyWith()).toList(),
+      taxMode: source.taxMode,
+      sourceEstimateId: isEstimateCopy ? null : source.sourceEstimateId,
+      sourceEstimateDisplayCode: isEstimateCopy
+          ? null
+          : source.sourceEstimateDisplayCode,
+      subtotalAmount: source.subtotalAmount,
+      taxAmount: source.taxAmount,
+      withholdingTaxAmount: source.withholdingTaxAmount,
+      totalClaimAmount: source.totalClaimAmount,
+      currency: source.currency,
+      exchangeRate: source.exchangeRate,
+      billingMonth: monthKey,
+      contractStartDate: nextContractStart ?? source.contractStartDate,
+      contractEndDate: nextContractEnd ?? source.contractEndDate,
+      estimateDate: isEstimateCopy ? now : source.estimateDate,
+      invoiceDate: isEstimateCopy ? null : source.invoiceDate,
+      salesStatus: isEstimateCopy ? SalesStatus.estimated : SalesStatus.ordered,
+      issuerSnapshot: source.issuerSnapshot,
+      memo: source.memo,
+    );
+
+    await _repository.saveSalesRecord(newRecord);
+    await loadRecords();
+    return newRecord;
+  }
+
+  /// 請求確定 (confirmBill) -> billed
+  Future<void> confirmBill(
+    String id,
+    DateTime targetInvoiceDate,
+    SalesSettings settings,
+  ) async {
+    final record = state.firstWhere((r) => r.id == id);
+    final monthKey = DateFormat('yyyy-MM').format(targetInvoiceDate);
+    final expectedPayDate = targetInvoiceDate.add(const Duration(days: 30));
+
+    final auditLog = SalesAuditLog(
+      id: 'AUDIT-${DateTime.now().millisecondsSinceEpoch}',
       timestamp: DateTime.now(),
-      operatorUserId: operatorUserId ?? 'owner',
+      operatorUserId: record.userId,
       action: 'confirmBill',
       snapshotBefore: record.toJson(),
-      reason: '適格請求書の確定発行',
-    ));
+      reason: '請求確定',
+    );
+    final updatedAuditLogs = List<SalesAuditLog>.from(record.auditLogs)
+      ..add(auditLog);
 
-    final confirmedRecord = record.copyWith(
+    final updated = record.copyWith(
+      billingMonth: monthKey,
+      invoiceDate: targetInvoiceDate,
+      expectedPayDate: expectedPayDate,
       salesStatus: SalesStatus.billed,
-      issuerSnapshot: issuerSnapshot,
+      issuerSnapshot: settings.createIssuerSnapshot(),
       auditLogs: updatedAuditLogs,
       updatedAt: DateTime.now(),
     );
 
-    await saveSalesRecord(confirmedRecord);
+    await _repository.saveSalesRecord(updated);
+    await loadRecords();
   }
 
-  /// 着金・一部入金登録 (recordPayment)
-  Future<void> recordPayment({
-    required String recordId,
-    required SalesPaymentEntry entry,
-    bool isOverpayment = false,
-    String? operatorUserId,
-  }) async {
-    final record = state[recordId];
-    if (record == null) return;
+  /// 入金登録・消込 (recordPayment)
+  Future<void> recordPayment(
+    String id,
+    SalesPaymentEntry entry,
+    bool markAsReceived,
+  ) async {
+    final record = state.firstWhere((r) => r.id == id);
+    final updatedHistory = List<SalesPaymentEntry>.from(record.paymentHistory)
+      ..add(entry);
 
-    final updatedHistory = List<SalesPaymentEntry>.from(record.paymentHistory)..add(entry);
-    final newActualReceived = record.actualReceivedAmount + entry.receivedAmount;
-    final newTransferFee = record.transferFee + entry.transferFee;
+    double newReceivedTotal =
+        record.actualReceivedAmount + entry.receivedAmount;
+    double newTransferFeeTotal = record.transferFee + entry.transferFee;
+    SalesStatus newStatus = markAsReceived
+        ? SalesStatus.received
+        : SalesStatus.billed;
 
-    // 新しい消込後残高を計算
-    double totalSettled = 0.0;
-    for (final p in updatedHistory) {
-      totalSettled += p.totalSettledReceivable;
-    }
-    final remaining = (record.totalClaimAmount - totalSettled).clamp(0.0, double.infinity);
-
-    // 完全消込 (received) への移行判定
-    final isNowFullyPaid = remaining <= 0 || isOverpayment;
-    final newStatus = isNowFullyPaid ? SalesStatus.received : SalesStatus.billed;
-
-    final updatedAuditLogs = List<SalesAuditLog>.from(record.auditLogs);
-    updatedAuditLogs.add(SalesAuditLog(
-      id: 'AUDIT-\${DateTime.now().millisecondsSinceEpoch}',
+    final auditLog = SalesAuditLog(
+      id: 'AUDIT-${DateTime.now().millisecondsSinceEpoch}',
       timestamp: DateTime.now(),
-      operatorUserId: operatorUserId ?? 'owner',
-      action: 'paymentRecord',
+      operatorUserId: record.userId,
+      action: markAsReceived ? 'statusChange' : 'paymentEntry',
       snapshotBefore: record.toJson(),
-      reason: '着金・入金消込処理 (\${entry.receivedAmount}円)',
-    ));
+      reason: '着金消込処理 (${entry.receivedAmount.toInt()}円)',
+    );
 
-    final updatedRecord = record.copyWith(
+    final updatedAuditLogs = List<SalesAuditLog>.from(record.auditLogs)
+      ..add(auditLog);
+
+    final updated = record.copyWith(
       paymentHistory: updatedHistory,
-      actualReceivedAmount: newActualReceived,
-      transferFee: newTransferFee,
-      actualPayDate: isNowFullyPaid ? entry.paidDate : record.actualPayDate,
+      actualReceivedAmount: newReceivedTotal,
+      transferFee: newTransferFeeTotal,
+      actualPayDate: markAsReceived ? entry.paidDate : record.actualPayDate,
       salesStatus: newStatus,
       auditLogs: updatedAuditLogs,
       updatedAt: DateTime.now(),
     );
 
-    await saveSalesRecord(updatedRecord);
+    await _repository.saveSalesRecord(updated);
+    await loadRecords();
   }
 
-  /// 売上取消 (赤伝発行・cancelSales)
-  Future<void> cancelSales({
-    required String recordId,
-    required String reason,
-    required DateTime cancelledAt,
-    String? operatorUserId,
-  }) async {
-    final record = state[recordId];
-    if (record == null) return;
-
-    final updatedAuditLogs = List<SalesAuditLog>.from(record.auditLogs);
-    updatedAuditLogs.add(SalesAuditLog(
-      id: 'AUDIT-\${DateTime.now().millisecondsSinceEpoch}',
+  /// 売上取消・赤伝発行 (cancelSales)
+  Future<void> cancelSales(
+    String id,
+    String reason,
+    DateTime cancelledAt,
+  ) async {
+    final record = state.firstWhere((r) => r.id == id);
+    final auditLog = SalesAuditLog(
+      id: 'AUDIT-${DateTime.now().millisecondsSinceEpoch}',
       timestamp: DateTime.now(),
-      operatorUserId: operatorUserId ?? 'owner',
+      operatorUserId: record.userId,
       action: 'cancel',
       snapshotBefore: record.toJson(),
       reason: reason,
-    ));
+    );
 
-    final cancelledRecord = record.copyWith(
+    final updatedAuditLogs = List<SalesAuditLog>.from(record.auditLogs)
+      ..add(auditLog);
+
+    final updated = record.copyWith(
       salesStatus: SalesStatus.cancelled,
       cancelledAt: cancelledAt,
       auditLogs: updatedAuditLogs,
       updatedAt: DateTime.now(),
     );
 
-    await saveSalesRecord(cancelledRecord);
+    await _repository.saveSalesRecord(updated);
+    await loadRecords();
   }
 
   /// 貸倒処理 (markBadDebt)
-  Future<void> markBadDebt({
-    required String recordId,
-    required String reason,
-    String? operatorUserId,
-  }) async {
-    final record = state[recordId];
-    if (record == null) return;
-
-    final updatedAuditLogs = List<SalesAuditLog>.from(record.auditLogs);
-    updatedAuditLogs.add(SalesAuditLog(
-      id: 'AUDIT-\${DateTime.now().millisecondsSinceEpoch}',
+  Future<void> markBadDebt(String id, String reason) async {
+    final record = state.firstWhere((r) => r.id == id);
+    final auditLog = SalesAuditLog(
+      id: 'AUDIT-${DateTime.now().millisecondsSinceEpoch}',
       timestamp: DateTime.now(),
-      operatorUserId: operatorUserId ?? 'owner',
+      operatorUserId: record.userId,
       action: 'badDebt',
       snapshotBefore: record.toJson(),
       reason: reason,
-    ));
+    );
 
-    final badDebtRecord = record.copyWith(
+    final updatedAuditLogs = List<SalesAuditLog>.from(record.auditLogs)
+      ..add(auditLog);
+
+    final updated = record.copyWith(
       salesStatus: SalesStatus.badDebt,
       cancelledAt: DateTime.now(),
       auditLogs: updatedAuditLogs,
       updatedAt: DateTime.now(),
     );
 
-    await saveSalesRecord(badDebtRecord);
+    await _repository.saveSalesRecord(updated);
+    await loadRecords();
   }
 
-  /// 論理削除 (deleteSalesRecord)
-  Future<void> deleteSalesRecord(String id, {String? operatorUserId, String? reason}) async {
-    await _repository.deleteRecord(id, operatorUserId: operatorUserId, reason: reason);
-    _loadRecords();
+  /// 論理削除 (deleteRecord)
+  Future<void> deleteRecord(String id) async {
+    await _repository.deleteSalesRecord(id);
+    await loadRecords();
   }
 }
 
-final salesProvider =
-    StateNotifierProvider<SalesNotifier, Map<String, SalesRecord>>((ref) {
-  final repo = ref.watch(salesRepositoryProvider);
-  return SalesNotifier(repo, ref);
-});
+/// 販売レコードリスト Provider
+final salesRecordListProvider =
+    StateNotifierProvider<SalesRecordListNotifier, List<SalesRecord>>((ref) {
+      final repo = ref.watch(salesRepositoryProvider);
+      return SalesRecordListNotifier(repo);
+    });
 
-// ==========================================
-// 4. セレクター・フィルター Providers
-// ==========================================
+/// 指定期間 (start〜end) にレコードが該当するかを判定する共通関数
+bool _matchesPeriodRange(SalesRecord r, DateTime start, DateTime end) {
+  bool inRange(DateTime? dt) {
+    if (dt == null) return false;
+    return !dt.isBefore(start) && !dt.isAfter(end);
+  }
 
-/// 当月対象の有効な販売レコード一覧 (日付降順)
-final currentMonthSalesProvider = Provider<List<SalesRecord>>((ref) {
-  final map = ref.watch(salesProvider);
-  final currentMonthStr = DateFormat('yyyy-MM').format(DateTime.now());
+  // 1. 請求日・見積日・入金予定日・実着金日のいずれかが範囲内
+  if (inRange(r.invoiceDate) ||
+      inRange(r.estimateDate) ||
+      inRange(r.expectedPayDate) ||
+      inRange(r.actualPayDate)) {
+    return true;
+  }
 
-  final activeList = map.values.where((r) => !r.isDeleted && r.billingMonth == currentMonthStr).toList();
-  activeList.sort((a, b) => b.issueDate.compareTo(a.issueDate));
-  return activeList;
-});
-
-/// 今月の確定売上高 (発生主義: billed + received の totalClaimAmount 合計)
-final currentMonthConfirmedSalesTotalProvider = Provider<double>((ref) {
-  final list = ref.watch(currentMonthSalesProvider);
-  double total = 0.0;
-  for (final r in list) {
-    if (r.salesStatus == SalesStatus.billed || r.salesStatus == SalesStatus.received) {
-      total += r.totalClaimAmount;
+  // 2. 契約期間が選択期間と重なっている
+  if (r.contractStartDate != null) {
+    final cStart = r.contractStartDate!;
+    final cEnd = r.contractEndDate ?? cStart;
+    if (!cStart.isAfter(end) && !cEnd.isBefore(start)) {
+      return true;
     }
   }
-  return total;
+
+  // 3. 計上対象月 (billingMonth) が範囲内
+  if (r.billingMonth.length == 7) {
+    final parsed = DateTime.tryParse('${r.billingMonth}-01');
+    if (parsed != null) {
+      final mStart = DateTime(parsed.year, parsed.month, 1);
+      final mEnd = DateTime(parsed.year, parsed.month + 1, 0, 23, 59, 59);
+      if (!mStart.isAfter(end) && !mEnd.isBefore(start)) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+/// 詳細画面：当年度全体の販売レコード Provider（上の 2x2 KPI カード集計用）
+final fiscalYearSalesProvider = Provider<List<SalesRecord>>((ref) {
+  final all = ref.watch(salesRecordListProvider);
+  final fiscalYear = ref.watch(selectedSalesFiscalYearProvider);
+  final endMonth = ref.watch(effectiveFiscalEndMonthProvider);
+  final bounds = FiscalYearHelper.getRangeBounds(
+    fiscalYear: fiscalYear,
+    fiscalEndMonth: endMonth,
+    startIndex: 0,
+    endIndex: 11,
+  );
+
+  return all
+      .where(
+        (r) => !r.isDeleted && _matchesPeriodRange(r, bounds.start, bounds.end),
+      )
+      .toList();
 });
 
-/// 未処理タスク (入金遅延、未請求受注等) 警告フラグ
+/// 詳細画面：12ヶ月範囲バーで絞り込まれた販売レコード Provider（明細一覧用）
+final periodFilteredSalesProvider = Provider<List<SalesRecord>>((ref) {
+  final all = ref.watch(salesRecordListProvider);
+  final fiscalYear = ref.watch(selectedSalesFiscalYearProvider);
+  final endMonth = ref.watch(effectiveFiscalEndMonthProvider);
+  final range = ref.watch(selectedSalesMonthRangeProvider);
+  final bounds = FiscalYearHelper.getRangeBounds(
+    fiscalYear: fiscalYear,
+    fiscalEndMonth: endMonth,
+    startIndex: range.start,
+    endIndex: range.end,
+  );
+
+  return all
+      .where(
+        (r) => !r.isDeleted && _matchesPeriodRange(r, bounds.start, bounds.end),
+      )
+      .toList();
+});
+
+/// ホームカード用：今月の販売レコード Provider
+final currentMonthSalesProvider = Provider<List<SalesRecord>>((ref) {
+  final all = ref.watch(salesRecordListProvider);
+  final targetMonth = ref.watch(selectedSalesMonthProvider);
+  final start = DateTime(targetMonth.year, targetMonth.month, 1);
+  final end = DateTime(targetMonth.year, targetMonth.month + 1, 0, 23, 59, 59);
+
+  return all
+      .where((r) => !r.isDeleted && _matchesPeriodRange(r, start, end))
+      .toList();
+});
+
+/// ホームカード用：今月の確定売上高 (発生主義: billed + received)
+final currentMonthConfirmedSalesTotalProvider = Provider<double>((ref) {
+  final records = ref.watch(currentMonthSalesProvider);
+  double sum = 0.0;
+  for (final r in records) {
+    if (r.salesStatus == SalesStatus.billed ||
+        r.salesStatus == SalesStatus.received) {
+      sum += r.totalClaimAmount;
+    }
+  }
+  return sum;
+});
+
+/// 未完了タスク警告 Provider (入金遅延 / 受注済未請求)
 final salesPendingTaskWarningProvider = Provider<bool>((ref) {
-  final map = ref.watch(salesProvider);
+  final all = ref.watch(salesRecordListProvider);
   final now = DateTime.now();
 
-  for (final record in map.values) {
-    if (record.isDeleted) continue;
-
-    // 1. 請求済だが入金予定日を超過して未消込
-    if (record.salesStatus == SalesStatus.billed && record.expectedPayDate.isBefore(now)) {
-      return true;
+  for (final r in all) {
+    if (r.isDeleted) continue;
+    if (r.salesStatus == SalesStatus.billed && r.expectedPayDate != null) {
+      if (r.expectedPayDate!.isBefore(now)) return true;
     }
-    // 2. 受注済のまま放置されている案件が存在
-    if (record.salesStatus == SalesStatus.ordered) {
-      return true;
-    }
+    if (r.salesStatus == SalesStatus.ordered) return true;
   }
   return false;
 });
+
+/// 販売設定 StateNotifier
+class SalesSettingsNotifier extends StateNotifier<SalesSettings> {
+  final SalesRepository _repo;
+
+  SalesSettingsNotifier(this._repo) : super(SalesSettings()) {
+    loadSettings();
+  }
+
+  Future<void> loadSettings() async {
+    final settings = await _repo.loadSalesSettings();
+    state = settings;
+  }
+
+  Future<void> saveSettings(SalesSettings settings) async {
+    await _repo.saveSalesSettings(settings);
+    state = settings;
+  }
+
+  Future<void> addClientPreset(ClientPreset preset) async {
+    final list = List<ClientPreset>.from(state.clientPresets)..add(preset);
+    final updated = state.copyWith(clientPresets: list);
+    await saveSettings(updated);
+  }
+
+  Future<void> updateClientPreset(ClientPreset preset) async {
+    final list = state.clientPresets
+        .map((c) => c.id == preset.id ? preset : c)
+        .toList();
+    final updated = state.copyWith(clientPresets: list);
+    await saveSettings(updated);
+  }
+
+  Future<void> deleteClientPreset(String id) async {
+    final list = state.clientPresets.where((c) => c.id != id).toList();
+    final updated = state.copyWith(clientPresets: list);
+    await saveSettings(updated);
+  }
+}
+
+/// 販売設定 Provider
+final salesSettingsProvider =
+    StateNotifierProvider<SalesSettingsNotifier, SalesSettings>((ref) {
+      final repo = ref.watch(salesRepositoryProvider);
+      return SalesSettingsNotifier(repo);
+    });

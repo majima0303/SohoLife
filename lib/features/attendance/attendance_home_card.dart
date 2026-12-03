@@ -74,7 +74,7 @@ class AttendanceHomeCard extends ConsumerWidget {
     final weekDiff = weekActual - weekExpected;
 
     return CockpitModuleCard(
-      title: '📌 勤怠管理',
+      title: '勤怠管理',
       mainSummary: '${netHours.toStringAsFixed(1)}h',
       icon: Container(
         padding: const EdgeInsets.all(6),

@@ -9,28 +9,23 @@ import 'sales_detail_page.dart';
 import 'sales_model.dart';
 import 'sales_provider.dart';
 import 'sales_quick_sheet.dart';
+import '../../core/utils/currency_formatter.dart';
 
 /// 💰 販売・売上管理 コックピットホームカード UI (SalesHomeCard)
-///
-/// `spec_sales-v4.md` 確定仕様に100%準拠。
-/// - コックピット（HomePage）のアコーディオンモジュールとして配置
-/// - タイトル: `💰 販売・売上管理 // 今月の売上`
-/// - メイン数値: 今月の確定売上高 (発生主義: billed + received、等幅 Monospace)
-/// - 未完了タスク (入金遅延・受注済放置) 自動検知 ＆ フライトオレンジ枠強調・優先展開
-/// - 常時アクションバー: `[ ＋ 見積・売上登録 ]` クイックシート起動
 class SalesHomeCard extends ConsumerWidget {
   const SalesHomeCard({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final appThemeMode = ref.watch(settingsProvider.select((s) => s.themeMode));
+    final appThemeMode =
+        ref.watch(settingsProvider.select((s) => s.themeMode));
     final palette = AppThemePalette.fromMode(appThemeMode);
 
     final currentMonthRecords = ref.watch(currentMonthSalesProvider);
-    final totalConfirmedSales = ref.watch(currentMonthConfirmedSalesTotalProvider);
+    final totalConfirmedSales =
+        ref.watch(currentMonthConfirmedSalesTotalProvider);
     final hasWarning = ref.watch(salesPendingTaskWarningProvider);
 
-    // 件数サマリー
     int billedCount = 0;
     int orderedCount = 0;
     int receivedCount = 0;
@@ -40,9 +35,11 @@ class SalesHomeCard extends ConsumerWidget {
       if (r.salesStatus == SalesStatus.received) receivedCount++;
     }
 
+    final formattedTotal = CurrencyFormatter.format(totalConfirmedSales);
+
     return CockpitModuleCard(
-      title: '💰 販売・売上管理 // 今月の売上',
-      mainSummary: '¥\${NumberFormat(''#,###'').format(totalConfirmedSales)}',
+      title: '販売・売上管理 // 今月の売上',
+      mainSummary: formattedTotal,
       icon: Container(
         padding: const EdgeInsets.all(6),
         decoration: BoxDecoration(
@@ -73,11 +70,11 @@ class SalesHomeCard extends ConsumerWidget {
           // 1. バッジサマリー行
           Row(
             children: [
-              _buildBadge(palette, '請求済: \$billedCount件', AppColors.flightOrange),
+              _buildBadge(palette, '請求済: ${billedCount}件', AppColors.flightOrange),
               const SizedBox(width: 6),
-              _buildBadge(palette, '未請求: \$orderedCount件', palette.textSecondary),
+              _buildBadge(palette, '未請求: ${orderedCount}件', palette.textSecondary),
               const SizedBox(width: 6),
-              _buildBadge(palette, '入金完了: \$receivedCount件', AppColors.successGreen),
+              _buildBadge(palette, '入金完了: ${receivedCount}件', AppColors.successGreen),
             ],
           ),
           const SizedBox(height: 10),
@@ -95,8 +92,15 @@ class SalesHomeCard extends ConsumerWidget {
             Column(
               children: currentMonthRecords.take(3).map((record) {
                 Color statusColor = palette.textSecondary;
-                if (record.salesStatus == SalesStatus.billed) statusColor = AppColors.flightOrange;
-                if (record.salesStatus == SalesStatus.received) statusColor = AppColors.successGreen;
+                if (record.salesStatus == SalesStatus.billed) {
+                  statusColor = AppColors.flightOrange;
+                }
+                if (record.salesStatus == SalesStatus.received) {
+                  statusColor = AppColors.successGreen;
+                }
+
+                final claimFormatted =
+                    CurrencyFormatter.format(record.totalClaimAmount);
 
                 return Container(
                   margin: const EdgeInsets.only(bottom: 6),
@@ -115,11 +119,14 @@ class SalesHomeCard extends ConsumerWidget {
                           children: [
                             Text(
                               record.title,
-                              style: TextStyle(color: palette.textPrimary, fontSize: 12, fontWeight: FontWeight.bold),
+                              style: TextStyle(
+                                  color: palette.textPrimary,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold),
                               overflow: TextOverflow.ellipsis,
                             ),
                             Text(
-                              '\${record.clientSnapshot.clientName} (\${record.salesStatus.label})',
+                              '${record.clientSnapshot.clientName} (${record.displayStatusLabel})',
                               style: TextStyle(color: statusColor, fontSize: 10),
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -127,7 +134,7 @@ class SalesHomeCard extends ConsumerWidget {
                         ),
                       ),
                       Text(
-                        '¥\${NumberFormat(''#,###'').format(record.totalClaimAmount)}',
+                        claimFormatted,
                         style: const TextStyle(
                           color: AppColors.flightOrange,
                           fontSize: 12,
@@ -164,7 +171,7 @@ class SalesHomeCard extends ConsumerWidget {
             },
             icon: const Icon(Icons.add_rounded, size: 18),
             label: const Text(
-              '＋ 見積・売上登録',
+              '見積・売上登録',
               style: TextStyle(
                 fontFamily: 'Monospace',
                 fontWeight: FontWeight.bold,
@@ -187,7 +194,8 @@ class SalesHomeCard extends ConsumerWidget {
       ),
       child: Text(
         label,
-        style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.bold),
+        style:
+            TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.bold),
       ),
     );
   }

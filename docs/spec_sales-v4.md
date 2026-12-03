@@ -6,7 +6,7 @@
 
 #### 💰 販売・売上入金管理モジュール (`features/sales/`) 【Phase 4 確定仕様】
 
-6ステータス状態遷移（見積→受注→請求→入金＋取消・貸倒）、発生主義（売掛金）と現金主義（着金消込）の2段階会計仕訳、取消ボタンによる赤伝（反対仕訳）自動起票（操作日計上原則・過年度ロックピッカー制御）、複数明細行（合算請求・出精値引き・税率別インボイス集計・値引き相殺後純税抜ベース源泉徴収自動計算）、テキストスナップショットによる見積書・適格請求書PDF動的再生成（自社・取引先スナップショット＋印影合成＋アセット同梱日本語フォント）、複数月契約グループ展開（途中変更時の残月端数再集約）＆定期売上マスタさかのぼり冪等起票、一部入金安全ガード（上限バリデーション・各回実発生ベース仕訳）、勤怠工数非同期リンク、および外貨 (`USD`) 拡張枠組みを備えた完全独立販売管理モジュール。
+6ステータス状態遷移（見積→受注/請求待ち→請求済→入金完了＋取消・貸倒）、発生主義（売掛金）と現金主義（着金消込）の2段階会計仕訳、取消ボタンによる赤伝（反対仕訳）自動起票（操作日計上原則・過年度ロックピッカー制御）、複数明細行（合算請求・出精値引き・税率別インボイス集計・値引き相殺後純税抜ベース源泉徴収自動計算）、契約期間・見積日・請求日の独立管理とテキストスナップショットによる見積書・適格請求書PDF動的再生成（自社・取引先スナップショット＋印影合成＋アセット同梱日本語フォント＋再発行時日付不変ガード）、見積（1）に対する単月請求書（N）起票（親見積番号引き継ぎ＋編集シート経由単月調整）とコピー（複製）機能による複数月・継続請求対応、共通事業年度セレクター（個人：暦年 / 法人：決算月連動）＆12ヶ月複数範囲指定バー（`FiscalPeriodSelector`）による年度累計KPI・期間絞り込み表示、一部入金安全ガード（上限バリデーション・各回実発生ベース仕訳）、勤怠工数非同期リンク、および外貨 (`USD`) 拡張枠組みを備えた完全独立販売管理モジュール。
 
 ---
 
@@ -15,8 +15,8 @@
 ###### 1.1 共通基盤規則への同調
 * **3軸カラー統治**: ディープフライトネイビー (`0xFF102A43`)、フライトオレンジ (`0xFFF18F01`)、成功グリーン (`0xFF2E7D32`) を基本配色とし、未請求・入金遅延・過不足入金・上限超過アラートをフライトオレンジで強調する。
 * **5パターン動的テーマガバナンス**: `AppThemePalette.fromMode(settings.themeMode)` により、全テーマで文字・カード・ダイアログの視認性を視覚保護する。
-* **等幅フォント (Monospace) 徹底**: 税抜小計、消費税額、源泉徴収税額、請求総額、振込手数料、為替レート、入金予定日、管理コード (`displayCode` / 例: `EST-20261201-01`, `INV-20261201-01`) はすべて等幅フォントで表記する。
-* **BaseRecord V3 メタデータ規約**: すべての販売レコードおよび定期売上マスタは `id`, `displayCode`, `tenantId`, `userId`, `status` (`ApprovalStatus`), `createdBy`, `updatedBy`, `createdAt`, `updatedAt`, `version`, `isDeleted` を保持する。
+* **等幅フォント (Monospace) 徹底**: 税抜小計、消費税額、源泉徴収税額、請求総額、振込手数料、為替レート、入金予定日、契約期間、見積日、請求日、管理コード (`displayCode` / 例: `EST-20261201-01`, `INV-20261201-01`) はすべて等幅フォントで表記する。
+* **BaseRecord V3 メタデータ規約 ＆ 共通削除アラート**: すべての販売レコードは `id`, `displayCode`, `tenantId`, `userId`, `status` (`ApprovalStatus`), `createdBy`, `updatedBy`, `createdAt`, `updatedAt`, `version`, `isDeleted` を保持する。また、削除操作時は共通仕様（`spec_core-v4.md` 2.2）に従い、必ずすりガラス背景の確認アラートダイアログ（`SohoConfirmDeleteDialog`）を表示した上で論理削除を実行する。
 
 ###### 1.2 マルチユーザー書き込みスコープ原則
 * ログイン中ユーザー自身の販売明細・取引先設定のみを書き込み対象とし、同一 `tenantId` 全体の売上・売掛・着金データは会計・管理者プロバイダ経由で安全に横断参照する。
@@ -41,18 +41,25 @@
 
 ###### 3.1 ステータス遷移 ＆ 2段階会計仕訳（発生主義・現金主義の分離）
 
-| ステータスコード | 表示ラベル | 会計モジュール (`LedgerSynthesisService`) 連動 | 勤怠連動・操作・取消権限 |
+| ステータスコード | 画面表示ラベル<br>（見積 / 請求で出し分け） | 会計モジュール (`LedgerSynthesisService`) 連動 | 勤怠連動・操作・取消権限 |
 | :--- | :--- | :--- | :--- |
-| **`estimated`** | 見積中 | **仕訳なし**（PL/BSには反映しない） | **見積書PDF**の出力・再生成が可能。不要時は `[ 削除 ]`（論理削除 `isDeleted: true`）。 |
-| **`ordered`** | 受注済 | **仕訳なし**（今月の受注見込KPIには集計） | **勤怠モジュールの工数配分選択肢へ自動出現。** 不要時は `[ 削除 ]`（論理削除 `isDeleted: true`）。 |
-| **`billed`** | 請求済 | **【仕訳① 発生主義】自動起票**<br>借方：`売掛金` ／ 貸方：`売上高`（＋仮受消費税） | **適格請求書PDF**の出力・再生成が可能。支払期限超過でオレンジ警告。取消時は **`[ 売上取消（赤伝） ]`** を実行。回収不能時は **`[ 貸倒処理 ]`**。 |
-| **`received`** | 入金完了 | **【仕訳② 現金主義】自動起票**<br>借方：`普通預金`（＋支払手数料・事業主貸） ／ 貸方：`売掛金` | **金額・明細行を完全ロック**。通帳ビューに実着金額を反映。取消時は **`[ 売上・入金取消（赤伝） ]`** を実行。 |
-| **`cancelled`** | 取消済 | **【取消仕訳（反対仕訳）】自動起票**<br>・`billed` からの取消：売上・売掛金の反対仕訳1組<br>・`received` からの取消：売上・売掛金＋入金消込の反対仕訳2組 | **完全ロック（閲覧専用）**。本体レコードは論理削除せず履歴として保持し、一覧上はグレーアウト＋「取消済」バッジ表示。 |
-| **`badDebt`** | 貸倒済 | **【貸倒損失仕訳】自動起票**<br>借方：`貸倒損失` ／ 貸方：`売掛金` | **完全ロック（閲覧専用）**。回収不能となった残売掛金を損失計上。 |
+| **`estimated`** | **見積中** | **仕訳なし**（PL/BSには反映しない） | **見積書PDF**の出力・再生成が可能。不要時は確認アラート後に `[ 削除 ]`（論理削除 `isDeleted: true`）。 |
+| **`ordered`** | • 見積：**受注済**<br>• 請求：**請求待ち** | **仕訳なし**（今月の受注見込KPIには集計） | **勤怠モジュールの工数配分選択肢へ自動出現。** 見積からは `[ 請求作成 ]`（編集シート起動）、請求からは請求日確定で `billed` へ遷移。不要時は確認アラート後に `[ 削除 ]`。 |
+| **`billed`** | **請求済** | **【仕訳① 発生主義】自動起票**<br>借方：`売掛金` ／ 貸方：`売上高`（＋仮受消費税） | **適格請求書PDF**の出力・再生成が可能。支払期限超過でオレンジ警告。入金確認時は **`[ 💰 入金登録 ]`** を実行。取消時は **`[ 売上取消（赤伝） ]`**、回収不能時は **`[ 貸倒処理 ]`**。 |
+| **`received`** | **入金完了** | **【仕訳② 現金主義】自動起票**<br>借方：`普通預金`（＋支払手数料・事業主貸） ／ 貸方：`売掛金` | **金額・明細行を完全ロック**。通帳ビューに実着金額を反映。取消時は **`[ 売上・入金取消（赤伝） ]`** を実行。 |
+| **`cancelled`** | **取消済** | **【取消仕訳（反対仕訳）】自動起票**<br>・`billed` からの取消：売上・売掛金の反対仕訳1組<br>・`received` からの取消：売上・売掛金＋入金消込の反対仕訳2組 | **完全ロック（閲覧専用）**。本体レコードは論理削除せず履歴として保持し、一覧上はグレーアウト＋「取消済」バッジ表示。 |
+| **`badDebt`** | **貸倒済** | **【貸倒損失仕訳】自動起票**<br>借方：`貸倒損失` ／ 貸方：`売掛金` | **完全ロック（閲覧専用）**。回収不能となった残売掛金を損失計上。 |
 
-* **直接登録の許容**: 見積や受注を経由せず、最初から `billed`（請求済）で直接登録することも可能とする。
+* **直接登録の許容**: 見積や受注を経由せず、最初から `billed`（請求済）または `ordered`（請求待ち）で直接登録することも可能とする。
+* **契約期間・見積日・請求日の独立管理 ＆ ステータス連動オペレーション**:
+  * 帳票PDFの再現性と会計計上日・電帳法検索要件（取引年月日）の正確性を担保するため、日付項目は **`contractStartDate`（契約開始日）・`contractEndDate`（契約終了日）・`estimateDate`（見積日）・`invoiceDate`（請求日）** として独立保持する。
+  * **`estimated`（見積中）登録・編集時**: 「見積日（`estimateDate` / 初期値：作成当日）」および「契約期間（開始日〜終了日）」を入力する。見積書PDF発行時はこの `estimateDate` を印字し、後に請求フェーズへ進んでも上書きせず保持する。
+  * **`ordered`（請求待ち）から `billed`（請求済）への遷移時（PDF出力なし取引も含む）**: 先方指定フォーマットでの請求や勤務表提出による検収など、アプリからPDFを出力しないケースを含め、ステータスを **`billed`（請求済）へ変更・保存した当日（操作日）を初期値として「請求日（`invoiceDate`）」へ自動セット**する（必要に応じてユーザーが日付ピッカーで任意の請求日に修正可能）。この `invoiceDate`（＝計上対象月 `billingMonth`）を起点として会計モジュールの発生主義仕訳（売掛金計上日）および支払サイトに基づく入金予定日（`expectedPayDate`）を自動算出する（年またぎ契約時も、請求書を確定・発行した各月の売上として計上される）。
+  * **直接 `billed`（請求済）登録時**: 最初から「請求日（`invoiceDate`）」を入力して登録する（`estimateDate` は `null`）。
+* **入金ステータス更新の専用消込フロー (`_showPaymentDialog` / `SalesPaymentSheet`)**:
+  * `billed`（請求済）から `received`（入金完了）へのステータス変更は、単なるプルダウン変更ではなく専用の **`[ 💰 入金登録 ]`** ダイアログ・シートから行い、着金日（`paidDate`）と口座着金額（`receivedAmount`）を確定して通帳ビュー・会計仕訳へ反映する。
 * **赤伝（取消仕訳）計上日の原則と過年度ロックガード**:
-  * `[ 売上取消（赤伝発行） ]` ボタン押下時は、確認ダイアログにて**取消理由の入力（必須）**と**取消計上日（`cancelledAt`）**を指定する。
+  * `[ 売上取消（赤伝） ]` ボタン押下時は、確認ダイアログにて**取消理由の入力（必須）**と**取消計上日（`cancelledAt`）**を指定する。
   * 過去の月次帳簿の書き換えを防ぐため、**`cancelledAt` のデフォルトは「取消操作を行った当日（操作日）」**とする。
   * **強制当期補正ガード**: ユーザーが過去日付を選択しようとした際、会計モジュールの確定完了年度リスト（`closedFiscalYears`）に含まれる過年度の日付は**カレンダーピッカー上で選択不可（非活性）**とし、必ず当期のオープンな日付でのみ起票を許可する。
 
@@ -83,7 +90,7 @@
    * 差額が **1,001円以上** の場合は、誤計上防止のため**フライトオレンジの警告バナー（「差額が1,000円を超えています。振込手数料として処理しますか？」）**を表示し、明示的な確認チェックを必須化。
 2. **一部入金（内入金）として残高繰越 (`billed` 維持) ＆ 上限バリデーション**:
    * 分割入金や誤振込による不足時に選択。実着金額分を `paymentHistory`（`SalesPaymentEntry`）に追記し、レコード自体は `billed`（一部入金ありバッジ表示）のまま維持して**「残売掛金（`remainingReceivableBalance`）」**を自動表示する。
-   * **上限金額バリデーション**: 入力フォーム上で、今回の消込合計額（`totalSettledReceivable` ＝ 実着金額＋源泉税＋手数料＋値引き調整）が現在の**「残売掛金額（`remainingReceivableBalance`）」を超過して入力された場合**、**「請求残高（¥〇〇）を超える消込金額が入力されています」**というフライトオレンジ警告メッセージを表示し、**保存ボタンを非活性（Disabled）**にする（過入金として処理する場合は「過入金（前受金計上）として登録」トグルを明示的にONにした場合のみ許容）。
+   * **上限金額バリデーション**: 入力フォーム上で、今回の消込合計額（`totalSettledReceivable` ＝ 実着金額＋源泉税＋手数料＋値引き調整）が現在の**「残売掛金額（`remainingReceivableBalance`）」を超過して入力された場合**、**「⚠️ 消込合計額が請求残高を超過しています」**という警告メッセージを表示し、**消込確定ボタンを非活性（Disabled）**にする（過入金として処理する場合は「過入金（前受金計上）として登録」トグルを明示的にONにした場合のみ許容）。
    * **分割着金時の仕訳ルール**:
      * **消費税**: 請求時（`billed`）に100%確定・起票済みのため、**分割着金時には消費税の仕訳処理を一切行わない**。
      * **振込手数料・源泉徴収税**: 按分計算は行わず、**各回の着金時（`SalesPaymentEntry` ごと）に実際に差し引かれた金額を実発生ベースで計上**する（`借方：普通預金・支払手数料・事業主貸 / 貸方：売掛金`）。
@@ -93,28 +100,28 @@
    * `received` とし、残売掛金を超過した差額分は会計仕訳で「前受金（または仮受金）」として自動計上する。
 
 ###### 3.5 帳票PDF動的再生成 ＆ 自社・取引先スナップショット・印影・日本語フォント
-* **PDFバイナリ非保持・軽量設計**: 生成したPDFファイルのバイナリ自体はDBに保存せず、**テキストスナップショット（明細行＋発行者スナップショット＋取引先スナップショット＋印影参照ID）**から `PdfDocumentGenerator` によりいつでもA4サイズの「見積書」「適格請求書」PDFを動的生成・プレビュー・共有可能とする。
+* **PDFバイナリ非保持・軽量設計 ＆ 再発行時日付不変ガード**:
+  * 生成したPDFファイルのバイナリ自体はDBに保存せず、**テキストスナップショット（明細行＋発行者スナップショット＋取引先スナップショット＋印影参照ID）**から `PdfDocumentGenerator` によりいつでもA4サイズの「見積書」「適格請求書」PDFを動的生成・プレビュー・共有可能とする。
+  * **再発行時の日付不変ルール**: すでに `estimateDate` または `invoiceDate` が確定しているレコードに対して後から何度PDF出力・再発行を行っても、**初回の確定日付をそのまま使用してPDFを生成し、日付の上書きや不要な `AuditLog` の生成は一切行わない**（ユーザーが編集画面で意図的に日付や金額を修正・保存した場合のみ電帳法ルールに従い `AuditLog` を記録する）。
 * **発行者情報スナップショット (`IssuerSnapshot`)**: 帳票確定時（`estimated` / `billed`）および訂正時に、その時点のテナント設定（会社名/屋号、郵便番号、住所、電話番号、インボイス登録番号 `T+13桁`、振込先口座情報、印影画像参照ID `companySealId`）をテキスト凍結保存する。
 * **取引先情報スナップショット (`ClientSnapshot`) ＆ スポット宛先制御**:
   * 帳票作成・確定時に、選択した取引先マスタ（または手入力スポット宛先）の会社名、部署名、担当者名、敬称、郵便番号、住所、メールアドレスをテキスト凍結保存する。
-  * マスタ登録済み取引先の場合、**一律「手動再取得ボタン（`[ 🔄 マスタの最新情報を反映 ]`）」のみで更新**する仕様とし、マスタ編集による過去見積書・請求書宛先の意図しない自動書き換えを防止する。
-  * **スポット宛先（マスタ未登録取引先）の制御**: 画面上でスポット宛先を手入力した場合は `ClientSnapshot.clientId` を `'spot'`（または空文字 `""`）として保存し、登録モーダル・詳細画面上の **`[ 🔄 マスタの最新情報を反映 ]` ボタンを自動的に非活性（Disabled）** にする。
+  * マスタ登録済み取引先の場合、**一律「手動再取得ボタン（`[ 🔄 マスタの最新を反映 ]`）」のみで更新**する仕様とし、マスタ編集による過去見積書・請求書宛先の意図しない自動書き換えを防止する。
+  * **スポット宛先（マスタ未登録取引先）の制御**: 画面上でスポット宛先を手入力した場合は `ClientSnapshot.clientId` を `'spot'`（または空文字 `""`）として保存し、登録モーダル・詳細画面上の **`[ 🔄 マスタの最新を反映 ]` ボタンを自動的に非活性（Disabled）** にする。
 * **印影登録 ＆ 未登録時フォールバック (`TenantSettings.companySealId`)**:
   * テナント設定画面にて透過PNGの角印・丸印画像を登録し、実体バイナリは `ReceiptStorageRepository`（分離ストレージ）へ保存する。
   * **印影未登録時 (`companySealId == null`)**: ダミー枠や「印」文字を表示せず、**印影枠そのものを非表示（描画スキップ）**とし、発行者情報を右端に詰めてレイアウトする。
 * **PDF日本語フォント方針（完全オフライン対応）**:
   * Google Fonts の **`Noto Sans JP`（Regular / Bold）** の `.ttf` ファイルをアセット（`assets/fonts/`）にバンドルして使用する。ネットワーク接続不要で全プラットフォーム（iOS / Android / Windows / macOS）同一レイアウトの日本語PDFを生成可能とする。
 
-###### 3.6 複数月契約（月またぎ展開）＆ 定期売上マスタ（毎月同額契約）
-最小管理単位は**必ず「1カレンダー月＝1件の独立した `SalesRecord`」**とし、契約形態に応じて以下の2方式で管理する。
-1. **パターンA：期間指定の複数月契約 (`ContractGroupInfo`)**:
-   * 登録時に**対象月数分の `SalesRecord` を一括事前生成**し、共通の `contractGroupId` と回数メタ情報（`1/3回目`〜`3/3回目`）を付与。割り切れない1円未満の端数は**初月（1ヶ月目）へ集約**する。
-   * **途中変更時の残月端数再集約ロジック**: 1ヶ月目などがすでに確定済（`billed` / `received`）の状態で、残りの未請求月（2〜3ヶ月目等）の契約金額や内容を途中変更する場合、**確定済みの過去月の金額（初月端数含む）はそのままロック固定**し、**「変更後の残契約総額」と「残りの未請求月数」に対して再度端数集約計算（残月の中の先頭月へ端数集約）を適用して分割展開**する。
-   * 途中解約時は全対象月に対しステータスに応じた自動分岐（未請求月は論理削除、請求・入金済月は取消仕訳発行）を実行する。
-2. **パターンB：期限のない毎月同額契約 (`RecurringSalesMaster`)**:
-   * 月額顧問料・継続保守などの毎月同額契約は「定期売上マスタ」として登録する。マスタ側で「毎月の請求書発行日（`1日〜28日` または `当月末日 isMonthEnd`）」および「起票時の初期ステータス（`ordered`［推奨］ / `billed`）」を設定する。
-   * **さかのぼり冪等自動起票 (`rollInRecurringSales`)**: アプリ起動時および販売管理画面表示時に自動実行し、前回起票済み月から当月までの未起票月分を**1ヶ月＝1レコードとしてさかのぼって一括生成**する（マスタID＋対象月 `YYYY-MM` を冪等性キーとし重複起票をブロック）。
-   * **マスタ停止・削除時の過去明細保護**: マスタの有効スイッチを OFF（`isActive: false`）または削除（`isDeleted: true`）した場合、**過去起票済みの `SalesRecord` は一切変更・削除せず保護**し、将来月以降の自動起票のみを停止する（削除時は確認ダイアログを表示）。
+###### 3.6 見積からの請求起票（1：N 紐づけ）＆ コピー（複製）機能
+複雑な定期自動バッチや自動分割ロジックを排し、直感的かつ誤紐づけを構造的に防ぐ「見積からの請求起票」および「コピー機能」を採用する。
+1. **見積からの単月請求書起票（見積：請求 ＝ 1：N 紐づけ）**:
+   * 見積レコード（`estimated` / `ordered` 受注済）のカードボタン **`[ 請求作成 ]`** を押下すると、親見積ID（`sourceEstimateId`）および親見積番号（`sourceEstimateDisplayCode` / 例: `EST-20261201-01`）を引き継いだ単月請求書の下書き（`buildDraftInvoiceFromEstimate`）を生成し、**そのまま登録・編集シート（`SalesQuickSheet` / `isNewFromEstimate: true`）を起動**する。
+   * シート上では**取引先・件名が親見積から固定ロック（読み取り専用）**され、ステータスは「請求待ち（`ordered`）」または「請求済（`billed`）」から選択できる。ユーザーは単月分の金額・数量・契約期間・請求日を調整した上で登録を確定する（元見積レコードは総額・全期間の見積書PDF再現用・仕訳ゼロのまま保持され、二重計上を構造的に排除する）。
+2. **レコードコピー（複製）機能の引き継ぎルール**:
+   * **見積レコードのコピー**: 詳細シート右上のコピーボタンを押下すると、取引先・件名・明細行を引き継いだ独立した新規見積（`estimated` / **`sourceEstimateId: null`**）として複製する（類似案件の新規見積作成用であり、コピー元とは紐づけない）。
+   * **請求レコードのコピー（複数月・継続請求対応）**: 請求レコード詳細シート右上のコピーボタンまたは登録時の `[ 保存してコピー ]` を押下すると、取引先・件名・明細行・金額に加えて**親見積への紐づけ（`sourceEstimateId` / `sourceEstimateDisplayCode`）をそのまま引き継ぎ**、契約期間（`contractStartDate`〜`contractEndDate`）を翌月1日〜翌月末日へスライドした新規請求レコードを作成する（入金履歴・監査履歴はリセット）。これにより、複数月契約や毎月同額請求において別の見積と取り違えるミスを完全に防止する。
 
 ###### 3.7 入金予定日の土日祝後ろ倒し自動補正 (`holiday_jp` 連携)
 * 支払サイトに基づき算出された入金予定日が土曜日・日曜日および日本の祝日 (`holiday_jp`) に該当する場合、**翌営業日（平日）へ自動後ろ倒し算出**して入金予定日 (`expectedPayDate`) とする。
@@ -275,24 +282,8 @@ class ClientSnapshot {
   /// マスタ紐付け済みか（スポット宛先でないか）の判定（再取得ボタン活性制御用）
   bool get hasLinkedMaster => clientId.trim().isNotEmpty && clientId != 'spot';
 }
-
-/// 📅 複数月契約（月またぎ展開）の紐付け情報
-class ContractGroupInfo {
-  final String contractGroupId;     // 親契約グループUUID（全月共通）
-  final int installmentIndex;       // 第何回（例: 1, 2, 3）
-  final int totalInstallments;      // 総回数（例: 3）
-  final double totalContractAmount; // 契約全体の総額（参考表示用）
-
-  ContractGroupInfo({
-    required this.contractGroupId,
-    required this.installmentIndex,
-    required this.totalInstallments,
-    required this.totalContractAmount,
-  });
-
-  String get progressLabel => 'installmentIndex/totalInstallments回目';
-}
-
+```
+```dart
 /// 💳 一部入金・着金履歴モデル (分割入金消込・各回実発生ベース仕訳対応)
 class SalesPaymentEntry {
   final String id;                  // 入金履歴UUID
@@ -317,8 +308,7 @@ class SalesPaymentEntry {
   double get totalSettledReceivable =>
       receivedAmount + withholdingTaxAmount + transferFee + discountAdjustment;
 }
-```
-```dart
+
 /// 🔒 販売監査ログ (電帳法・billed以降確定後の不可逆スナップショット)
 class SalesAuditLog {
   final String id;                  // ログUUID
@@ -343,7 +333,7 @@ class SalesRecord implements BaseRecord {
   @override
   final String id;                  // 内部UUID
   @override
-  final String displayCode;         // 管理コード (例: INV-20261201-01)
+  final String displayCode;         // 管理コード (例: EST-20261201-01, INV-20261201-01)
   @override
   final String tenantId;            // 組織ID
   @override
@@ -369,9 +359,9 @@ class SalesRecord implements BaseRecord {
   final List<SalesItem> items;      // 複数明細行リスト
   final TaxCalculationMode taxMode; // 外税 / 内税モード
 
-  // 契約紐付け情報 (単発時は null)
-  final ContractGroupInfo? contractGroupInfo; // 複数月分割契約グループ情報
-  final String? recurringMasterId;            // 定期売上マスタID (毎月同額自動起票時)
+  // 見積紐づけ（見積：請求 ＝ 1：N 対応 / 請求コピー時も自動引き継ぎ）
+  final String? sourceEstimateId;          // 親見積レコードのUUID (見積本体・直接請求時は null)
+  final String? sourceEstimateDisplayCode; // 親見積の管理コード (例: EST-20261201-01 / 画面・帳票参照用)
 
   // 集計スナップショット金額
   final double subtotalAmount;      // 税抜合計金額
@@ -385,16 +375,19 @@ class SalesRecord implements BaseRecord {
   final double amountInBaseCurrency;// 円換算確定額 (JPY)
   final double exchangeGainLoss;    // 着金時為替差損益 (JPY)
 
-  // 日付・消込・ステータス
-  final String billingMonth;        // 計上対象月 (YYYY-MM)
-  final DateTime issueDate;         // 見積日 / 請求書発行日
-  final DateTime expectedPayDate;   // 後ろ倒し補正後入金予定日
+  // 日付・契約期間・消込・ステータス
+  final String billingMonth;               // 計上対象月 (YYYY-MM / invoiceDate 基準)
+  final DateTime? contractStartDate;       // 契約開始日 (対象期間開始)
+  final DateTime? contractEndDate;         // 契約終了日 (対象期間終了)
+  final DateTime? estimateDate;            // 見積日 (見積書PDF再現用・請求後も保持)
+  final DateTime? invoiceDate;             // 請求日 (適格請求書PDF再現用・発生主義仕訳基準日)
+  final DateTime? expectedPayDate;         // 後ろ倒し補正後入金予定日 (invoiceDate確定時に算出)
   final List<SalesPaymentEntry> paymentHistory; // 入金履歴 (一部入金・分割消込対応)
-  final DateTime? actualPayDate;    // 最終着金日
-  final double actualReceivedAmount;// 累計口座着金額
-  final double transferFee;         // 累計振込手数料
-  final SalesStatus salesStatus;    // 6ステップステータス
-  final DateTime? cancelledAt;      // 取消日 / 貸倒日 (赤伝・貸倒仕訳起票日・操作日原則・過年度ロック対象)
+  final DateTime? actualPayDate;           // 最終着金日
+  final double actualReceivedAmount;       // 累計口座着金額
+  final double transferFee;                // 累計振込手数料
+  final SalesStatus salesStatus;           // 6ステップステータス
+  final DateTime? cancelledAt;             // 取消日 / 貸倒日 (赤伝・貸倒仕訳起票日・操作日原則・過年度ロック対象)
 
   // 帳票再現・監査履歴
   final IssuerSnapshot? issuerSnapshot; // 発行時点の自社情報・印影参照スナップショット
@@ -418,8 +411,8 @@ class SalesRecord implements BaseRecord {
     required this.title,
     required this.items,
     this.taxMode = TaxCalculationMode.taxExcluded,
-    this.contractGroupInfo,
-    this.recurringMasterId,
+    this.sourceEstimateId,
+    this.sourceEstimateDisplayCode,
     required this.subtotalAmount,
     required this.taxAmount,
     this.withholdingTaxAmount = 0.0,
@@ -429,8 +422,11 @@ class SalesRecord implements BaseRecord {
     double? amountInBaseCurrency,
     this.exchangeGainLoss = 0.0,
     required this.billingMonth,
-    required this.issueDate,
-    required this.expectedPayDate,
+    this.contractStartDate,
+    this.contractEndDate,
+    this.estimateDate,
+    this.invoiceDate,
+    this.expectedPayDate,
     List<SalesPaymentEntry>? paymentHistory,
     this.actualPayDate,
     this.actualReceivedAmount = 0.0,
@@ -446,6 +442,30 @@ class SalesRecord implements BaseRecord {
         paymentHistory = paymentHistory ?? [],
         auditLogs = auditLogs ?? [];
 
+  /// 見積レコード判定 (親見積番号が未設定かつ見積中/受注済の場合)
+  bool get isEstimateRecord =>
+      sourceEstimateId == null &&
+      (salesStatus == SalesStatus.estimated || salesStatus == SalesStatus.ordered) &&
+      invoiceDate == null;
+
+  /// レコード種別に応じた画面表示用ステータスラベル
+  String get displayStatusLabel {
+    switch (salesStatus) {
+      case SalesStatus.estimated:
+        return '見積中';
+      case SalesStatus.ordered:
+        return isEstimateRecord ? '受注済' : '請求待ち';
+      case SalesStatus.billed:
+        return '請求済';
+      case SalesStatus.received:
+        return '入金完了';
+      case SalesStatus.cancelled:
+        return '取消済';
+      case SalesStatus.badDebt:
+        return '貸倒済';
+    }
+  }
+
   /// 残売掛金額 (一部入金時の未回収残高: 税込総額ベース)
   double get remainingReceivableBalance {
     final grossTotal = subtotalAmount + taxAmount;
@@ -460,10 +480,18 @@ class SalesRecord implements BaseRecord {
 
 ---
 
-##### 7. UIコンポーネント構成 (`features/sales/presentation/`)
+##### 7. UIコンポーネント構成 (`features/sales/` ＆ `core/widgets/`)
 
-* **7.1 販売管理詳細画面 (`SalesDetailPage`)**: すりガラス `BackdropFilter` ヘッダー、月度切替スライダー、KPIカード（今月売上高［発生主義］・売掛金残高・今月着金額・源泉徴収累計）、ステータスフィルタチップ（すべて / 見積中 / 受注済 / 請求済 / 入金完了 / 取消・貸倒）、複合検索バー、明細リスト（一部入金残高バッジ・取消赤伝ボタン［過年度ロック付ピッカー］・貸倒処理メニュー対応）。
-* **7.2 見積・売上登録シート (`SalesQuickSheet`)**: すりガラスモーダル、取引先選択（`ClientSnapshot` 自動展開＋手動マスタ再反映ボタン［スポット時は自動非活性］＋スポット宛先手入力対応）、複数明細行エディタ（品目・数量・単価・税率・源泉対象切替・値引き行追加・`[ 📊 勤怠工数引用 ]` ボタン）、複数月契約展開設定（総額・月数指定・初月端数集約・途中変更時の残月端数再集約）、税率別集計＆純税抜ベース源泉徴収リアルタイムプレビュー、ステータス切替。
-* **7.3 入金消込シート (`SalesPaymentSheet`)**: 着金日・実着金額入力、差額自動検知パネル（1,000円以下手数料デフォルト / 1,001円以上オレンジ警告・一部入金残高繰越・上限バリデーション［残売掛金超過で警告＆保存非活性］・値引き調整・各回実発生ベースの源泉徴収・手数料入力）。
-* **7.4 帳票PDFプレビュー画面 (`SalesDocumentPreviewPage`)**: 現在のレコードまたは `auditLogs` の過去バージョンから「見積書」「適格請求書」をA4レイアウト（`Noto Sans JP` アセットフォント・`IssuerSnapshot` 印影合成［未登録時は枠非表示］・`ClientSnapshot` 宛先・インボイス税率別内訳表付き）でリアルタイム描画し、印刷・PDF保存・共有を実行。
-* **7.5 設定画面セクション (`SalesSettingsSection`)**: 自動採番プレフィックス（見積 `EST-` / 請求 `INV-`）、取引先マスタ管理（支払サイト・振込手数料負担区分・源泉徴収デフォルト・税込ベース源泉例外オプション）、定期売上マスタ管理（毎月同額契約の発行日・初期ステータス・さかのぼり自動起票設定・過去明細保護付き停止/削除）、案件単価マスタ管理。
+* **7.0 共通・事業年度セレクター ＆ 12ヶ月期間指定バー (`core/widgets/fiscal_period_selector.dart` / 会計モジュール共通)**:
+  * **対象年度セレクター（左右矢印切替）**: 個人事業主モード（`soleProprietor`）時は暦年（`2026年度（2026/01～2026/12）`）、1人法人モード（`corporate`）時は決算月連動（例：3月決算なら `2026年度（2026/04～2027/03）`）を自動表示する。
+  * **期間指定バー（12ヶ月複数範囲選択タイル ＋ `[ 全月 (年度) ]` リセット）**: 初期状態は全12ヶ月選択（年度全体）。1タップ目で単月選択、2タップ目で1タップ目との連続範囲選択、同月再タップまたは `[ 全月 (年度) ]` ボタンで年度全体へリセットする。
+* **7.1 販売管理詳細画面 (`SalesDetailPage`)**:
+  * すりガラス `BackdropFilter` ヘッダー、共通部品 `FiscalPeriodSelector`、2×2 KPIカード（**期間指定バーの単月・範囲絞り込みに影響されず、常に選択中の年度［12ヶ月全体］の累計指標を安定表示**：売上高［当年度・発生主義］・売掛金残高［未回収］・着金額［当年度・現金主義］・源泉徴収累計［当年度］）、ステータスフィルタチップ（すべて / 見積中 / 受注済 / 請求済 / 入金完了 / 取消済 / 貸倒済）、複合検索バー（**伝票単位の文字列項目全般を検索対象とし、明細品目名・作業内容は検索ノイズ防止のため除外**）、期間抽出ロジック（請求日・見積日・入金予定日・実着金日・契約期間・計上対象月のいずれかが選択期間に該当するレコードを抽出）、明細リスト（親見積番号バッジ・一部入金残高バッジ・`[ 編集 ]` / `[ 請求作成 ]` / `[ 入金登録 ]` / 取消赤伝・貸倒・論理削除メニュー対応）。
+* **7.2 見積・売上登録シート (`SalesQuickSheet`)**:
+  * すりガラスモーダル、取引先選択（`ClientSnapshot` 自動展開＋手動マスタ再反映ボタン［スポット時は自動非活性］＋スポット宛先手入力対応）、契約期間ピッカー（`contractStartDate`〜`contractEndDate`）、ステータス連動日付入力（`estimated`時は見積日 `estimateDate`、`billed`遷移時は操作当日を初期値として請求日 `invoiceDate` を自動セット＆ピッカー編集可能）、複数明細行エディタ（品目・数量・単価・税率・源泉対象切替・値引き行追加・`[ 📊 勤怠工数引用 ]` ボタン）、税率別集計＆純税抜ベース源泉徴収リアルタイムプレビュー、右上コピーアクション、見積からの請求書作成モード（`isNewFromEstimate: true`：親見積の取引先・件名固定ロック）、請求登録時の `[ 保存してコピー ]` 連続入力アクション、削除時の確認アラート（`SohoConfirmDeleteDialog`）。
+* **7.3 入金消込ダイアログ・シート (`_showPaymentDialog` / `SalesPaymentSheet`)**:
+  * 着金日・実着金額・差引振込手数料・源泉徴収天引き額・値引き調整額入力、上限バリデーション（残売掛金超過で警告＆消込確定ボタン非活性）、入金完了ステータス遷移チェック対応。
+* **7.4 帳票PDFプレビュー画面 (`SalesDocumentPreviewPage`)**:
+  * 現在のレコードまたは `auditLogs` の過去バージョンから「見積書」「適格請求書」をA4レイアウト（`Noto Sans JP` アセットフォント・`IssuerSnapshot` 印影合成［未登録時は枠非表示］・`ClientSnapshot` 宛先・インボイス税率別内訳表付き）でリアルタイム描画し、印刷・PDF保存・共有を実行（再発行時も確定済み日付を維持）。
+* **7.5 設定画面セクション (`SalesSettingsSection`)**:
+  * 自動採番プレフィックス（見積 `EST-` / 請求 `INV-`）、取引先マスタ管理（支払サイト・振込手数料負担区分・源泉徴収デフォルト・税込ベース源泉例外オプション）、案件単価マスタ管理。

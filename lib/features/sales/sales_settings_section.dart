@@ -7,183 +7,332 @@ import '../settings/settings_provider.dart';
 import 'sales_model.dart';
 import 'sales_provider.dart';
 
-/// ⚙️ 売上入金管理 モジュール専用設定UIセクション (SalesSettingsSection)
-///
-/// `spec_sales-v4.md` 確定仕様に100%準拠。
-/// - 自動採番キープレフィックス (autoPrefix: 初期値 SAL-)
-/// - 自社帳票情報・適格請求書発行事業者番号 (T+13桁)・口座情報・印影画像参照ID
-/// - 取引先マスタ管理 (追加・編集・論理削除、支払サイト、源泉徴収初期値、振込手数料負担区分)
+/// ⚙️ 販売・売上管理 専用設定セクション UI (SalesSettingsSection)
 class SalesSettingsSection extends ConsumerStatefulWidget {
   const SalesSettingsSection({super.key});
 
   @override
-  ConsumerState<SalesSettingsSection> createState() => _SalesSettingsSectionState();
+  ConsumerState<SalesSettingsSection> createState() =>
+      _SalesSettingsSectionState();
 }
 
-class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
-  late TextEditingController _prefixController;
+class _SalesSettingsSectionState
+    extends ConsumerState<SalesSettingsSection> {
+  late TextEditingController _estPrefixController;
+  late TextEditingController _invPrefixController;
   late TextEditingController _companyNameController;
-  late TextEditingController _invoiceNumberController;
+  late TextEditingController _postalCodeController;
+  late TextEditingController _addressController;
+  late TextEditingController _phoneController;
+  late TextEditingController _invoiceNumController;
   late TextEditingController _bankAccountController;
 
   @override
   void initState() {
     super.initState();
     final settings = ref.read(salesSettingsProvider);
-    _prefixController = TextEditingController(text: settings.autoPrefix);
-    _companyNameController = TextEditingController(text: settings.companyName);
-    _invoiceNumberController = TextEditingController(text: settings.invoiceNumber);
-    _bankAccountController = TextEditingController(text: settings.bankAccountInfo);
+    _estPrefixController =
+        TextEditingController(text: settings.autoPrefixEstimate);
+    _invPrefixController =
+        TextEditingController(text: settings.autoPrefixInvoice);
+    _companyNameController =
+        TextEditingController(text: settings.companyName);
+    _postalCodeController = TextEditingController(text: settings.postalCode);
+    _addressController = TextEditingController(text: settings.address);
+    _phoneController = TextEditingController(text: settings.phoneNumber);
+    _invoiceNumController =
+        TextEditingController(text: settings.invoiceNumber);
+    _bankAccountController =
+        TextEditingController(text: settings.bankAccountInfo);
   }
 
   @override
   void dispose() {
-    _prefixController.dispose();
+    _estPrefixController.dispose();
+    _invPrefixController.dispose();
     _companyNameController.dispose();
-    _invoiceNumberController.dispose();
+    _postalCodeController.dispose();
+    _addressController.dispose();
+    _phoneController.dispose();
+    _invoiceNumController.dispose();
     _bankAccountController.dispose();
     super.dispose();
   }
 
-  void _showAddClientDialog(BuildContext context, AppThemePalette palette, {ClientPreset? existing}) {
-    final nameController = TextEditingController(text: existing?.name ?? '');
-    final deptController = TextEditingController(text: existing?.departmentName ?? '');
-    final contactController = TextEditingController(text: existing?.contactPerson ?? '');
-    final termsController = TextEditingController(text: existing?.defaultPaymentTerm ?? '当月末締め翌月末払い');
-    bool withholding = existing?.defaultWithholdingTax ?? false;
-    TransferFeeBearType feeBear = existing?.transferFeeBearType ?? TransferFeeBearType.buyer;
+  void _saveIssuerSettings() {
+    final current = ref.read(salesSettingsProvider);
+    final updated = current.copyWith(
+      autoPrefixEstimate: _estPrefixController.text.trim(),
+      autoPrefixInvoice: _invPrefixController.text.trim(),
+      companyName: _companyNameController.text.trim(),
+      postalCode: _postalCodeController.text.trim(),
+      address: _addressController.text.trim(),
+      phoneNumber: _phoneController.text.trim(),
+      invoiceNumber: _invoiceNumController.text.trim(),
+      bankAccountInfo: _bankAccountController.text.trim(),
+    );
+    ref.read(salesSettingsProvider.notifier).saveSettings(updated);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('自社発行者情報を保存しました')),
+    );
+  }
+
+  void _showClientDialog([ClientPreset? editPreset]) {
+    final palette = AppThemePalette.fromMode(
+        ref.read(settingsProvider.select((s) => s.themeMode)));
+    final nameCtrl = TextEditingController(text: editPreset?.name ?? '');
+    final deptCtrl =
+        TextEditingController(text: editPreset?.departmentName ?? '');
+    final contactCtrl =
+        TextEditingController(text: editPreset?.contactPerson ?? '');
+    final honorificCtrl =
+        TextEditingController(text: editPreset?.honorific ?? '御中');
+    final postalCtrl =
+        TextEditingController(text: editPreset?.postalCode ?? '');
+    final addressCtrl =
+        TextEditingController(text: editPreset?.address ?? '');
+    final emailCtrl = TextEditingController(text: editPreset?.email ?? '');
+    final payTermsCtrl = TextEditingController(
+        text: editPreset?.defaultPaymentTerm ?? '当月末締め翌月末払い');
+    bool withholding = editPreset?.defaultWithholdingTax ?? true;
+    bool withholdingBaseInc =
+        editPreset?.isWithholdingTaxIncludedBase ?? false;
 
     showDialog(
       context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              backgroundColor: palette.card,
-              title: Text(
-                existing != null ? '🏢 取引先の編集' : '🏢 取引先の新規登録',
-                style: TextStyle(color: palette.textPrimary, fontSize: 15, fontWeight: FontWeight.bold),
-              ),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TextField(
-                      controller: nameController,
-                      style: TextStyle(color: palette.textPrimary, fontSize: 13),
-                      decoration: const InputDecoration(labelText: '取引先名称 (会社名/屋号) *', isDense: true),
-                    ),
-                    const SizedBox(height: 8),
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          return AlertDialog(
+            backgroundColor: palette.card,
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Text(
+              editPreset != null ? '🏢 取引先マスタ編集' : '🏢 取引先マスタ新規登録',
+              style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold),
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                        labelText: '取引先名称 (会社名/屋号) *', isDense: true),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: deptCtrl,
+                          decoration: const InputDecoration(
+                              labelText: '部署名', isDense: true),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: contactCtrl,
+                          decoration: const InputDecoration(
+                              labelText: '担当者名', isDense: true),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: emailCtrl,
+                          decoration: const InputDecoration(
+                              labelText: 'メールアドレス', isDense: true),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 80,
+                        child: TextField(
+                          controller: honorificCtrl,
+                          decoration: const InputDecoration(
+                              labelText: '敬称', isDense: true),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
 
-                    Row(
+                  // 支払サイト入力 ＆ クイック設定チップ
+                  Text('デフォルト支払サイト',
+                      style: TextStyle(
+                          color: palette.textSecondary, fontSize: 11)),
+                  TextField(
+                    controller: payTermsCtrl,
+                    decoration: const InputDecoration(
+                      hintText: '例: 当月末締め翌月末払い',
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
                       children: [
-                        Expanded(
-                          child: TextField(
-                            controller: deptController,
-                            style: TextStyle(color: palette.textPrimary, fontSize: 12),
-                            decoration: const InputDecoration(labelText: '部署名 (任意)', isDense: true),
+                        '当月末締め翌月末払い',
+                        '当月末締め翌月10日払い',
+                        '翌月末払い',
+                        '当月25日払い',
+                      ].map((term) {
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: ActionChip(
+                            label: Text(term, style: const TextStyle(fontSize: 10)),
+                            onPressed: () {
+                              setDialogState(() => payTermsCtrl.text = term);
+                            },
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: contactController,
-                            style: TextStyle(color: palette.textPrimary, fontSize: 12),
-                            decoration: const InputDecoration(labelText: '担当者名 (任意)', isDense: true),
-                          ),
-                        ),
-                      ],
+                        );
+                      }).toList(),
                     ),
-                    const SizedBox(height: 8),
+                  ),
+                  const SizedBox(height: 8),
 
-                    TextField(
-                      controller: termsController,
-                      style: TextStyle(color: palette.textPrimary, fontSize: 12),
-                      decoration: const InputDecoration(labelText: 'デフォルト支払サイト', isDense: true),
-                    ),
-                    const SizedBox(height: 10),
-
+                  // 源泉徴収設定
+                  Row(
+                    children: [
+                      Checkbox(
+                        value: withholding,
+                        onChanged: (val) {
+                          setDialogState(() => withholding = val ?? true);
+                        },
+                      ),
+                      const Text('デフォルトで源泉徴収あり',
+                          style: TextStyle(fontSize: 11)),
+                    ],
+                  ),
+                  if (withholding)
                     Row(
                       children: [
                         Checkbox(
-                          value: withholding,
-                          activeColor: AppColors.flightOrange,
-                          onChanged: (val) => setDialogState(() => withholding = val ?? false),
+                          value: withholdingBaseInc,
+                          onChanged: (val) {
+                            setDialogState(
+                                () => withholdingBaseInc = val ?? false);
+                          },
                         ),
-                        Expanded(
-                          child: Text('初期状態で源泉徴収あり', style: TextStyle(fontSize: 12, color: palette.textPrimary)),
+                        const Expanded(
+                          child: Text('税込額ベースで源泉算定 (例外)',
+                              style: TextStyle(fontSize: 10)),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-
-                    DropdownButtonFormField<TransferFeeBearType>(
-                      value: feeBear,
-                      style: TextStyle(color: palette.textPrimary, fontSize: 12),
-                      decoration: const InputDecoration(labelText: '振込手数料負担', isDense: true),
-                      items: TransferFeeBearType.values.map((b) {
-                        return DropdownMenuItem(value: b, child: Text(b.label));
-                      }).toList(),
-                      onChanged: (val) {
-                        if (val != null) setDialogState(() => feeBear = val);
-                      },
-                    ),
-                  ],
-                ),
+                ],
               ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: Text('キャンセル', style: TextStyle(color: palette.textSecondary)),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text('キャンセル', style: TextStyle(color: palette.textSecondary)),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.flightOrange,
+                  foregroundColor: Colors.white,
                 ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.flightOrange),
-                  onPressed: () {
-                    final name = nameController.text.trim();
-                    if (name.isEmpty) return;
+                onPressed: () async {
+                  if (nameCtrl.text.trim().isEmpty) return;
+                  final newPreset = ClientPreset(
+                    id: editPreset?.id ??
+                        'CLI-${DateTime.now().millisecondsSinceEpoch}',
+                    name: nameCtrl.text.trim(),
+                    departmentName: deptCtrl.text.trim(),
+                    contactPerson: contactCtrl.text.trim(),
+                    honorific: honorificCtrl.text.trim().isEmpty
+                        ? '御中'
+                        : honorificCtrl.text.trim(),
+                    postalCode: postalCtrl.text.trim(),
+                    address: addressCtrl.text.trim(),
+                    email: emailCtrl.text.trim(),
+                    defaultPaymentTerm: payTermsCtrl.text.trim(),
+                    defaultWithholdingTax: withholding,
+                    isWithholdingTaxIncludedBase: withholdingBaseInc,
+                  );
 
-                    final preset = ClientPreset(
-                      id: existing?.id ?? 'CLI-\${DateTime.now().millisecondsSinceEpoch}',
-                      name: name,
-                      departmentName: deptController.text.trim(),
-                      contactPerson: contactController.text.trim(),
-                      defaultPaymentTerm: termsController.text.trim(),
-                      defaultWithholdingTax: withholding,
-                      transferFeeBearType: feeBear,
-                    );
+                  if (editPreset != null) {
+                    await ref
+                        .read(salesSettingsProvider.notifier)
+                        .updateClientPreset(newPreset);
+                  } else {
+                    await ref
+                        .read(salesSettingsProvider.notifier)
+                        .addClientPreset(newPreset);
+                  }
+                  if (context.mounted) Navigator.pop(context);
+                },
+                child: const Text('保存'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
 
-                    ref.read(salesSettingsProvider.notifier).addOrUpdateClientPreset(preset);
-                    Navigator.pop(ctx);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('取引先マスタを保存しました')),
-                    );
-                  },
-                  child: const Text('保存', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                ),
-              ],
-            );
-          },
-        );
-      },
+  void _showDeleteClientConfirmDialog(ClientPreset preset) {
+    final palette = AppThemePalette.fromMode(
+        ref.read(settingsProvider.select((s) => s.themeMode)));
+
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: palette.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text('取引先マスタ削除の確認',
+            style: TextStyle(
+                color: palette.textPrimary,
+                fontWeight: FontWeight.bold,
+                fontSize: 14)),
+        content: Text(
+          '取引先「${preset.name}」を削除してもよろしいですか？',
+          style: TextStyle(color: palette.textSecondary, fontSize: 12),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text('キャンセル', style: TextStyle(color: palette.textSecondary)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red, foregroundColor: Colors.white),
+            onPressed: () async {
+              Navigator.pop(context);
+              await ref
+                  .read(salesSettingsProvider.notifier)
+                  .deleteClientPreset(preset.id);
+            },
+            child: const Text('削除する'),
+          ),
+        ],
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final settings = ref.watch(salesSettingsProvider);
-    final notifier = ref.read(salesSettingsProvider.notifier);
     final settingsState = ref.watch(settingsProvider);
     final palette = AppThemePalette.fromMode(settingsState.themeMode);
+    final salesSettings = ref.watch(salesSettingsProvider);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: 12),
-
-        // セクションタイトル
         Text(
-          '💰 販売・売上管理 詳細設定',
+          '💰 販売・売上入金管理 詳細設定',
           style: TextStyle(
             color: palette.textPrimary,
             fontSize: 14,
@@ -193,7 +342,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
         ),
         const SizedBox(height: 12),
 
-        // 1. 自動採番プレフィックス ＆ 自社情報
+        // 1. 自動採番プレフィックス設定 (見積 / 請求)
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
@@ -204,60 +353,126 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('基本キー ＆ 自社帳票設定', style: TextStyle(color: palette.textPrimary, fontSize: 13, fontWeight: FontWeight.bold)),
+              Text('自動採番キープレフィックス',
+                  style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold)),
               const SizedBox(height: 8),
-
               Row(
                 children: [
                   Expanded(
                     child: TextField(
-                      controller: _prefixController,
-                      style: TextStyle(color: palette.textPrimary, fontSize: 12, fontFamily: 'Monospace'),
-                      decoration: const InputDecoration(labelText: '管理IDプレフィックス', isDense: true),
-                      onChanged: (val) {
-                        notifier.updateSettings(settings.copyWith(autoPrefix: val.trim()));
-                      },
+                      controller: _estPrefixController,
+                      decoration: const InputDecoration(
+                          labelText: '見積書 (初期値 EST-)', isDense: true),
+                      style: const TextStyle(fontSize: 12),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: TextField(
-                      controller: _invoiceNumberController,
-                      style: TextStyle(color: palette.textPrimary, fontSize: 12, fontFamily: 'Monospace'),
-                      decoration: const InputDecoration(labelText: 'インボイス登録番号 (T+13桁)', isDense: true),
-                      onChanged: (val) {
-                        notifier.updateSettings(settings.copyWith(invoiceNumber: val.trim()));
-                      },
+                      controller: _invPrefixController,
+                      decoration: const InputDecoration(
+                          labelText: '請求書 (初期値 INV-)', isDense: true),
+                      style: const TextStyle(fontSize: 12),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
 
+        // 2. 自社発行者情報設定 (帳票PDF自社欄)
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: palette.card,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: palette.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('自社発行者情報 (帳票PDF自社欄)',
+                  style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
               TextField(
                 controller: _companyNameController,
-                style: TextStyle(color: palette.textPrimary, fontSize: 12),
-                decoration: const InputDecoration(labelText: '自社屋号・会社名', isDense: true),
-                onChanged: (val) {
-                  notifier.updateSettings(settings.copyWith(companyName: val.trim()));
-                },
+                decoration: const InputDecoration(
+                    labelText: '自社名 / 屋号 *', isDense: true),
+                style: const TextStyle(fontSize: 12),
               ),
-              const SizedBox(height: 8),
-
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: TextField(
+                      controller: _postalCodeController,
+                      decoration: const InputDecoration(
+                          labelText: '郵便番号', isDense: true),
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    flex: 3,
+                    child: TextField(
+                      controller: _phoneController,
+                      decoration: const InputDecoration(
+                          labelText: '電話番号', isDense: true),
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _addressController,
+                decoration:
+                    const InputDecoration(labelText: '所在地住所', isDense: true),
+                style: const TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _invoiceNumController,
+                decoration: const InputDecoration(
+                    labelText: 'インボイス登録番号 (T+13桁)', isDense: true),
+                style: const TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 6),
               TextField(
                 controller: _bankAccountController,
-                style: TextStyle(color: palette.textPrimary, fontSize: 12, fontFamily: 'Monospace'),
-                decoration: const InputDecoration(labelText: '振込先口座情報 (請求書掲載用)', isDense: true),
-                onChanged: (val) {
-                  notifier.updateSettings(settings.copyWith(bankAccountInfo: val.trim()));
-                },
+                decoration: const InputDecoration(
+                    labelText: '振込先口座情報', isDense: true),
+                style: const TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 10),
+              Align(
+                alignment: Alignment.centerRight,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.flightOrange,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: _saveIssuerSettings,
+                  icon: const Icon(Icons.save_rounded, size: 16),
+                  label: const Text('自社情報を保存',
+                      style: TextStyle(fontSize: 12)),
+                ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
 
-        // 2. 取引先マスタ管理
+        // 3. 取引先マスタ管理
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
@@ -271,64 +486,67 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text('🏢 取引先マスタ管理', style: TextStyle(color: palette.textPrimary, fontSize: 13, fontWeight: FontWeight.bold)),
-                  TextButton.icon(
-                    onPressed: () => _showAddClientDialog(context, palette),
-                    icon: const Icon(Icons.add_rounded, size: 16, color: AppColors.flightOrange),
-                    label: const Text('取引先追加', style: TextStyle(color: AppColors.flightOrange, fontSize: 12)),
+                  Text('🏢 取引先マスタ一覧 (${salesSettings.clientPresets.length}件)',
+                      style: TextStyle(
+                          color: palette.textPrimary,
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold)),
+                  IconButton(
+                    icon: const Icon(Icons.add_circle_outline_rounded,
+                        color: AppColors.flightOrange, size: 20),
+                    onPressed: () => _showClientDialog(),
                   ),
                 ],
               ),
               const SizedBox(height: 6),
-
-              if (settings.clientPresets.where((c) => !c.isDeleted).isEmpty)
-                Text('登録済みの取引先はありません', style: TextStyle(color: palette.textSecondary, fontSize: 11))
-              else
-                Column(
-                  children: settings.clientPresets.where((c) => !c.isDeleted).map((client) {
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 6),
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: palette.background.withOpacity(0.5),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: palette.border, width: 0.8),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '\${client.name} \${client.honorific}',
-                                  style: TextStyle(color: palette.textPrimary, fontSize: 12, fontWeight: FontWeight.bold),
-                                ),
-                                Text(
-                                  '支払サイト: \${client.defaultPaymentTerm} | 源泉:\${client.defaultWithholdingTax ? "あり" : "なし"}',
-                                  style: TextStyle(color: palette.textSecondary, fontSize: 10),
-                                ),
-                              ],
+              ...salesSettings.clientPresets.map((preset) {
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 6),
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: palette.background.withOpacity(0.5),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: palette.border),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(preset.name,
+                                style: TextStyle(
+                                    color: palette.textPrimary,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold)),
+                            Text(
+                              '支払サイト: ${preset.defaultPaymentTerm} / 源泉徴収: ${preset.defaultWithholdingTax ? "あり" : "なし"}',
+                              style: TextStyle(
+                                  color: palette.textSecondary, fontSize: 10),
                             ),
+                          ],
+                        ),
+                      ),
+                      Row(
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.edit_rounded,
+                                size: 16, color: AppColors.flightOrange),
+                            onPressed: () => _showClientDialog(preset),
                           ),
-                          Row(
-                            children: [
-                              IconButton(
-                                icon: const Icon(Icons.edit_rounded, size: 16),
-                                onPressed: () => _showAddClientDialog(context, palette, existing: client),
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.delete_outline_rounded, size: 16, color: Colors.redAccent),
-                                onPressed: () => notifier.deleteClientPreset(client.id),
-                              ),
-                            ],
+                          IconButton(
+                            icon: const Icon(Icons.delete_outline_rounded,
+                                size: 16, color: Colors.red),
+                            onPressed: () =>
+                                _showDeleteClientConfirmDialog(preset),
                           ),
                         ],
                       ),
-                    );
-                  }).toList(),
-                ),
+                    ],
+                  ),
+                );
+              }),
             ],
           ),
         ),

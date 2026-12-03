@@ -1,75 +1,122 @@
 import 'dart:ui';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/currency_formatter.dart';
+import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../settings/settings_provider.dart';
 import 'sales_model.dart';
 import 'sales_provider.dart';
 
-/// 💰 販売・売上登録 ＆ 編集モーダルシート (SalesQuickSheet)
-///
-/// `spec_sales-v4.md` 確定仕様に100%準拠。
-/// - 見積・売上明細の新規登録および既存修正
-/// - 複数明細行 (SalesItem) の追加・削除・出精値引き (マイナス行)
-/// - 外税/内税切替、税率別消費税端数集計、純税抜ベース源泉徴収税自動天引き試算
-/// - 取引先マスタ連動 (またはスポット宛先手入力)
-/// - 編集モード (widget.initialRecord != null) 時の [保存して次を入力] ボタン自動非活性化
+/// 💰 見積・売上登録クイックシート (SalesQuickSheet)
 class SalesQuickSheet extends ConsumerStatefulWidget {
-  final SalesRecord? initialRecord;
+  final SalesRecord? editRecord;
+  final bool initialIsEstimate;
+  final bool isNewFromEstimate;
 
-  const SalesQuickSheet({super.key, this.initialRecord});
+  const SalesQuickSheet({
+    super.key,
+    this.editRecord,
+    this.initialIsEstimate = true,
+    this.isNewFromEstimate = false,
+  });
 
   @override
   ConsumerState<SalesQuickSheet> createState() => _SalesQuickSheetState();
 }
 
 class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
-  late TextEditingController _titleController;
-  late TextEditingController _spotClientNameController;
-  late TextEditingController _spotDeptController;
-  late TextEditingController _spotContactController;
-  late TextEditingController _memoController;
+  final _formKey = GlobalKey<FormState>();
 
-  late String _selectedClientId;
   late SalesStatus _selectedStatus;
   late TaxCalculationMode _taxMode;
-  late DateTime _issueDate;
-  late DateTime _expectedPayDate;
-  late String _billingMonth;
+
+  late TextEditingController _titleController;
+  late TextEditingController _clientNameController;
+  late TextEditingController _departmentController;
+  late TextEditingController _contactPersonController;
+  late TextEditingController _honorificController;
+  late TextEditingController _postalCodeController;
+  late TextEditingController _addressController;
+  late TextEditingController _emailController;
+  late TextEditingController _memoController;
+
+  String _selectedClientId = 'spot';
+  DateTime? _contractStartDate;
+  DateTime? _contractEndDate;
+  DateTime? _estimateDate;
+  DateTime? _invoiceDate;
 
   List<SalesItem> _items = [];
 
   @override
   void initState() {
     super.initState();
-    final rec = widget.initialRecord;
+    final rec = widget.editRecord;
 
-    _titleController = TextEditingController(text: rec?.title ?? '');
-    _spotClientNameController = TextEditingController(text: rec?.clientSnapshot.clientName ?? '');
-    _spotDeptController = TextEditingController(text: rec?.clientSnapshot.departmentName ?? '');
-    _spotContactController = TextEditingController(text: rec?.clientSnapshot.contactPerson ?? '');
-    _memoController = TextEditingController(text: rec?.memo ?? '');
+    if (rec != null) {
+      _selectedStatus = rec.salesStatus;
+      _taxMode = rec.taxMode;
+      _titleController = TextEditingController(text: rec.title);
+      _selectedClientId = rec.clientId;
+      _clientNameController = TextEditingController(
+        text: rec.clientSnapshot.clientName,
+      );
+      _departmentController = TextEditingController(
+        text: rec.clientSnapshot.departmentName,
+      );
+      _contactPersonController = TextEditingController(
+        text: rec.clientSnapshot.contactPerson,
+      );
+      _honorificController = TextEditingController(
+        text: rec.clientSnapshot.honorific,
+      );
+      _postalCodeController = TextEditingController(
+        text: rec.clientSnapshot.postalCode,
+      );
+      _addressController = TextEditingController(
+        text: rec.clientSnapshot.address,
+      );
+      _emailController = TextEditingController(text: rec.clientSnapshot.email);
+      _memoController = TextEditingController(text: rec.memo ?? '');
 
-    _selectedClientId = rec?.clientId ?? 'spot';
-    _selectedStatus = rec?.salesStatus ?? SalesStatus.estimated;
-    _taxMode = rec?.taxMode ?? TaxCalculationMode.taxExcluded;
-    _issueDate = rec?.issueDate ?? DateTime.now();
-    _expectedPayDate = rec?.expectedPayDate ?? DateTime.now().add(const Duration(days: 30));
-    _billingMonth = rec?.billingMonth ?? DateFormat('yyyy-MM').format(DateTime.now());
-
-    if (rec != null && rec.items.isNotEmpty) {
+      _contractStartDate = rec.contractStartDate;
+      _contractEndDate = rec.contractEndDate;
+      _estimateDate = rec.estimateDate;
+      _invoiceDate = rec.invoiceDate;
       _items = rec.items.map((i) => i.copyWith()).toList();
     } else {
+      _selectedStatus = widget.initialIsEstimate
+          ? SalesStatus.estimated
+          : SalesStatus.billed;
+      _taxMode = TaxCalculationMode.taxExcluded;
+      _titleController = TextEditingController();
+      _clientNameController = TextEditingController();
+      _departmentController = TextEditingController();
+      _contactPersonController = TextEditingController();
+      _honorificController = TextEditingController(text: '御中');
+      _postalCodeController = TextEditingController();
+      _addressController = TextEditingController();
+      _emailController = TextEditingController();
+      _memoController = TextEditingController();
+
+      _estimateDate = DateTime.now();
+      if (!widget.initialIsEstimate) {
+        _invoiceDate = DateTime.now();
+      }
+
       _items = [
         SalesItem(
-          id: 'ITEM-1',
-          itemName: 'システム開発・コンサルティング業務',
+          id: 'ITEM-${DateTime.now().millisecondsSinceEpoch}',
+          itemName: '業務委託費用',
           quantity: 1.0,
           unit: '式',
-          unitPrice: 300000.0,
+          unitPrice: 100000.0,
           taxCategory: SalesTaxCategory.standard10,
           isWithholdingTarget: true,
         ),
@@ -80,24 +127,41 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
   @override
   void dispose() {
     _titleController.dispose();
-    _spotClientNameController.dispose();
-    _spotDeptController.dispose();
-    _spotContactController.dispose();
+    _clientNameController.dispose();
+    _departmentController.dispose();
+    _contactPersonController.dispose();
+    _honorificController.dispose();
+    _postalCodeController.dispose();
+    _addressController.dispose();
+    _emailController.dispose();
     _memoController.dispose();
     super.dispose();
+  }
+
+  void _applyClientPreset(ClientPreset preset) {
+    setState(() {
+      _selectedClientId = preset.id;
+      _clientNameController.text = preset.name;
+      _departmentController.text = preset.departmentName;
+      _contactPersonController.text = preset.contactPerson;
+      _honorificController.text = preset.honorific;
+      _postalCodeController.text = preset.postalCode;
+      _addressController.text = preset.address;
+      _emailController.text = preset.email;
+    });
   }
 
   void _addItem() {
     setState(() {
       _items.add(
         SalesItem(
-          id: 'ITEM-\${DateTime.now().millisecondsSinceEpoch}',
-          itemName: '新規作業項目',
+          id: 'ITEM-${DateTime.now().millisecondsSinceEpoch}',
+          itemName: '',
           quantity: 1.0,
           unit: '式',
-          unitPrice: 50000.0,
+          unitPrice: 0.0,
           taxCategory: SalesTaxCategory.standard10,
-          isWithholdingTarget: false,
+          isWithholdingTarget: true,
         ),
       );
     });
@@ -110,452 +174,864 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
     });
   }
 
-  /// 勤怠工数からの自動引用アクション
-  void _importAttendanceHours() {
-    // 勤怠工数引用の擬似連携処理 (160時間 * @5,000円)
-    setState(() {
-      _items.add(
-        SalesItem(
-          id: 'ITEM-ATT-\${DateTime.now().millisecondsSinceEpoch}',
-          itemName: '勤怠月間実績工数分 (160.0h)',
-          quantity: 160.0,
-          unit: '時間',
-          unitPrice: 5000.0,
-          taxCategory: SalesTaxCategory.standard10,
-          isWithholdingTarget: true,
+  /// ⚠️ 請求済（billed）明細を訂正保存する際の確認ダイアログ（第2版作成）
+  Future<({bool confirmed, String reason})?>
+  _showRevisionConfirmDialog() async {
+    final palette = AppThemePalette.fromMode(
+      ref.read(settingsProvider.select((s) => s.themeMode)),
+    );
+    final nextVersion = (widget.editRecord?.auditLogs.length ?? 0) + 2;
+    final reasonController = TextEditingController();
+
+    return showDialog<({bool confirmed, String reason})>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: palette.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            const Icon(
+              Icons.warning_amber_rounded,
+              color: AppColors.flightOrange,
+              size: 22,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '請求済の明細を訂正しますか？',
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
         ),
-      );
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('勤怠モジュールから月間工数を引用追加しました')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'この請求書はすでに発行（請求済）されています。\n'
+              '変更を保存すると、現在の内容は「第${nextVersion - 1}版」として監査履歴（電帳法ログ）に凍結保存され、新しい内容が「第$nextVersion版（訂正版）」として記録されます。',
+              style: TextStyle(
+                color: palette.textSecondary,
+                fontSize: 12,
+                height: 1.5,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: reasonController,
+              decoration: InputDecoration(
+                labelText: '訂正理由（任意）',
+                hintText: '例: 先方依頼により請求日・対象期間を修正',
+                isDense: true,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              style: TextStyle(fontSize: 12, color: palette.textPrimary),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () =>
+                Navigator.pop(context, (confirmed: false, reason: '')),
+            child: Text(
+              'キャンセル',
+              style: TextStyle(color: palette.textSecondary),
+            ),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.flightOrange,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(context, (
+              confirmed: true,
+              reason: reasonController.text.trim(),
+            )),
+            child: Text('第$nextVersion版として保存'),
+          ),
+        ],
+      ),
     );
   }
 
-  void _save({required bool keepForNext}) {
-    final title = _titleController.text.trim();
-    if (title.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('案件・件名を入力してください')),
-      );
+  Future<void> _saveRecord({bool copyNext = false}) async {
+    if (!_formKey.currentState!.validate()) return;
+    if (_items.isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('明細行を1件以上入力してください')));
       return;
     }
 
-    final salesSettings = ref.read(salesSettingsProvider);
-    final isEditing = widget.initialRecord != null;
+    String? auditReason;
+    final isExistingEdit =
+        widget.editRecord != null && !widget.isNewFromEstimate;
 
-    ClientSnapshot clientSnapshot;
-    if (_selectedClientId == 'spot' || _selectedClientId.isEmpty) {
-      clientSnapshot = ClientSnapshot(
-        clientId: 'spot',
-        clientName: _spotClientNameController.text.trim().isEmpty
-            ? 'スポット取引先'
-            : _spotClientNameController.text.trim(),
-        departmentName: _spotDeptController.text.trim(),
-        contactPerson: _spotContactController.text.trim(),
-      );
-    } else {
-      final preset = salesSettings.clientPresets.firstWhere(
-        (c) => c.id == _selectedClientId,
-        orElse: () => ClientPreset(id: _selectedClientId, name: '既存取引先'),
-      );
-      clientSnapshot = ClientSnapshot(
-        clientId: preset.id,
-        clientName: preset.name,
-        departmentName: preset.departmentName,
-        contactPerson: preset.contactPerson,
-        honorific: preset.honorific,
-        postalCode: preset.postalCode,
-        address: preset.address,
-        email: preset.email,
-      );
+    // すでに billed（請求済）以上の伝票を編集保存する場合は確認ダイアログを表示
+    if (isExistingEdit && widget.editRecord!.salesStatus.hasAccountingEntry) {
+      final res = await _showRevisionConfirmDialog();
+      if (res == null || !res.confirmed) return;
+      auditReason = res.reason;
     }
 
-    final recordId = isEditing
-        ? widget.initialRecord!.id
-        : '\${salesSettings.autoPrefix}\${DateFormat(''yyyyMMdd'').format(_issueDate)}-\${DateTime.now().millisecondsSinceEpoch % 1000}';
+    final settings = ref.read(salesSettingsProvider);
+    final subtotal = SalesCalculator.calculateSubtotalAmount(_items, _taxMode);
+    final tax = SalesCalculator.calculateTaxAmount(_items, _taxMode);
 
-    final newRecord = SalesRecord(
-      id: recordId,
-      displayCode: recordId,
+    ClientPreset? matchedPreset;
+    try {
+      matchedPreset = settings.clientPresets.firstWhere(
+        (c) => c.id == _selectedClientId,
+      );
+    } catch (_) {}
+
+    final withholding = SalesCalculator.calculateWithholdingTax(
+      _items,
+      _taxMode,
+      isTaxIncludedBase: matchedPreset?.isWithholdingTaxIncludedBase ?? false,
+    );
+    final totalClaim = subtotal + tax - withholding;
+    final now = DateTime.now();
+
+    DateTime? finalInvoiceDate = _invoiceDate;
+    if (_selectedStatus == SalesStatus.billed && finalInvoiceDate == null) {
+      finalInvoiceDate = now;
+    }
+
+    final targetDate = finalInvoiceDate ?? _estimateDate ?? now;
+    final monthKey = DateFormat('yyyy-MM').format(targetDate);
+
+    String displayCode;
+    if (widget.editRecord != null) {
+      displayCode = widget.editRecord!.displayCode;
+    } else {
+      final isEst =
+          _selectedStatus == SalesStatus.estimated ||
+          _selectedStatus == SalesStatus.ordered;
+      final prefix = isEst
+          ? settings.autoPrefixEstimate
+          : settings.autoPrefixInvoice;
+      final dateStr = DateFormat('yyyyMMdd').format(targetDate);
+      final seq = (now.millisecondsSinceEpoch % 1000).toString().padLeft(
+        3,
+        '0',
+      );
+      displayCode = '$prefix$dateStr-$seq';
+    }
+    final clientSnapshot = ClientSnapshot(
+      clientId: _selectedClientId,
+      clientName: _clientNameController.text.trim(),
+      departmentName: _departmentController.text.trim(),
+      contactPerson: _contactPersonController.text.trim(),
+      honorific: _honorificController.text.trim().isEmpty
+          ? '御中'
+          : _honorificController.text.trim(),
+      postalCode: _postalCodeController.text.trim(),
+      address: _addressController.text.trim(),
+      email: _emailController.text.trim(),
+    );
+
+    final existing = widget.editRecord;
+    final record = SalesRecord(
+      id: existing?.id ?? 'SAL-${now.millisecondsSinceEpoch}',
+      displayCode: displayCode,
+      tenantId: existing?.tenantId ?? settings.tenantId,
+      userId: existing?.userId ?? settings.userId,
       clientId: _selectedClientId,
       clientSnapshot: clientSnapshot,
-      title: title,
+      title: _titleController.text.trim().isEmpty
+          ? '件名なし'
+          : _titleController.text.trim(),
       items: _items,
       taxMode: _taxMode,
-      billingMonth: _billingMonth,
-      issueDate: _issueDate,
-      expectedPayDate: _expectedPayDate,
+      sourceEstimateId: existing?.sourceEstimateId,
+      sourceEstimateDisplayCode: existing?.sourceEstimateDisplayCode,
+      subtotalAmount: subtotal,
+      taxAmount: tax,
+      withholdingTaxAmount: withholding,
+      totalClaimAmount: totalClaim,
+      billingMonth: monthKey,
+      contractStartDate: _contractStartDate,
+      contractEndDate: _contractEndDate,
+      estimateDate: _estimateDate,
+      invoiceDate: finalInvoiceDate,
+      expectedPayDate: finalInvoiceDate != null
+          ? finalInvoiceDate.add(const Duration(days: 30))
+          : null,
+      paymentHistory: existing?.paymentHistory,
+      actualPayDate: existing?.actualPayDate,
+      actualReceivedAmount: existing?.actualReceivedAmount ?? 0.0,
+      transferFee: existing?.transferFee ?? 0.0,
       salesStatus: _selectedStatus,
-      memo: _memoController.text.trim().isEmpty ? null : _memoController.text.trim(),
-      issuerSnapshot: salesSettings.createIssuerSnapshot(),
+      cancelledAt: existing?.cancelledAt,
+      issuerSnapshot:
+          existing?.issuerSnapshot ?? settings.createIssuerSnapshot(),
+      auditLogs: existing?.auditLogs,
+      memo: _memoController.text.trim().isEmpty
+          ? null
+          : _memoController.text.trim(),
     );
 
-    ref.read(salesProvider.notifier).saveSalesRecord(newRecord);
+    await ref
+        .read(salesRecordListProvider.notifier)
+        .saveRecord(record, auditReason: auditReason);
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          isEditing ? '販売明細を更新しました' : '販売明細を保存しました (\${newRecord.displayCode})',
-        ),
-      ),
+    if (mounted) {
+      if (copyNext) {
+        await ref
+            .read(salesRecordListProvider.notifier)
+            .duplicateRecord(record, isEstimateCopy: false);
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('保存し、翌月分として複製を作成しました')));
+        Navigator.pop(context);
+      } else {
+        if (widget.isNewFromEstimate) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('親見積に紐づく請求書を作成しました')));
+        }
+        Navigator.pop(context);
+      }
+    }
+  }
+
+  Future<void> _showDeleteConfirmDialog() async {
+    final rec = widget.editRecord;
+    if (rec == null) return;
+
+    final confirmed = await SohoConfirmDeleteDialog.show(
+      context,
+      title: '販売・売上明細の削除',
+      itemName: '${rec.displayCode} / ${rec.title}',
+      message: 'この案件明細をゴミ箱へ移動します（設定画面から復元可能です）。削除してよろしいですか？',
     );
-
-    if (keepForNext && !isEditing) {
-      setState(() {
-        _titleController.clear();
-        _memoController.clear();
-        _items = [
-          SalesItem(
-            id: 'ITEM-1',
-            itemName: 'システム開発・コンサルティング業務',
-            quantity: 1.0,
-            unit: '式',
-            unitPrice: 300000.0,
-            taxCategory: SalesTaxCategory.standard10,
-            isWithholdingTarget: true,
-          ),
-        ];
-      });
-    } else {
-      Navigator.pop(context);
+    if (confirmed) {
+      await ref.read(salesRecordListProvider.notifier).deleteRecord(rec.id);
+      if (mounted) Navigator.pop(context);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final settingsState = ref.watch(settingsProvider);
-    final salesSettings = ref.watch(salesSettingsProvider);
-    final palette = AppThemePalette.fromMode(settingsState.themeMode);
-    final isEditing = widget.initialRecord != null;
+    final palette = AppThemePalette.fromMode(
+      ref.watch(settingsProvider.select((s) => s.themeMode)),
+    );
+    final settings = ref.watch(salesSettingsProvider);
 
-    final subtotal = SalesRecord.calculateSubtotal(_items, _taxMode);
-    final taxAmount = SalesRecord.calculateTaxAmount(_items, _taxMode);
-    final withholding = SalesRecord.calculateWithholdingTaxAmount(_items, _taxMode);
-    final totalClaim = SalesRecord.calculateTotalClaim(_items, _taxMode);
+    final isExistingEdit =
+        widget.editRecord != null && !widget.isNewFromEstimate;
+    final hasParentEstimate = widget.editRecord?.sourceEstimateId != null;
+
+    // 入金完了・取消済・貸倒済のロック判定（赤画面防止＆消込後データ保護）
+    final isPostPaymentLocked =
+        _selectedStatus == SalesStatus.received ||
+        _selectedStatus == SalesStatus.cancelled ||
+        _selectedStatus == SalesStatus.badDebt;
+    final isCompletelyLocked =
+        _selectedStatus == SalesStatus.cancelled ||
+        _selectedStatus == SalesStatus.badDebt;
+
+    final subtotal = SalesCalculator.calculateSubtotalAmount(_items, _taxMode);
+    final tax = SalesCalculator.calculateTaxAmount(_items, _taxMode);
+
+    ClientPreset? matchedPreset;
+    try {
+      matchedPreset = settings.clientPresets.firstWhere(
+        (c) => c.id == _selectedClientId,
+      );
+    } catch (_) {}
+
+    final withholding = SalesCalculator.calculateWithholdingTax(
+      _items,
+      _taxMode,
+      isTaxIncludedBase: matchedPreset?.isWithholdingTaxIncludedBase ?? false,
+    );
+    final totalClaim = subtotal + tax - withholding;
 
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
         child: Container(
-          color: palette.card.withOpacity(0.96),
+          color: palette.card.withOpacity(0.95),
           padding: EdgeInsets.only(
+            top: 16,
             left: 16,
             right: 16,
-            top: 16,
             bottom: MediaQuery.of(context).viewInsets.bottom + 20,
           ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // iOS モーダルノッチグラブ
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 5,
-                    decoration: BoxDecoration(
-                      color: palette.border,
-                      borderRadius: BorderRadius.circular(2.5),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-
-                // タイトルバー
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(Icons.receipt_long_rounded, color: AppColors.flightOrange, size: 20),
-                        const SizedBox(width: 8),
-                        Text(
-                          isEditing ? '💰 販売明細の編集' : '💰 見積・売上登録',
+          child: Form(
+            key: _formKey,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          widget.isNewFromEstimate
+                              ? '💰 見積から単月請求書作成 (${widget.editRecord!.displayCode})'
+                              : isExistingEdit
+                              ? '💰 販売・明細編集 (${widget.editRecord!.displayCode})'
+                              : '💰 見積・売上新規登録',
                           style: TextStyle(
                             color: palette.textPrimary,
+                            fontSize: 15,
                             fontWeight: FontWeight.bold,
-                            fontSize: 16,
+                            fontFamily: 'Monospace',
                           ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      Row(
+                        children: [
+                          if (isExistingEdit)
+                            IconButton(
+                              icon: const Icon(
+                                Icons.copy_rounded,
+                                color: AppColors.flightOrange,
+                                size: 20,
+                              ),
+                              tooltip: '複製して新規作成',
+                              onPressed: () async {
+                                final isEst =
+                                    widget.editRecord!.isEstimateRecord;
+                                await ref
+                                    .read(salesRecordListProvider.notifier)
+                                    .duplicateRecord(
+                                      widget.editRecord!,
+                                      isEstimateCopy: isEst,
+                                    );
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('レコードを複製しました'),
+                                    ),
+                                  );
+                                  Navigator.pop(context);
+                                }
+                              },
+                            ),
+                          IconButton(
+                            icon: Icon(
+                              Icons.close_rounded,
+                              color: palette.textSecondary,
+                            ),
+                            onPressed: () => Navigator.pop(context),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const Divider(),
+                  const SizedBox(height: 8),
+
+                  if (isPostPaymentLocked)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.successGreen.withOpacity(0.12),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: AppColors.successGreen.withOpacity(0.4),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.verified_user_outlined,
+                            color: AppColors.successGreen,
+                            size: 16,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _selectedStatus == SalesStatus.received
+                                  ? '入金完了済のため金額・請求日・明細行はロックされています（契約期間のみ修正可）。金額を変更する場合は詳細画面から赤伝取消を行ってください。'
+                                  : '${_selectedStatus.label}のため閲覧専用モードです。',
+                              style: TextStyle(
+                                color: palette.textPrimary,
+                                fontSize: 11,
+                                height: 1.4,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (hasParentEstimate)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: AppColors.flightOrange.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: AppColors.flightOrange.withOpacity(0.4),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.lock_outline_rounded,
+                            color: AppColors.flightOrange,
+                            size: 16,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '親見積 (${widget.editRecord!.sourceEstimateDisplayCode}) に紐づけ中：取引先・件名は固定されています',
+                              style: const TextStyle(
+                                color: AppColors.flightOrange,
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                fontFamily: 'Monospace',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                  Text(
+                    'ステータス選択',
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  if (isPostPaymentLocked)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: palette.background,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: palette.border),
+                      ),
+                      child: Text(
+                        '現在のステータス: ${_selectedStatus.label}（変更不可）',
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    )
+                  else
+                    CupertinoSlidingSegmentedControl<SalesStatus>(
+                      groupValue: _selectedStatus,
+                      children: hasParentEstimate
+                          ? const {
+                              SalesStatus.ordered: Text(
+                                '請求待ち',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                              SalesStatus.billed: Text(
+                                '請求済',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                            }
+                          : const {
+                              SalesStatus.estimated: Text(
+                                '見積中',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                              SalesStatus.ordered: Text(
+                                '受注/請求待ち',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                              SalesStatus.billed: Text(
+                                '請求済',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                            },
+                      onValueChanged: (val) {
+                        if (val != null) {
+                          setState(() {
+                            _selectedStatus = val;
+                            if (_selectedStatus == SalesStatus.billed &&
+                                _invoiceDate == null) {
+                              _invoiceDate = DateTime.now();
+                            }
+                          });
+                        }
+                      },
+                    ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _titleController,
+                    readOnly: hasParentEstimate || isPostPaymentLocked,
+                    decoration: InputDecoration(
+                      labelText: hasParentEstimate
+                          ? '件名・案件名 (親見積より固定)'
+                          : '件名・案件名',
+                      hintText: '例: Webシステム開発 月次保守費用',
+                      labelStyle: TextStyle(color: palette.textSecondary),
+                      filled: true,
+                      fillColor: (hasParentEstimate || isPostPaymentLocked)
+                          ? palette.background.withOpacity(0.4)
+                          : palette.background,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    style: TextStyle(
+                      color: (hasParentEstimate || isPostPaymentLocked)
+                          ? palette.textSecondary
+                          : palette.textPrimary,
+                      fontSize: 13,
+                    ),
+                    validator: (val) => val == null || val.trim().isEmpty
+                        ? '件名を入力してください'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        hasParentEstimate ? '取引先 (親見積より固定)' : '取引先 (Client)',
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      if (!hasParentEstimate &&
+                          !isPostPaymentLocked &&
+                          _selectedClientId != 'spot')
+                        TextButton.icon(
+                          onPressed: () {
+                            if (matchedPreset != null) {
+                              _applyClientPreset(matchedPreset);
+                            }
+                          },
+                          icon: const Icon(Icons.refresh_rounded, size: 14),
+                          label: const Text(
+                            'マスタの最新を反映',
+                            style: TextStyle(fontSize: 11),
+                          ),
+                        ),
+                    ],
+                  ),
+                  if (!hasParentEstimate && !isPostPaymentLocked) ...[
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          ChoiceChip(
+                            label: const Text('スポット (直接入力)'),
+                            selected: _selectedClientId == 'spot',
+                            onSelected: (sel) {
+                              if (sel) {
+                                setState(() => _selectedClientId = 'spot');
+                              }
+                            },
+                          ),
+                          ...settings.clientPresets.map((preset) {
+                            return Padding(
+                              padding: const EdgeInsets.only(left: 6),
+                              child: ChoiceChip(
+                                label: Text(preset.name),
+                                selected: _selectedClientId == preset.id,
+                                onSelected: (sel) {
+                                  if (sel) _applyClientPreset(preset);
+                                },
+                              ),
+                            );
+                          }),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: _clientNameController,
+                          readOnly: hasParentEstimate || isPostPaymentLocked,
+                          decoration: InputDecoration(
+                            labelText: '会社名 / 宛名',
+                            filled: true,
+                            fillColor:
+                                (hasParentEstimate || isPostPaymentLocked)
+                                ? palette.background.withOpacity(0.4)
+                                : palette.background,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          style: TextStyle(
+                            color: (hasParentEstimate || isPostPaymentLocked)
+                                ? palette.textSecondary
+                                : palette.textPrimary,
+                            fontSize: 12,
+                          ),
+                          validator: (val) => val == null || val.trim().isEmpty
+                              ? '宛名を入力してください'
+                              : null,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 80,
+                        child: TextFormField(
+                          controller: _honorificController,
+                          readOnly: hasParentEstimate || isPostPaymentLocked,
+                          decoration: InputDecoration(
+                            labelText: '敬称',
+                            filled: true,
+                            fillColor:
+                                (hasParentEstimate || isPostPaymentLocked)
+                                ? palette.background.withOpacity(0.4)
+                                : palette.background,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          style: TextStyle(
+                            color: (hasParentEstimate || isPostPaymentLocked)
+                                ? palette.textSecondary
+                                : palette.textPrimary,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: palette.background.withOpacity(0.5),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: palette.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '📅 日付・期間設定',
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton(
+                                onPressed: isCompletelyLocked
+                                    ? null
+                                    : () async {
+                                        final picked = await showDatePicker(
+                                          context: context,
+                                          initialDate:
+                                              _contractStartDate ??
+                                              DateTime.now(),
+                                          firstDate: DateTime(2020),
+                                          lastDate: DateTime(2030),
+                                        );
+                                        if (picked != null) {
+                                          setState(
+                                            () => _contractStartDate = picked,
+                                          );
+                                        }
+                                      },
+                                child: Text(
+                                  _contractStartDate != null
+                                      ? '自: ${DateFormat('yyyy/MM/dd').format(_contractStartDate!)}'
+                                      : '契約開始日',
+                                  style: const TextStyle(fontSize: 11),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: OutlinedButton(
+                                onPressed: isCompletelyLocked
+                                    ? null
+                                    : () async {
+                                        final picked = await showDatePicker(
+                                          context: context,
+                                          initialDate:
+                                              _contractEndDate ??
+                                              DateTime.now(),
+                                          firstDate: DateTime(2020),
+                                          lastDate: DateTime(2030),
+                                        );
+                                        if (picked != null) {
+                                          setState(
+                                            () => _contractEndDate = picked,
+                                          );
+                                        }
+                                      },
+                                child: Text(
+                                  _contractEndDate != null
+                                      ? '至: ${DateFormat('yyyy/MM/dd').format(_contractEndDate!)}'
+                                      : '契約終了日',
+                                  style: const TextStyle(fontSize: 11),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            if (!hasParentEstimate &&
+                                (_selectedStatus == SalesStatus.estimated ||
+                                    _selectedStatus == SalesStatus.ordered))
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed: () async {
+                                    final picked = await showDatePicker(
+                                      context: context,
+                                      initialDate:
+                                          _estimateDate ?? DateTime.now(),
+                                      firstDate: DateTime(2020),
+                                      lastDate: DateTime(2030),
+                                    );
+                                    if (picked != null) {
+                                      setState(() => _estimateDate = picked);
+                                    }
+                                  },
+                                  child: Text(
+                                    _estimateDate != null
+                                        ? '見積日: ${DateFormat('yyyy/MM/dd').format(_estimateDate!)}'
+                                        : '見積日選択',
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                ),
+                              ),
+                            if (_selectedStatus == SalesStatus.billed ||
+                                isPostPaymentLocked) ...[
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed: isPostPaymentLocked
+                                      ? null
+                                      : () async {
+                                          final picked = await showDatePicker(
+                                            context: context,
+                                            initialDate:
+                                                _invoiceDate ?? DateTime.now(),
+                                            firstDate: DateTime(2020),
+                                            lastDate: DateTime(2030),
+                                          );
+                                          if (picked != null) {
+                                            setState(
+                                              () => _invoiceDate = picked,
+                                            );
+                                          }
+                                        },
+                                  child: Text(
+                                    _invoiceDate != null
+                                        ? '請求日: ${DateFormat('yyyy/MM/dd').format(_invoiceDate!)}'
+                                        : '請求日選択',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: AppColors.flightOrange,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ],
                     ),
-                    IconButton(
-                      icon: Icon(Icons.close_rounded, color: palette.textSecondary),
-                      onPressed: () => Navigator.pop(context),
-                    ),
-                  ],
-                ),
-                Divider(color: palette.border, height: 16),
-
-                // 1. 件名 ＆ ステータス選択
-                Row(
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: TextField(
-                        controller: _titleController,
-                        style: TextStyle(color: palette.textPrimary, fontSize: 13),
-                        decoration: InputDecoration(
-                          labelText: '件名・案件タイトル *',
-                          labelStyle: TextStyle(color: palette.textSecondary, fontSize: 11),
-                          isDense: true,
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      flex: 2,
-                      child: DropdownButtonFormField<SalesStatus>(
-                        value: _selectedStatus,
-                        style: TextStyle(color: palette.textPrimary, fontSize: 12),
-                        decoration: InputDecoration(
-                          labelText: 'ステータス',
-                          labelStyle: TextStyle(color: palette.textSecondary, fontSize: 11),
-                          isDense: true,
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                        ),
-                        items: SalesStatus.values.map((s) {
-                          return DropdownMenuItem(
-                            value: s,
-                            child: Text(s.label),
-                          );
-                        }).toList(),
-                        onChanged: (val) {
-                          if (val != null) setState(() => _selectedStatus = val);
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-
-                // 2. 取引先選択 (マスタ選択 or スポット)
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        value: salesSettings.clientPresets.any((c) => c.id == _selectedClientId)
-                            ? _selectedClientId
-                            : 'spot',
-                        style: TextStyle(color: palette.textPrimary, fontSize: 12),
-                        decoration: InputDecoration(
-                          labelText: '取引先選択',
-                          labelStyle: TextStyle(color: palette.textSecondary, fontSize: 11),
-                          isDense: true,
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                        ),
-                        items: [
-                          const DropdownMenuItem(value: 'spot', child: Text('＋ スポット取引先 (手入力)')),
-                          ...salesSettings.clientPresets.where((c) => !c.isDeleted).map((c) {
-                            return DropdownMenuItem(value: c.id, child: Text(c.name));
-                          }),
-                        ],
-                        onChanged: (val) {
-                          if (val != null) setState(() => _selectedClientId = val);
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: AppColors.flightOrange),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-                      ),
-                      onPressed: _importAttendanceHours,
-                      icon: const Icon(Icons.access_time_rounded, size: 16, color: AppColors.flightOrange),
-                      label: const Text(
-                        '工数引用',
-                        style: TextStyle(fontSize: 11, color: AppColors.flightOrange, fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  ],
-                ),
-
-                if (_selectedClientId == 'spot') ...[
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: _spotClientNameController,
-                    style: TextStyle(color: palette.textPrimary, fontSize: 12),
-                    decoration: InputDecoration(
-                      labelText: 'スポット取引先名',
-                      labelStyle: TextStyle(color: palette.textSecondary, fontSize: 11),
-                      isDense: true,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
                   ),
-                ],
-                const SizedBox(height: 12),
-
-                // 3. 発行日 / 入金予定日 / 税計算モード
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('請求・見積日:', style: TextStyle(color: palette.textSecondary, fontSize: 10)),
-                          const SizedBox(height: 2),
-                          OutlinedButton(
-                            style: OutlinedButton.styleFrom(
-                              side: BorderSide(color: palette.border),
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                            ),
-                            onPressed: () async {
-                              final dt = await showDatePicker(
-                                context: context,
-                                initialDate: _issueDate,
-                                firstDate: DateTime(2020),
-                                lastDate: DateTime(2030),
-                              );
-                              if (dt != null) {
-                                setState(() {
-                                  _issueDate = dt;
-                                  _billingMonth = DateFormat('yyyy-MM').format(dt);
-                                });
-                              }
-                            },
-                            child: Text(
-                              DateFormat('yyyy/MM/dd').format(_issueDate),
-                              style: TextStyle(fontSize: 11, color: palette.textPrimary, fontFamily: 'Monospace'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('入金予定日:', style: TextStyle(color: palette.textSecondary, fontSize: 10)),
-                          const SizedBox(height: 2),
-                          OutlinedButton(
-                            style: OutlinedButton.styleFrom(
-                              side: BorderSide(color: palette.border),
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                            ),
-                            onPressed: () async {
-                              final dt = await showDatePicker(
-                                context: context,
-                                initialDate: _expectedPayDate,
-                                firstDate: DateTime(2020),
-                                lastDate: DateTime(2030),
-                              );
-                              if (dt != null) {
-                                setState(() => _expectedPayDate = dt);
-                              }
-                            },
-                            child: Text(
-                              DateFormat('yyyy/MM/dd').format(_expectedPayDate),
-                              style: TextStyle(fontSize: 11, color: palette.textPrimary, fontFamily: 'Monospace'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: DropdownButtonFormField<TaxCalculationMode>(
-                        value: _taxMode,
-                        style: TextStyle(color: palette.textPrimary, fontSize: 11),
-                        decoration: InputDecoration(
-                          labelText: '税モード',
-                          labelStyle: TextStyle(color: palette.textSecondary, fontSize: 10),
-                          isDense: true,
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        '明細行リスト',
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
                         ),
-                        items: TaxCalculationMode.values.map((m) {
-                          return DropdownMenuItem(value: m, child: Text(m.label));
-                        }).toList(),
-                        onChanged: (val) {
-                          if (val != null) setState(() => _taxMode = val);
-                        },
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
+                      if (!isPostPaymentLocked)
+                        CupertinoSlidingSegmentedControl<TaxCalculationMode>(
+                          groupValue: _taxMode,
+                          children: const {
+                            TaxCalculationMode.taxExcluded: Text(
+                              '外税',
+                              style: TextStyle(fontSize: 10),
+                            ),
+                            TaxCalculationMode.taxIncluded: Text(
+                              '内税',
+                              style: TextStyle(fontSize: 10),
+                            ),
+                          },
+                          onValueChanged: (val) {
+                            if (val != null) setState(() => _taxMode = val);
+                          },
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
 
-                // 4. 複数明細行セクション (SalesItem)
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      '📋 明細品目リスト (\${_items.length}件)',
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                      ),
-                    ),
-                    TextButton.icon(
-                      onPressed: _addItem,
-                      icon: const Icon(Icons.add_rounded, size: 16, color: AppColors.flightOrange),
-                      label: const Text('行追加', style: TextStyle(color: AppColors.flightOrange, fontSize: 12)),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
+                  ..._items.asMap().entries.map((entry) {
+                    final idx = entry.key;
+                    final item = entry.value;
 
-                ListView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: _items.length,
-                  itemBuilder: (context, index) {
-                    final item = _items[index];
                     return Container(
                       margin: const EdgeInsets.only(bottom: 8),
-                      padding: const EdgeInsets.all(10),
+                      padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: palette.background.withOpacity(0.5),
+                        color: palette.background,
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: palette.border, width: 0.8),
+                        border: Border.all(color: palette.border),
                       ),
                       child: Column(
                         children: [
                           Row(
                             children: [
                               Expanded(
-                                flex: 4,
-                                child: TextFormField(
-                                  initialValue: item.itemName,
-                                  style: TextStyle(color: palette.textPrimary, fontSize: 12),
-                                  decoration: const InputDecoration(
-                                    labelText: '品目名・摘要',
-                                    isDense: true,
-                                  ),
-                                  onChanged: (val) {
-                                    _items[index] = item.copyWith(itemName: val);
-                                    setState(() {});
-                                  },
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
                                 flex: 3,
                                 child: TextFormField(
-                                  initialValue: item.unitPrice.toStringAsFixed(0),
-                                  keyboardType: TextInputType.number,
-                                  style: TextStyle(color: palette.textPrimary, fontSize: 12, fontFamily: 'Monospace'),
+                                  initialValue: item.itemName,
+                                  readOnly: isPostPaymentLocked,
                                   decoration: const InputDecoration(
-                                    labelText: '単価 (値引きは-)',
+                                    labelText: '品目名・作業内容',
                                     isDense: true,
                                   ),
+                                  style: const TextStyle(fontSize: 12),
                                   onChanged: (val) {
-                                    final p = double.tryParse(val) ?? 0.0;
-                                    _items[index] = item.copyWith(unitPrice: p);
-                                    setState(() {});
+                                    _items[idx] = item.copyWith(itemName: val);
                                   },
                                 ),
                               ),
-                              IconButton(
-                                icon: const Icon(Icons.remove_circle_outline_rounded, color: Colors.redAccent, size: 18),
-                                onPressed: () => _removeItem(index),
-                              ),
+                              if (!isPostPaymentLocked)
+                                IconButton(
+                                  icon: const Icon(
+                                    Icons.delete_outline,
+                                    size: 18,
+                                    color: Colors.red,
+                                  ),
+                                  onPressed: () => _removeItem(idx),
+                                ),
                             ],
                           ),
                           const SizedBox(height: 6),
@@ -565,12 +1041,16 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                                 flex: 2,
                                 child: TextFormField(
                                   initialValue: item.quantity.toString(),
+                                  readOnly: isPostPaymentLocked,
                                   keyboardType: TextInputType.number,
-                                  style: TextStyle(color: palette.textPrimary, fontSize: 11),
-                                  decoration: const InputDecoration(labelText: '数量', isDense: true),
+                                  decoration: const InputDecoration(
+                                    labelText: '数量',
+                                    isDense: true,
+                                  ),
+                                  style: const TextStyle(fontSize: 12),
                                   onChanged: (val) {
                                     final q = double.tryParse(val) ?? 1.0;
-                                    _items[index] = item.copyWith(quantity: q);
+                                    _items[idx] = item.copyWith(quantity: q);
                                     setState(() {});
                                   },
                                 ),
@@ -578,161 +1058,246 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                               const SizedBox(width: 6),
                               Expanded(
                                 flex: 2,
-                                child: DropdownButtonFormField<SalesTaxCategory>(
-                                  value: item.taxCategory,
-                                  style: TextStyle(color: palette.textPrimary, fontSize: 11),
-                                  decoration: const InputDecoration(labelText: '税率', isDense: true),
-                                  items: SalesTaxCategory.values.map((tc) {
-                                    return DropdownMenuItem(value: tc, child: Text(tc.label));
-                                  }).toList(),
+                                child: TextFormField(
+                                  initialValue: item.unit,
+                                  readOnly: isPostPaymentLocked,
+                                  decoration: const InputDecoration(
+                                    labelText: '単位',
+                                    isDense: true,
+                                  ),
+                                  style: const TextStyle(fontSize: 12),
                                   onChanged: (val) {
-                                    if (val != null) {
-                                      _items[index] = item.copyWith(taxCategory: val);
-                                      setState(() {});
-                                    }
+                                    _items[idx] = item.copyWith(unit: val);
                                   },
                                 ),
                               ),
                               const SizedBox(width: 6),
+                              Expanded(
+                                flex: 3,
+                                child: TextFormField(
+                                  initialValue: item.unitPrice
+                                      .toInt()
+                                      .toString(),
+                                  readOnly: isPostPaymentLocked,
+                                  keyboardType: TextInputType.number,
+                                  decoration: const InputDecoration(
+                                    labelText: '単価 (円)',
+                                    isDense: true,
+                                  ),
+                                  style: const TextStyle(fontSize: 12),
+                                  onChanged: (val) {
+                                    final p = double.tryParse(val) ?? 0.0;
+                                    _items[idx] = item.copyWith(unitPrice: p);
+                                    setState(() {});
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              DropdownButton<SalesTaxCategory>(
+                                value: item.taxCategory,
+                                isDense: true,
+                                items: SalesTaxCategory.values
+                                    .map(
+                                      (tc) => DropdownMenuItem(
+                                        value: tc,
+                                        child: Text(
+                                          tc.label,
+                                          style: const TextStyle(fontSize: 11),
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: isPostPaymentLocked
+                                    ? null
+                                    : (val) {
+                                        if (val != null) {
+                                          _items[idx] = item.copyWith(
+                                            taxCategory: val,
+                                          );
+                                          setState(() {});
+                                        }
+                                      },
+                              ),
                               Row(
                                 children: [
+                                  const Text(
+                                    '源泉徴収',
+                                    style: TextStyle(fontSize: 11),
+                                  ),
                                   Checkbox(
                                     value: item.isWithholdingTarget,
-                                    activeColor: AppColors.flightOrange,
-                                    onChanged: (val) {
-                                      _items[index] = item.copyWith(isWithholdingTarget: val ?? false);
-                                      setState(() {});
-                                    },
+                                    onChanged: isPostPaymentLocked
+                                        ? null
+                                        : (val) {
+                                            _items[idx] = item.copyWith(
+                                              isWithholdingTarget: val ?? false,
+                                            );
+                                            setState(() {});
+                                          },
                                   ),
-                                  Text('源泉徴収', style: TextStyle(fontSize: 10, color: palette.textSecondary)),
                                 ],
+                              ),
+                              Text(
+                                CurrencyFormatter.format(item.lineAmount),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  fontFamily: 'Monospace',
+                                ),
                               ),
                             ],
                           ),
                         ],
                       ),
                     );
-                  },
-                ),
-                const SizedBox(height: 12),
+                  }),
+                  if (!isPostPaymentLocked)
+                    TextButton.icon(
+                      onPressed: _addItem,
+                      icon: const Icon(
+                        Icons.add_circle_outline_rounded,
+                        size: 16,
+                      ),
+                      label: const Text(
+                        '＋ 明細行を追加',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  const SizedBox(height: 12),
 
-                // 5. リアルタイム小計・税額サマリー
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppColors.flightOrange.withOpacity(0.08),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppColors.flightOrange.withOpacity(0.3)),
-                  ),
-                  child: Column(
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('税抜小計:', style: TextStyle(color: palette.textSecondary, fontSize: 11)),
-                          Text(
-                            '¥\${NumberFormat(''#,###'').format(subtotal)}',
-                            style: TextStyle(color: palette.textPrimary, fontSize: 12, fontFamily: 'Monospace'),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: palette.background,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: palette.border),
+                    ),
+                    child: Column(
+                      children: [
+                        _buildSummaryRow(
+                          palette,
+                          '税抜小計',
+                          CurrencyFormatter.format(subtotal),
+                        ),
+                        _buildSummaryRow(
+                          palette,
+                          '消費税額',
+                          CurrencyFormatter.format(tax),
+                        ),
+                        if (withholding > 0)
+                          _buildSummaryRow(
+                            palette,
+                            '源泉徴収税 (控除)',
+                            CurrencyFormatter.format(-withholding),
+                            color: AppColors.flightOrange,
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('消費税額 (\${_taxMode.label}):', style: TextStyle(color: palette.textSecondary, fontSize: 11)),
-                          Text(
-                            '¥\${NumberFormat(''#,###'').format(taxAmount)}',
-                            style: TextStyle(color: palette.textPrimary, fontSize: 12, fontFamily: 'Monospace'),
-                          ),
-                        ],
-                      ),
-                      if (withholding > 0) ...[
-                        const SizedBox(height: 4),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text('源泉徴収税予定額 (天引き):', style: const TextStyle(color: AppColors.flightOrange, fontSize: 11)),
-                            Text(
-                              '-¥\${NumberFormat(''#,###'').format(withholding)}',
-                              style: const TextStyle(color: AppColors.flightOrange, fontSize: 12, fontFamily: 'Monospace', fontWeight: FontWeight.bold),
-                            ),
-                          ],
+                        const Divider(),
+                        _buildSummaryRow(
+                          palette,
+                          '差引請求総額',
+                          CurrencyFormatter.format(totalClaim),
+                          isBold: true,
+                          color: AppColors.flightOrange,
                         ),
                       ],
-                      const Divider(height: 12),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text('最終差引請求額:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                          Text(
-                            '¥\${NumberFormat(''#,###'').format(totalClaim)}',
-                            style: const TextStyle(
-                              color: AppColors.flightOrange,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16,
-                              fontFamily: 'Monospace',
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  Row(
+                    children: [
+                      if (isExistingEdit && !isCompletelyLocked)
+                        IconButton(
+                          icon: const Icon(
+                            Icons.delete_rounded,
+                            color: Colors.red,
+                          ),
+                          onPressed: _showDeleteConfirmDialog,
+                        ),
+                      Expanded(
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: isCompletelyLocked
+                                ? palette.textSecondary
+                                : AppColors.flightOrange,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
                             ),
                           ),
-                        ],
+                          onPressed: isCompletelyLocked
+                              ? () => Navigator.pop(context)
+                              : () => _saveRecord(),
+                          child: Text(
+                            isCompletelyLocked
+                                ? '閉じる'
+                                : isExistingEdit
+                                ? '変更内容を保存'
+                                : 'この内容で登録',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
                       ),
+                      if (!isExistingEdit) ...[
+                        const SizedBox(width: 8),
+                        OutlinedButton(
+                          onPressed: () => _saveRecord(copyNext: true),
+                          child: const Text(
+                            '保存してコピー',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
-                ),
-                const SizedBox(height: 20),
-
-                // 6. アクションボタン (保存して閉じる / 保存して次を入力)
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        style: OutlinedButton.styleFrom(
-                          side: BorderSide(
-                            color: isEditing ? palette.border : AppColors.flightOrange,
-                          ),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                        ),
-                        onPressed: isEditing ? null : () => _save(keepForNext: true),
-                        child: Text(
-                          '保存して次を入力',
-                          style: TextStyle(
-                            fontFamily: 'Monospace',
-                            fontWeight: FontWeight.bold,
-                            color: isEditing
-                                ? palette.textSecondary.withOpacity(0.5)
-                                : AppColors.flightOrange,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.flightOrange,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                        ),
-                        onPressed: () => _save(keepForNext: false),
-                        child: Text(
-                          isEditing ? '変更内容を更新' : '保存して閉じる',
-                          style: const TextStyle(
-                            fontFamily: 'Monospace',
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildSummaryRow(
+    AppThemePalette palette,
+    String label,
+    String value, {
+    bool isBold = false,
+    Color? color,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              color: palette.textSecondary,
+              fontSize: 12,
+              fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
+            ),
+          ),
+          Text(
+            value,
+            style: TextStyle(
+              color: color ?? palette.textPrimary,
+              fontSize: isBold ? 14 : 12,
+              fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
+              fontFamily: 'Monospace',
+            ),
+          ),
+        ],
       ),
     );
   }

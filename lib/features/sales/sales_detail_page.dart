@@ -1,22 +1,21 @@
 import 'dart:ui';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/currency_formatter.dart';
+import '../../core/widgets/fiscal_period_selector.dart';
+import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../settings/settings_provider.dart';
 import 'sales_model.dart';
 import 'sales_provider.dart';
 import 'sales_quick_sheet.dart';
 
-/// 💰 販売・売上管理 詳細 ＆ 複合検索画面 (SalesDetailPage)
-///
-/// `spec_sales-v4.md` 確定仕様に100%準拠。
-/// - 月度切替 ＆ 6ステータスフィルタチップ
-/// - 発生主義売上高、着金額、未回収売掛金 KPI カード
-/// - 適格請求書PDFプレビュー起動・着金・一部入金登録ダイアログ (上限ガード付き)
-/// - 売上取消 (赤伝) ダイアログ (過年度ロックガード・取消理由必須)
+/// 💰 販売・売上管理 詳細一覧画面 (SalesDetailPage)
 class SalesDetailPage extends ConsumerStatefulWidget {
   const SalesDetailPage({super.key});
 
@@ -25,555 +24,898 @@ class SalesDetailPage extends ConsumerStatefulWidget {
 }
 
 class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
-  SalesStatus? _selectedStatusFilter;
   String _searchQuery = '';
-  late DateTime _selectedMonth;
-
-  @override
-  void initState() {
-    super.initState();
-    _selectedMonth = DateTime.now();
-  }
-
-  void _showPaymentDialog(BuildContext context, SalesRecord record, AppThemePalette palette) {
-    final remaining = record.remainingReceivableBalance;
-    final amountController = TextEditingController(text: remaining.toStringAsFixed(0));
-    final feeController = TextEditingController(text: '0');
-    final withholdingController = TextEditingController(text: '0');
-    final memoController = TextEditingController();
-    DateTime paidDate = DateTime.now();
-    bool isOverpayment = false;
-
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            final inputReceived = double.tryParse(amountController.text) ?? 0.0;
-            final inputFee = double.tryParse(feeController.text) ?? 0.0;
-            final inputWithholding = double.tryParse(withholdingController.text) ?? 0.0;
-            final inputSettled = inputReceived + inputFee + inputWithholding;
-
-            final isExceeding = inputSettled > remaining && !isOverpayment;
-
-            return AlertDialog(
-              backgroundColor: palette.card,
-              title: Text('💳 着金・一部入金登録', style: TextStyle(color: palette.textPrimary, fontSize: 16)),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('対象案件: \${record.title}', style: TextStyle(color: palette.textSecondary, fontSize: 12)),
-                    Text('現在の未回収残高: ¥\${NumberFormat(''#,###'').format(remaining)}', style: const TextStyle(color: AppColors.flightOrange, fontWeight: FontWeight.bold, fontSize: 13, fontFamily: 'Monospace')),
-                    const SizedBox(height: 12),
-
-                    TextField(
-                      controller: amountController,
-                      keyboardType: TextInputType.number,
-                      style: TextStyle(color: palette.textPrimary, fontSize: 13, fontFamily: 'Monospace'),
-                      decoration: const InputDecoration(labelText: '今回 口座着金額 (円) *', isDense: true),
-                      onChanged: (_) => setDialogState(() {}),
-                    ),
-                    const SizedBox(height: 8),
-
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: feeController,
-                            keyboardType: TextInputType.number,
-                            style: TextStyle(color: palette.textPrimary, fontSize: 12, fontFamily: 'Monospace'),
-                            decoration: const InputDecoration(labelText: '振込手数料 (円)', isDense: true),
-                            onChanged: (_) => setDialogState(() {}),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: withholdingController,
-                            keyboardType: TextInputType.number,
-                            style: TextStyle(color: palette.textPrimary, fontSize: 12, fontFamily: 'Monospace'),
-                            decoration: const InputDecoration(labelText: '源泉徴収控除 (円)', isDense: true),
-                            onChanged: (_) => setDialogState(() {}),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-
-                    if (isExceeding) ...[
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: AppColors.flightOrange.withOpacity(0.15),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: AppColors.flightOrange),
-                        ),
-                        child: Text(
-                          '⚠️ 請求残高 (¥\${NumberFormat(''#,###'').format(remaining)}) を超える消込額が入力されています',
-                          style: const TextStyle(color: AppColors.flightOrange, fontSize: 11, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          Checkbox(
-                            value: isOverpayment,
-                            activeColor: AppColors.flightOrange,
-                            onChanged: (val) => setDialogState(() => isOverpayment = val ?? false),
-                          ),
-                          Expanded(
-                            child: Text('過入金 (前受金計上) として登録を許可する', style: TextStyle(fontSize: 11, color: palette.textPrimary)),
-                          ),
-                        ],
-                      ),
-                    ],
-
-                    TextField(
-                      controller: memoController,
-                      style: TextStyle(color: palette.textPrimary, fontSize: 12),
-                      decoration: const InputDecoration(labelText: '入金メモ (任意)', isDense: true),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: Text('キャンセル', style: TextStyle(color: palette.textSecondary)),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.flightOrange),
-                  onPressed: isExceeding
-                      ? null
-                      : () {
-                          final entry = SalesPaymentEntry(
-                            id: 'PAY-\${DateTime.now().millisecondsSinceEpoch}',
-                            paidDate: paidDate,
-                            receivedAmount: inputReceived,
-                            transferFee: inputFee,
-                            withholdingTaxAmount: inputWithholding,
-                            memo: memoController.text.trim().isEmpty ? null : memoController.text.trim(),
-                          );
-                          ref.read(salesProvider.notifier).recordPayment(
-                                recordId: record.id,
-                                entry: entry,
-                                isOverpayment: isOverpayment,
-                              );
-                          Navigator.pop(ctx);
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('着金・消込を記録しました')),
-                          );
-                        },
-                  child: const Text('消込確定', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
-
-  void _showRedStubDialog(BuildContext context, SalesRecord record, AppThemePalette palette) {
-    final reasonController = TextEditingController();
-    DateTime cancelledAt = DateTime.now();
-
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        return AlertDialog(
-          backgroundColor: palette.card,
-          title: Text('🔴 売上取消 (赤伝発行)', style: TextStyle(color: palette.textPrimary, fontSize: 16)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('対象番号: \${record.displayCode}', style: TextStyle(color: palette.textSecondary, fontSize: 12)),
-              Text('取消対象額: ¥\${NumberFormat(''#,###'').format(record.totalClaimAmount)}', style: const TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold, fontSize: 13, fontFamily: 'Monospace')),
-              const SizedBox(height: 12),
-
-              TextField(
-                controller: reasonController,
-                style: TextStyle(color: palette.textPrimary, fontSize: 12),
-                decoration: const InputDecoration(
-                  labelText: '取消・赤伝発行の理由 * (必須)',
-                  isDense: true,
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              Text('赤伝計上日 (操作日原則):', style: TextStyle(color: palette.textSecondary, fontSize: 11)),
-              const SizedBox(height: 4),
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(side: BorderSide(color: palette.border)),
-                onPressed: () async {
-                  final dt = await showDatePicker(
-                    context: context,
-                    initialDate: cancelledAt,
-                    firstDate: DateTime(2023),
-                    lastDate: DateTime(2030),
-                  );
-                  if (dt != null) {
-                    cancelledAt = dt;
-                  }
-                },
-                child: Text(DateFormat('yyyy/MM/dd (E)', 'ja_JP').format(cancelledAt), style: TextStyle(color: palette.textPrimary, fontFamily: 'Monospace')),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text('キャンセル', style: TextStyle(color: palette.textSecondary)),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
-              onPressed: () {
-                final reason = reasonController.text.trim();
-                if (reason.isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('取消理由を入力してください')),
-                  );
-                  return;
-                }
-                ref.read(salesProvider.notifier).cancelSales(
-                      recordId: record.id,
-                      reason: reason,
-                      cancelledAt: cancelledAt,
-                    );
-                Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('売上取消 (赤伝) を処理しました')),
-                );
-              },
-              child: const Text('赤伝発行・確定', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-            ),
-          ],
-        );
-      },
-    );
-  }
+  SalesStatus? _selectedStatusFilter;
 
   @override
   Widget build(BuildContext context) {
-    final settingsState = ref.watch(settingsProvider);
-    final palette = AppThemePalette.fromMode(settingsState.themeMode);
-    final salesMap = ref.watch(salesProvider);
+    final palette = AppThemePalette.fromMode(
+      ref.watch(settingsProvider.select((s) => s.themeMode)),
+    );
+    final fiscalYear = ref.watch(selectedSalesFiscalYearProvider);
+    final fiscalEndMonth = ref.watch(effectiveFiscalEndMonthProvider);
+    final monthRange = ref.watch(selectedSalesMonthRangeProvider);
 
-    final monthStr = DateFormat('yyyy-MM').format(_selectedMonth);
-    final monthRecords = salesMap.values
-        .where((r) => !r.isDeleted && r.billingMonth == monthStr)
-        .toList();
+    // 上の 2x2 KPIカードは常に「選択中の年度全体」で集計
+    final fiscalYearRecords = ref.watch(fiscalYearSalesProvider);
+    // 下の明細一覧は「12ヶ月範囲指定バー」の絞り込み結果を使用
+    final periodRecords = ref.watch(periodFilteredSalesProvider);
 
-    // フィルタ適用
-    final filteredRecords = monthRecords.where((r) {
-      if (_selectedStatusFilter != null && r.salesStatus != _selectedStatusFilter) {
+    // KPI 集計（当年度累計）
+    double confirmedSales = 0.0; // 発生主義: billed + received
+    double outstandingReceivable = 0.0; // 売掛残高
+    double actualReceived = 0.0; // 着金額
+    double withholdingTotal = 0.0; // 源泉徴収累計
+
+    for (final r in fiscalYearRecords) {
+      if (r.salesStatus == SalesStatus.billed ||
+          r.salesStatus == SalesStatus.received) {
+        confirmedSales += r.totalClaimAmount;
+      }
+      if (r.salesStatus == SalesStatus.billed) {
+        outstandingReceivable += r.remainingReceivableBalance;
+      }
+      actualReceived += r.actualReceivedAmount;
+      withholdingTotal += r.withholdingTaxAmount;
+    }
+
+    // ステータス ＆ 伝票単位の文字列項目全般検索（品名・作業内容は除外）
+    final filteredRecords = periodRecords.where((r) {
+      if (_selectedStatusFilter != null &&
+          r.salesStatus != _selectedStatusFilter) {
         return false;
       }
-      if (_searchQuery.isNotEmpty) {
+      if (_searchQuery.trim().isNotEmpty) {
         final q = _searchQuery.toLowerCase();
         final matchTitle = r.title.toLowerCase().contains(q);
-        final matchClient = r.clientSnapshot.clientName.toLowerCase().contains(q);
+        final matchClient = r.clientSnapshot.clientName.toLowerCase().contains(
+          q,
+        );
+        final matchDept = r.clientSnapshot.departmentName
+            .toLowerCase()
+            .contains(q);
+        final matchContact = r.clientSnapshot.contactPerson
+            .toLowerCase()
+            .contains(q);
         final matchCode = r.displayCode.toLowerCase().contains(q);
-        return matchTitle || matchClient || matchCode;
+        final matchParentCode =
+            r.sourceEstimateDisplayCode?.toLowerCase().contains(q) ?? false;
+        final matchMemo = r.memo?.toLowerCase().contains(q) ?? false;
+        return matchTitle ||
+            matchClient ||
+            matchDept ||
+            matchContact ||
+            matchCode ||
+            matchParentCode ||
+            matchMemo;
       }
       return true;
     }).toList();
 
-    filteredRecords.sort((a, b) => b.issueDate.compareTo(a.issueDate));
-
-    // 今月のKPI集計
-    double billedTotal = 0.0;
-    double receivedTotal = 0.0;
-    double remainingTotal = 0.0;
-
-    for (final r in monthRecords) {
-      if (r.salesStatus == SalesStatus.billed || r.salesStatus == SalesStatus.received) {
-        billedTotal += r.totalClaimAmount;
-        receivedTotal += r.actualReceivedAmount;
-        remainingTotal += r.remainingReceivableBalance;
-      }
-    }
-
     return Scaffold(
       backgroundColor: palette.background,
-      appBar: AppBar(
-        title: const Text('💰 販売・売上管理 明細一覧', style: TextStyle(fontFamily: 'Monospace', fontSize: 16, fontWeight: FontWeight.bold)),
-        backgroundColor: palette.card,
-        elevation: 0,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.add_rounded, color: AppColors.flightOrange),
-            onPressed: () {
-              showModalBottomSheet(
-                context: context,
-                isScrollControlled: true,
-                backgroundColor: Colors.transparent,
-                builder: (context) => const SalesQuickSheet(),
-              );
-            },
+      body: CustomScrollView(
+        slivers: [
+          SliverAppBar(
+            pinned: true,
+            expandedHeight: 120,
+            backgroundColor: palette.card.withOpacity(0.85),
+            flexibleSpace: FlexibleSpaceBar(
+              titlePadding: const EdgeInsets.only(left: 16, bottom: 12),
+              title: Text(
+                '💰 販売・売上管理',
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  fontFamily: 'Monospace',
+                ),
+              ),
+            ),
+            actions: [
+              IconButton(
+                icon: const Icon(
+                  Icons.add_rounded,
+                  color: AppColors.flightOrange,
+                ),
+                tooltip: '新規作成',
+                onPressed: () {
+                  showModalBottomSheet(
+                    context: context,
+                    isScrollControlled: true,
+                    backgroundColor: Colors.transparent,
+                    builder: (context) => const SalesQuickSheet(),
+                  );
+                },
+              ),
+            ],
           ),
-        ],
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            // 1. 月度スライダー ＆ KPIサマリー
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              color: palette.card,
+
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // 1. 共通：対象年度セレクター ＆ 12ヶ月期間指定バー
+                  FiscalPeriodSelector(
+                    palette: palette,
+                    fiscalYear: fiscalYear,
+                    fiscalEndMonth: fiscalEndMonth,
+                    startMonthIndex: monthRange.start,
+                    endMonthIndex: monthRange.end,
+                    onFiscalYearChanged: (newYear) {
+                      ref.read(selectedSalesFiscalYearProvider.notifier).state =
+                          newYear;
+                      ref.read(selectedSalesMonthRangeProvider.notifier).state =
+                          (start: 0, end: 11);
+                    },
+                    onRangeChanged: (startIdx, endIdx) {
+                      ref.read(selectedSalesMonthRangeProvider.notifier).state =
+                          (start: startIdx, end: endIdx);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+
+                  // 2. KPI カード (当年度累計：売上高 / 売掛残高 / 着金額 / 源泉徴収)
+                  _buildKpiSection(
+                    palette,
+                    confirmedSales,
+                    outstandingReceivable,
+                    actualReceived,
+                    withholdingTotal,
+                  ),
+                  const SizedBox(height: 16),
+
+                  // 3. 検索バー ＆ ステータスフィルタチップ
+                  _buildSearchAndFilterSection(palette),
+                  const SizedBox(height: 12),
+
+                  // 4. 販売明細ヘッダー
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      IconButton(
-                        icon: const Icon(Icons.chevron_left_rounded),
-                        onPressed: () {
-                          setState(() {
-                            _selectedMonth = DateTime(_selectedMonth.year, _selectedMonth.month - 1, 1);
-                          });
-                        },
-                      ),
                       Text(
-                        DateFormat('yyyy年 MM月度', 'ja_JP').format(_selectedMonth),
-                        style: TextStyle(color: palette.textPrimary, fontSize: 15, fontWeight: FontWeight.bold, fontFamily: 'Monospace'),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.chevron_right_rounded),
-                        onPressed: () {
-                          setState(() {
-                            _selectedMonth = DateTime(_selectedMonth.year, _selectedMonth.month + 1, 1);
-                          });
-                        },
+                        '📋 販売・売上明細一覧 (${filteredRecords.length}件)',
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 8),
 
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _buildKpiTile(palette: palette, title: '売上高 (発生)', amount: '¥\${NumberFormat(''#,###'').format(billedTotal)}', color: palette.textPrimary),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: _buildKpiTile(palette: palette, title: '累計着金額', amount: '¥\${NumberFormat(''#,###'').format(receivedTotal)}', color: AppColors.successGreen),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: _buildKpiTile(palette: palette, title: '未回収売掛残高', amount: '¥\${NumberFormat(''#,###'').format(remainingTotal)}', color: AppColors.flightOrange),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-
-            // 2. ステータスフィルタチップ
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Row(
-                children: [
-                  FilterChip(
-                    label: const Text('すべて'),
-                    selected: _selectedStatusFilter == null,
-                    onSelected: (_) => setState(() => _selectedStatusFilter = null),
-                  ),
-                  const SizedBox(width: 6),
-                  ...SalesStatus.values.map((status) {
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: FilterChip(
-                        label: Text(status.label),
-                        selected: _selectedStatusFilter == status,
-                        onSelected: (selected) {
-                          setState(() {
-                            _selectedStatusFilter = selected ? status : null;
-                          });
-                        },
-                      ),
-                    );
-                  }),
-                ],
-              ),
-            ),
-
-            // 3. 明細カードリスト
-            Expanded(
-              child: filteredRecords.isEmpty
-                  ? Center(
+                  // 5. リスト描画
+                  if (filteredRecords.isEmpty)
+                    Container(
+                      padding: const EdgeInsets.all(32),
+                      alignment: Alignment.center,
                       child: Text(
-                        '該当する販売明細がありません',
-                        style: TextStyle(color: palette.textSecondary, fontSize: 13),
+                        '該当する販売明細はありません',
+                        style: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 12,
+                        ),
                       ),
                     )
-                  : ListView.builder(
-                      padding: const EdgeInsets.all(12),
+                  else
+                    ListView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
                       itemCount: filteredRecords.length,
                       itemBuilder: (context, index) {
-                        final record = filteredRecords[index];
-                        return _buildRecordCard(context, record, palette);
+                        return _buildRecordCard(
+                          palette,
+                          filteredRecords[index],
+                        );
                       },
                     ),
+                ],
+              ),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildKpiTile({
-    required AppThemePalette palette,
-    required String title,
-    required String amount,
-    required Color color,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: palette.background,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: palette.border, width: 0.8),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: TextStyle(color: palette.textSecondary, fontSize: 10)),
-          const SizedBox(height: 2),
-          Text(
-            amount,
-            style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.bold, fontFamily: 'Monospace'),
-            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),
     );
   }
 
-  Widget _buildRecordCard(BuildContext context, SalesRecord record, AppThemePalette palette) {
-    Color statusColor = palette.textSecondary;
-    if (record.salesStatus == SalesStatus.billed) statusColor = AppColors.flightOrange;
-    if (record.salesStatus == SalesStatus.received) statusColor = AppColors.successGreen;
-    if (record.salesStatus == SalesStatus.cancelled || record.salesStatus == SalesStatus.badDebt) statusColor = Colors.redAccent;
-
-    return Card(
-      color: palette.card,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: palette.border)),
-      margin: const EdgeInsets.only(bottom: 10),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _buildKpiSection(
+    AppThemePalette palette,
+    double confirmedSales,
+    double receivable,
+    double actualReceived,
+    double withholding,
+  ) {
+    return Column(
+      children: [
+        Row(
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: statusColor.withOpacity(0.15),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    record.salesStatus.label,
-                    style: TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.bold),
-                  ),
-                ),
-                Text(
-                  record.displayCode,
-                  style: TextStyle(color: palette.textSecondary, fontSize: 11, fontFamily: 'Monospace'),
-                ),
-              ],
+            Expanded(
+              child: _buildKpiCard(
+                palette,
+                '売上高 (当年度・発生主義)',
+                CurrencyFormatter.format(confirmedSales),
+                AppColors.flightOrange,
+              ),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _buildKpiCard(
+                palette,
+                '売掛金残高 (未回収)',
+                CurrencyFormatter.format(receivable),
+                receivable > 0 ? Colors.redAccent : palette.textPrimary,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: _buildKpiCard(
+                palette,
+                '着金額 (当年度・現金主義)',
+                CurrencyFormatter.format(actualReceived),
+                AppColors.successGreen,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _buildKpiCard(
+                palette,
+                '源泉徴収累計 (当年度)',
+                CurrencyFormatter.format(withholding),
+                palette.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
 
-            Text(
-              record.title,
-              style: TextStyle(color: palette.textPrimary, fontSize: 14, fontWeight: FontWeight.bold),
+  Widget _buildKpiCard(
+    AppThemePalette palette,
+    String label,
+    String value,
+    Color color,
+  ) {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: palette.card,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: palette.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(color: palette.textSecondary, fontSize: 10),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: TextStyle(
+              color: color,
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
+              fontFamily: 'Monospace',
             ),
-            Text(
-              '宛先: \${record.clientSnapshot.clientName}',
-              style: TextStyle(color: palette.textSecondary, fontSize: 11),
-            ),
-            const SizedBox(height: 8),
+          ),
+        ],
+      ),
+    );
+  }
 
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('入金予定日: \${DateFormat(''yyyy/MM/dd'').format(record.expectedPayDate)}', style: TextStyle(color: palette.textSecondary, fontSize: 10, fontFamily: 'Monospace')),
-                    if (record.remainingReceivableBalance > 0 && record.salesStatus == SalesStatus.billed)
-                      Text('未回収残額: ¥\${NumberFormat(''#,###'').format(record.remainingReceivableBalance)}', style: const TextStyle(color: AppColors.flightOrange, fontSize: 11, fontWeight: FontWeight.bold, fontFamily: 'Monospace')),
-                  ],
-                ),
-                Text(
-                  '¥\${NumberFormat(''#,###'').format(record.totalClaimAmount)}',
-                  style: const TextStyle(color: AppColors.flightOrange, fontSize: 16, fontWeight: FontWeight.bold, fontFamily: 'Monospace'),
-                ),
-              ],
+  Widget _buildSearchAndFilterSection(AppThemePalette palette) {
+    return Column(
+      children: [
+        TextField(
+          decoration: InputDecoration(
+            hintText: '件名・取引先・管理コード・メモで検索',
+            prefixIcon: const Icon(Icons.search_rounded, size: 18),
+            isDense: true,
+            filled: true,
+            fillColor: palette.card,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: BorderSide(color: palette.border),
             ),
-            const Divider(height: 16),
-
-            // 操作アクション行
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                if (record.salesStatus == SalesStatus.estimated || record.salesStatus == SalesStatus.ordered)
-                  ElevatedButton(
-                    style: ElevatedButton.styleFrom(backgroundColor: AppColors.flightOrange, padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6)),
-                    onPressed: () {
-                      ref.read(salesProvider.notifier).confirmBill(record.id);
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('適格請求書を発行・確定しました')));
+          ),
+          style: TextStyle(fontSize: 12, color: palette.textPrimary),
+          onChanged: (val) => setState(() => _searchQuery = val),
+        ),
+        const SizedBox(height: 8),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              FilterChip(
+                label: const Text('すべて'),
+                selected: _selectedStatusFilter == null,
+                onSelected: (_) => setState(() => _selectedStatusFilter = null),
+              ),
+              ...SalesStatus.values.map((st) {
+                return Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: FilterChip(
+                    label: Text(st.label),
+                    selected: _selectedStatusFilter == st,
+                    onSelected: (sel) {
+                      setState(() {
+                        _selectedStatusFilter = sel ? st : null;
+                      });
                     },
-                    child: const Text('請求確定', style: TextStyle(fontSize: 11, color: Colors.white)),
                   ),
+                );
+              }),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 
-                if (record.salesStatus == SalesStatus.billed) ...[
-                  OutlinedButton(
-                    style: OutlinedButton.styleFrom(side: const BorderSide(color: AppColors.successGreen)),
-                    onPressed: () => _showPaymentDialog(context, record, palette),
-                    child: const Text('着金・消込', style: TextStyle(fontSize: 11, color: AppColors.successGreen)),
+  Widget _buildRecordCard(AppThemePalette palette, SalesRecord record) {
+    Color statusColor = palette.textSecondary;
+    if (record.salesStatus == SalesStatus.billed) {
+      statusColor = AppColors.flightOrange;
+    }
+    if (record.salesStatus == SalesStatus.received) {
+      statusColor = AppColors.successGreen;
+    }
+    if (record.salesStatus == SalesStatus.cancelled) {
+      statusColor = Colors.grey;
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: palette.card,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color:
+              record.remainingReceivableBalance > 0 &&
+                  record.salesStatus == SalesStatus.billed
+              ? AppColors.flightOrange
+              : palette.border,
+          width: 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    record.displayCode,
+                    style: const TextStyle(
+                      fontFamily: 'Monospace',
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
-                  const SizedBox(width: 6),
-                  OutlinedButton(
-                    style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.redAccent)),
-                    onPressed: () => _showRedStubDialog(context, record, palette),
-                    child: const Text('売上取消', style: TextStyle(fontSize: 11, color: Colors.redAccent)),
-                  ),
+                  if (record.sourceEstimateDisplayCode != null) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.flightOrange.withOpacity(0.15),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        '親見積: ${record.sourceEstimateDisplayCode}',
+                        style: const TextStyle(
+                          color: AppColors.flightOrange,
+                          fontSize: 9,
+                          fontFamily: 'Monospace',
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
-
-                if (record.salesStatus == SalesStatus.received) ...[
-                  OutlinedButton(
-                    style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.redAccent)),
-                    onPressed: () => _showRedStubDialog(context, record, palette),
-                    child: const Text('取消 (赤伝)', style: TextStyle(fontSize: 11, color: Colors.redAccent)),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: statusColor.withOpacity(0.15),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  record.displayStatusLabel,
+                  style: TextStyle(
+                    color: statusColor,
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
                   ),
-                ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
 
-                const SizedBox(width: 6),
-                IconButton(
-                  icon: const Icon(Icons.edit_rounded, size: 18),
-                  tooltip: '編集',
+          Text(
+            record.title,
+            style: TextStyle(
+              color: palette.textPrimary,
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          Text(
+            '${record.clientSnapshot.clientName} ${record.clientSnapshot.honorific}',
+            style: TextStyle(color: palette.textSecondary, fontSize: 11),
+          ),
+          const SizedBox(height: 8),
+
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                record.invoiceDate != null
+                    ? '請求日: ${DateFormat('yyyy/MM/dd').format(record.invoiceDate!)}'
+                    : record.estimateDate != null
+                    ? '見積日: ${DateFormat('yyyy/MM/dd').format(record.estimateDate!)}'
+                    : '作成日: ${DateFormat('yyyy/MM/dd').format(record.createdAt)}',
+                style: TextStyle(
+                  color: palette.textSecondary,
+                  fontSize: 10,
+                  fontFamily: 'Monospace',
+                ),
+              ),
+              Text(
+                CurrencyFormatter.format(record.totalClaimAmount),
+                style: const TextStyle(
+                  color: AppColors.flightOrange,
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                  fontFamily: 'Monospace',
+                ),
+              ),
+            ],
+          ),
+          if (record.salesStatus == SalesStatus.billed &&
+              record.paymentHistory.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                '一部入金済 (残売掛金: ${CurrencyFormatter.format(record.remainingReceivableBalance)})',
+                style: const TextStyle(
+                  color: AppColors.flightOrange,
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  fontFamily: 'Monospace',
+                ),
+              ),
+            ),
+
+          const Divider(),
+
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: () {
+                  showModalBottomSheet(
+                    context: context,
+                    isScrollControlled: true,
+                    backgroundColor: Colors.transparent,
+                    builder: (context) => SalesQuickSheet(editRecord: record),
+                  );
+                },
+                child: const Text('編集', style: TextStyle(fontSize: 11)),
+              ),
+
+              if (record.isEstimateRecord)
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.flightOrange,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                  ),
                   onPressed: () {
+                    final draftInvoice = ref
+                        .read(salesRecordListProvider.notifier)
+                        .buildDraftInvoiceFromEstimate(record);
                     showModalBottomSheet(
                       context: context,
                       isScrollControlled: true,
                       backgroundColor: Colors.transparent,
-                      builder: (context) => SalesQuickSheet(initialRecord: record),
+                      builder: (context) => SalesQuickSheet(
+                        editRecord: draftInvoice,
+                        isNewFromEstimate: true,
+                      ),
                     );
                   },
+                  icon: const Icon(Icons.post_add_rounded, size: 14),
+                  label: const Text('請求作成', style: TextStyle(fontSize: 11)),
+                ),
+
+              if (record.salesStatus == SalesStatus.billed)
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.successGreen,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                  ),
+                  onPressed: () => _showPaymentDialog(record),
+                  icon: const Icon(Icons.monetization_on_rounded, size: 14),
+                  label: const Text('入金登録', style: TextStyle(fontSize: 11)),
+                ),
+
+              if (record.salesStatus.isCancellable)
+                PopupMenuButton<String>(
+                  icon: const Icon(Icons.more_vert_rounded, size: 18),
+                  onSelected: (val) {
+                    if (val == 'cancel') _showRedStubDialog(record);
+                    if (val == 'badDebt') _showBadDebtDialog(record);
+                    if (val == 'delete') _showDeleteConfirmDialog(record);
+                  },
+                  itemBuilder: (context) => [
+                    const PopupMenuItem(
+                      value: 'cancel',
+                      child: Text('売上取消 (赤伝)', style: TextStyle(fontSize: 12)),
+                    ),
+                    const PopupMenuItem(
+                      value: 'badDebt',
+                      child: Text('貸倒処理', style: TextStyle(fontSize: 12)),
+                    ),
+                    const PopupMenuItem(
+                      value: 'delete',
+                      child: Text(
+                        '削除 (論理削除)',
+                        style: TextStyle(fontSize: 12, color: Colors.red),
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showPaymentDialog(SalesRecord record) {
+    final palette = AppThemePalette.fromMode(
+      ref.read(settingsProvider.select((s) => s.themeMode)),
+    );
+    final remaining = record.remainingReceivableBalance;
+
+    final receivedController = TextEditingController(
+      text: remaining.toInt().toString(),
+    );
+    final feeController = TextEditingController(text: '0');
+    final withholdingController = TextEditingController(text: '0');
+    final discountController = TextEditingController(text: '0');
+    DateTime paidDate = DateTime.now();
+    bool markAsReceived = true;
+
+    showDialog(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final recAmt = double.tryParse(receivedController.text) ?? 0.0;
+          final feeAmt = double.tryParse(feeController.text) ?? 0.0;
+          final withAmt = double.tryParse(withholdingController.text) ?? 0.0;
+          final discAmt = double.tryParse(discountController.text) ?? 0.0;
+          final totalSettled = recAmt + feeAmt + withAmt + discAmt;
+
+          final isExceeded = totalSettled > remaining + 0.1;
+
+          return AlertDialog(
+            backgroundColor: palette.card,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            title: Text(
+              '💰 入金登録・消込 (${record.displayCode})',
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '請求残高: ${CurrencyFormatter.format(remaining)}',
+                    style: const TextStyle(
+                      fontFamily: 'Monospace',
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.flightOrange,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+
+                  OutlinedButton(
+                    onPressed: () async {
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: paidDate,
+                        firstDate: DateTime(2020),
+                        lastDate: DateTime(2030),
+                      );
+                      if (picked != null) {
+                        setDialogState(() => paidDate = picked);
+                      }
+                    },
+                    child: Text(
+                      '着金日: ${DateFormat('yyyy/MM/dd').format(paidDate)}',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+
+                  TextField(
+                    controller: receivedController,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: '口座着金額 (円)'),
+                    onChanged: (_) => setDialogState(() {}),
+                  ),
+                  TextField(
+                    controller: feeController,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: '差引振込手数料 (円)'),
+                    onChanged: (_) => setDialogState(() {}),
+                  ),
+                  TextField(
+                    controller: withholdingController,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: '源泉徴収天引き額 (円)',
+                    ),
+                    onChanged: (_) => setDialogState(() {}),
+                  ),
+                  TextField(
+                    controller: discountController,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: '値引き・調整額 (円)'),
+                    onChanged: (_) => setDialogState(() {}),
+                  ),
+                  const SizedBox(height: 8),
+
+                  Row(
+                    children: [
+                      Checkbox(
+                        value: markAsReceived,
+                        onChanged: (val) {
+                          setDialogState(() => markAsReceived = val ?? true);
+                        },
+                      ),
+                      const Text(
+                        '入金完了 (received) にする',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ],
+                  ),
+                  if (isExceeded)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 6),
+                      child: Text(
+                        '⚠️ 消込合計額が請求残高を超過しています',
+                        style: TextStyle(
+                          color: Colors.red,
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(
+                  'キャンセル',
+                  style: TextStyle(color: palette.textSecondary),
+                ),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.successGreen,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: isExceeded
+                    ? null
+                    : () async {
+                        final entry = SalesPaymentEntry(
+                          id: 'PAY-${DateTime.now().millisecondsSinceEpoch}',
+                          paidDate: paidDate,
+                          receivedAmount: recAmt,
+                          transferFee: feeAmt,
+                          withholdingTaxAmount: withAmt,
+                          discountAdjustment: discAmt,
+                        );
+                        await ref
+                            .read(salesRecordListProvider.notifier)
+                            .recordPayment(record.id, entry, markAsReceived);
+                        if (context.mounted) Navigator.pop(context);
+                      },
+                child: const Text('消込確定'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  void _showRedStubDialog(SalesRecord record) {
+    final palette = AppThemePalette.fromMode(
+      ref.read(settingsProvider.select((s) => s.themeMode)),
+    );
+    final reasonController = TextEditingController();
+    DateTime cancelledAt = DateTime.now();
+
+    showDialog(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          return AlertDialog(
+            backgroundColor: palette.card,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            title: Text(
+              '売上取消 (赤伝反対仕訳起票)',
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '対象管理コード: ${record.displayCode}',
+                  style: const TextStyle(fontFamily: 'Monospace', fontSize: 11),
+                ),
+                const SizedBox(height: 8),
+
+                OutlinedButton(
+                  onPressed: () async {
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: cancelledAt,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime(2030),
+                    );
+                    if (picked != null) {
+                      setDialogState(() => cancelledAt = picked);
+                    }
+                  },
+                  child: Text(
+                    '赤伝計上日: ${DateFormat('yyyy/MM/dd').format(cancelledAt)}',
+                  ),
+                ),
+                const SizedBox(height: 8),
+
+                TextField(
+                  controller: reasonController,
+                  decoration: const InputDecoration(
+                    labelText: '取消理由 (必須)',
+                    hintText: '例: 契約内容変更のため赤伝処理',
+                  ),
                 ),
               ],
             ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(
+                  'キャンセル',
+                  style: TextStyle(color: palette.textSecondary),
+                ),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.flightOrange,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () async {
+                  if (reasonController.text.trim().isEmpty) return;
+                  await ref
+                      .read(salesRecordListProvider.notifier)
+                      .cancelSales(
+                        record.id,
+                        reasonController.text.trim(),
+                        cancelledAt,
+                      );
+                  if (context.mounted) Navigator.pop(context);
+                },
+                child: const Text('赤伝を発行'),
+              ),
+            ],
+          );
+        },
       ),
     );
+  }
+
+  void _showBadDebtDialog(SalesRecord record) {
+    final palette = AppThemePalette.fromMode(
+      ref.read(settingsProvider.select((s) => s.themeMode)),
+    );
+    final reasonController = TextEditingController();
+
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: palette.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text(
+          '貸倒処理',
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: reasonController,
+              decoration: const InputDecoration(labelText: '貸倒理由'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(
+              'キャンセル',
+              style: TextStyle(color: palette.textSecondary),
+            ),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () async {
+              await ref
+                  .read(salesRecordListProvider.notifier)
+                  .markBadDebt(record.id, reasonController.text.trim());
+              if (context.mounted) Navigator.pop(context);
+            },
+            child: const Text('貸倒処理を実行'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showDeleteConfirmDialog(SalesRecord record) async {
+    final confirmed = await SohoConfirmDeleteDialog.show(
+      context,
+      title: '販売・売上明細の削除',
+      itemName: '${record.displayCode} / ${record.title}',
+      message: 'この明細をゴミ箱へ移動します（設定画面から復元可能です）。削除してよろしいですか？',
+    );
+    if (confirmed) {
+      await ref.read(salesRecordListProvider.notifier).deleteRecord(record.id);
+    }
   }
 }

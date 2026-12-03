@@ -1,37 +1,5 @@
-import 'package:intl/intl.dart';
-
-/// 🏢 全データモデル共通基底インターフェース (spec_core-v4.md BaseRecord 準拠)
-enum ApprovalStatus {
-  draft('draft', '下書き'),
-  pending('pending', '申請中'),
-  approved('approved', '承認済'),
-  rejected('rejected', '差戻し');
-
-  const ApprovalStatus(this.code, this.label);
-  final String code;
-  final String label;
-
-  factory ApprovalStatus.fromCode(String? code) {
-    return ApprovalStatus.values.firstWhere(
-      (e) => e.code == code,
-      orElse: () => ApprovalStatus.approved,
-    );
-  }
-}
-
-abstract class BaseRecord {
-  String get id; // 内部主キー (UUID v4 等)
-  String get displayCode; // 画面表示用シリアル (例: INV-20261201-01)
-  String get tenantId; // 組織・会社ID
-  String get userId; // 対象ユーザーID
-  ApprovalStatus get status; // 承認状態
-  String get createdBy; // 作成者ID
-  String get updatedBy; // 最終更新者ID
-  DateTime get createdAt; // 作成日時 (ISO8601)
-  DateTime get updatedAt; // 更新日時 (ISO8601)
-  int get version; // 楽観的ロック用バージョン
-  bool get isDeleted; // 論理削除フラグ
-}
+import 'package:flutter/foundation.dart';
+import '../../core/models/base_record.dart';
 
 /// 💰 販売6ステータス
 enum SalesStatus {
@@ -46,22 +14,20 @@ enum SalesStatus {
   final String code;
   final String label;
 
-  factory SalesStatus.fromCode(String? code) {
-    return SalesStatus.values.firstWhere(
-      (e) => e.code == code,
-      orElse: () => SalesStatus.estimated,
-    );
-  }
-
-  /// 取消ボタン（赤伝・取消仕訳作成）を表示可能なポジションか
   bool get isCancellable => this == SalesStatus.billed || this == SalesStatus.received;
 
-  /// 会計仕訳が起票されているステータスか
   bool get hasAccountingEntry =>
       this == SalesStatus.billed ||
       this == SalesStatus.received ||
       this == SalesStatus.cancelled ||
       this == SalesStatus.badDebt;
+
+  static SalesStatus fromCode(String? code) {
+    return SalesStatus.values.firstWhere(
+      (e) => e.code == code,
+      orElse: () => SalesStatus.estimated,
+    );
+  }
 }
 
 /// 💰 消費税区分
@@ -75,7 +41,7 @@ enum SalesTaxCategory {
   final String label;
   final double rate;
 
-  factory SalesTaxCategory.fromCode(String? code) {
+  static SalesTaxCategory fromCode(String? code) {
     return SalesTaxCategory.values.firstWhere(
       (e) => e.code == code,
       orElse: () => SalesTaxCategory.standard10,
@@ -92,7 +58,7 @@ enum TaxCalculationMode {
   final String code;
   final String label;
 
-  factory TaxCalculationMode.fromCode(String? code) {
+  static TaxCalculationMode fromCode(String? code) {
     return TaxCalculationMode.values.firstWhere(
       (e) => e.code == code,
       orElse: () => TaxCalculationMode.taxExcluded,
@@ -100,7 +66,7 @@ enum TaxCalculationMode {
   }
 }
 
-/// 💰 通貨 Enum (将来外貨拡張対応枠組み)
+/// 💰 通貨 Enum
 enum CurrencyType {
   jpy('JPY', '¥'),
   usd('USD', r'$');
@@ -109,7 +75,7 @@ enum CurrencyType {
   final String code;
   final String symbol;
 
-  factory CurrencyType.fromCode(String? code) {
+  static CurrencyType fromCode(String? code) {
     return CurrencyType.values.firstWhere(
       (e) => e.code == code,
       orElse: () => CurrencyType.jpy,
@@ -117,33 +83,16 @@ enum CurrencyType {
   }
 }
 
-/// 💳 振込手数料負担区分
-enum TransferFeeBearType {
-  buyer('buyer', '当方負担 (先方振込額から差引)'),
-  seller('seller', '先方負担 (満額着金想定)');
-
-  const TransferFeeBearType(this.code, this.label);
-  final String code;
-  final String label;
-
-  factory TransferFeeBearType.fromCode(String? code) {
-    return TransferFeeBearType.values.firstWhere(
-      (e) => e.code == code,
-      orElse: () => TransferFeeBearType.buyer,
-    );
-  }
-}
-
-/// 📄 販売明細行モデル (複数案件合算・出精値引き行・源泉徴収対応)
+/// 📄 販売明細行モデル
 class SalesItem {
-  final String id; // 行UUID
-  final String? taskPresetId; // 勤怠案件プリセットID (採算分析リンク用)
-  final String itemName; // 品目・作業内容
-  final double quantity; // 数量・工数
-  final String unit; // 単位 (式, 時間, 件, 月 等)
-  final double unitPrice; // 単価 (値引き時はマイナス値)
-  final SalesTaxCategory taxCategory; // 消費税区分 (10% / 8% / 0%)
-  final bool isWithholdingTarget; // 源泉徴収対象行フラグ
+  final String id;
+  final String? taskPresetId;
+  final String itemName;
+  final double quantity;
+  final String unit;
+  final double unitPrice;
+  final SalesTaxCategory taxCategory;
+  final bool isWithholdingTarget;
 
   SalesItem({
     required this.id,
@@ -156,7 +105,6 @@ class SalesItem {
     this.isWithholdingTarget = false,
   });
 
-  /// 行金額 (端数切り捨て)
   double get lineAmount => (quantity * unitPrice).floorToDouble();
 
   SalesItem copyWith({
@@ -204,15 +152,15 @@ class SalesItem {
       );
 }
 
-/// 🏢 発行者情報スナップショット (帳票PDF自社欄再現用テキスト凍結データ)
+/// 🏢 発行者情報スナップショット
 class IssuerSnapshot {
-  final String companyName; // 当時の会社名 / 屋号
-  final String postalCode; // 郵便番号
-  final String address; // 所在地
-  final String phoneNumber; // 電話番号
-  final String invoiceNumber; // 適格請求書発行事業者登録番号 (T+13桁)
-  final String bankAccountInfo; // 振込先口座情報テキスト
-  final String? companySealId; // 当時の印影画像参照ID (null時は印影枠非表示)
+  final String companyName;
+  final String postalCode;
+  final String address;
+  final String phoneNumber;
+  final String invoiceNumber;
+  final String bankAccountInfo;
+  final String? companySealId;
 
   IssuerSnapshot({
     required this.companyName,
@@ -245,16 +193,16 @@ class IssuerSnapshot {
       );
 }
 
-/// 🏢 取引先情報スナップショット (帳票PDF宛先欄再現用テキスト凍結データ)
+/// 🏢 取引先情報スナップショット
 class ClientSnapshot {
-  final String clientId; // 元の取引先マスタID (スポット宛先時は 'spot' または '')
-  final String clientName; // 当時の会社名 / 屋号・個人名
-  final String departmentName; // 部署名・役職名
-  final String contactPerson; // 担当者名
-  final String honorific; // 敬称 ('御中' / '様')
-  final String postalCode; // 当時の郵便番号
-  final String address; // 当時の所在地
-  final String email; // 送信先メールアドレス
+  final String clientId;
+  final String clientName;
+  final String departmentName;
+  final String contactPerson;
+  final String honorific;
+  final String postalCode;
+  final String address;
+  final String email;
 
   ClientSnapshot({
     required this.clientId,
@@ -267,7 +215,6 @@ class ClientSnapshot {
     this.email = '',
   });
 
-  /// マスタ紐付け済みか（スポット宛先でないか）の判定（再取得ボタン活性制御用）
   bool get hasLinkedMaster => clientId.trim().isNotEmpty && clientId != 'spot';
 
   Map<String, dynamic> toJson() => {
@@ -282,7 +229,7 @@ class ClientSnapshot {
       };
 
   factory ClientSnapshot.fromJson(Map<String, dynamic> json) => ClientSnapshot(
-        clientId: json['clientId'] as String? ?? 'spot',
+        clientId: json['clientId'] as String? ?? '',
         clientName: json['clientName'] as String? ?? '',
         departmentName: json['departmentName'] as String? ?? '',
         contactPerson: json['contactPerson'] as String? ?? '',
@@ -293,137 +240,15 @@ class ClientSnapshot {
       );
 }
 
-/// 🏢 取引先マスタモデル (ClientPreset)
-class ClientPreset {
-  final String id;
-  final String name;
-  final String departmentName;
-  final String contactPerson;
-  final String honorific;
-  final String postalCode;
-  final String address;
-  final String email;
-  final String defaultPaymentTerm; // 例: '当月末締め翌月末払い'
-  final TransferFeeBearType transferFeeBearType;
-  final bool defaultWithholdingTax; // 初期源泉徴収フラグ
-  final bool isDeleted;
-
-  ClientPreset({
-    required this.id,
-    required this.name,
-    this.departmentName = '',
-    this.contactPerson = '',
-    this.honorific = '御中',
-    this.postalCode = '',
-    this.address = '',
-    this.email = '',
-    this.defaultPaymentTerm = '当月末締め翌月末払い',
-    this.transferFeeBearType = TransferFeeBearType.buyer,
-    this.defaultWithholdingTax = false,
-    this.isDeleted = false,
-  });
-
-  ClientPreset copyWith({
-    String? id,
-    String? name,
-    String? departmentName,
-    String? contactPerson,
-    String? honorific,
-    String? postalCode,
-    String? address,
-    String? email,
-    String? defaultPaymentTerm,
-    TransferFeeBearType? transferFeeBearType,
-    bool? defaultWithholdingTax,
-    bool? isDeleted,
-  }) {
-    return ClientPreset(
-      id: id ?? this.id,
-      name: name ?? this.name,
-      departmentName: departmentName ?? this.departmentName,
-      contactPerson: contactPerson ?? this.contactPerson,
-      honorific: honorific ?? this.honorific,
-      postalCode: postalCode ?? this.postalCode,
-      address: address ?? this.address,
-      email: email ?? this.email,
-      defaultPaymentTerm: defaultPaymentTerm ?? this.defaultPaymentTerm,
-      transferFeeBearType: transferFeeBearType ?? this.transferFeeBearType,
-      defaultWithholdingTax: defaultWithholdingTax ?? this.defaultWithholdingTax,
-      isDeleted: isDeleted ?? this.isDeleted,
-    );
-  }
-
-  Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'departmentName': departmentName,
-        'contactPerson': contactPerson,
-        'honorific': honorific,
-        'postalCode': postalCode,
-        'address': address,
-        'email': email,
-        'defaultPaymentTerm': defaultPaymentTerm,
-        'transferFeeBearType': transferFeeBearType.code,
-        'defaultWithholdingTax': defaultWithholdingTax,
-        'isDeleted': isDeleted,
-      };
-
-  factory ClientPreset.fromJson(Map<String, dynamic> json) => ClientPreset(
-        id: json['id'] as String? ?? '',
-        name: json['name'] as String? ?? '',
-        departmentName: json['departmentName'] as String? ?? '',
-        contactPerson: json['contactPerson'] as String? ?? '',
-        honorific: json['honorific'] as String? ?? '御中',
-        postalCode: json['postalCode'] as String? ?? '',
-        address: json['address'] as String? ?? '',
-        email: json['email'] as String? ?? '',
-        defaultPaymentTerm: json['defaultPaymentTerm'] as String? ?? '当月末締め翌月末払い',
-        transferFeeBearType: TransferFeeBearType.fromCode(json['transferFeeBearType'] as String?),
-        defaultWithholdingTax: json['defaultWithholdingTax'] as bool? ?? false,
-        isDeleted: json['isDeleted'] as bool? ?? false,
-      );
-}
-
-/// 📅 複数月契約（月またぎ展開）の紐付け情報
-class ContractGroupInfo {
-  final String contractGroupId; // 親契約グループUUID（全月共通）
-  final int installmentIndex; // 第何回（例: 1, 2, 3）
-  final int totalInstallments; // 総回数（例: 3）
-  final double totalContractAmount; // 契約全体の総額（参考表示用）
-
-  ContractGroupInfo({
-    required this.contractGroupId,
-    required this.installmentIndex,
-    required this.totalInstallments,
-    required this.totalContractAmount,
-  });
-
-  String get progressLabel => '$installmentIndex/$totalInstallments回目';
-
-  Map<String, dynamic> toJson() => {
-        'contractGroupId': contractGroupId,
-        'installmentIndex': installmentIndex,
-        'totalInstallments': totalInstallments,
-        'totalContractAmount': totalContractAmount,
-      };
-
-  factory ContractGroupInfo.fromJson(Map<String, dynamic> json) => ContractGroupInfo(
-        contractGroupId: json['contractGroupId'] as String? ?? '',
-        installmentIndex: json['installmentIndex'] as int? ?? 1,
-        totalInstallments: json['totalInstallments'] as int? ?? 1,
-        totalContractAmount: (json['totalContractAmount'] as num?)?.toDouble() ?? 0.0,
-      );
-}
-
-/// 💳 一部入金・着金履歴モデル (分割入金消込・各回実発生ベース仕訳対応)
+/// 💳 一部入金・着金履歴モデル
 class SalesPaymentEntry {
-  final String id; // 入金履歴UUID
-  final DateTime paidDate; // 着金日
-  final double receivedAmount; // 口座着金額
-  final double withholdingTaxAmount; // この着金時に天引きされた源泉徴収税額
-  final double transferFee; // この着金時に差し引かれた振込手数料
-  final double discountAdjustment; // 出精値引き・雑損失調整額
-  final String? memo; // メモ
+  final String id;
+  final DateTime paidDate;
+  final double receivedAmount;
+  final double withholdingTaxAmount;
+  final double transferFee;
+  final double discountAdjustment;
+  final String? memo;
 
   SalesPaymentEntry({
     required this.id,
@@ -435,7 +260,6 @@ class SalesPaymentEntry {
     this.memo,
   });
 
-  /// この着金回で消し込まれた売掛金総額 (元本ベース)
   double get totalSettledReceivable =>
       receivedAmount + withholdingTaxAmount + transferFee + discountAdjustment;
 
@@ -449,27 +273,30 @@ class SalesPaymentEntry {
         'memo': memo,
       };
 
-  factory SalesPaymentEntry.fromJson(Map<String, dynamic> json) => SalesPaymentEntry(
+  factory SalesPaymentEntry.fromJson(Map<String, dynamic> json) =>
+      SalesPaymentEntry(
         id: json['id'] as String? ?? '',
         paidDate: json['paidDate'] != null
             ? DateTime.tryParse(json['paidDate'] as String) ?? DateTime.now()
             : DateTime.now(),
         receivedAmount: (json['receivedAmount'] as num?)?.toDouble() ?? 0.0,
-        withholdingTaxAmount: (json['withholdingTaxAmount'] as num?)?.toDouble() ?? 0.0,
+        withholdingTaxAmount:
+            (json['withholdingTaxAmount'] as num?)?.toDouble() ?? 0.0,
         transferFee: (json['transferFee'] as num?)?.toDouble() ?? 0.0,
-        discountAdjustment: (json['discountAdjustment'] as num?)?.toDouble() ?? 0.0,
+        discountAdjustment:
+            (json['discountAdjustment'] as num?)?.toDouble() ?? 0.0,
         memo: json['memo'] as String?,
       );
 }
 
-/// 🔒 販売監査ログ (電帳法・billed以降確定後の不可逆スナップショット)
+/// 🔒 販売監査ログ
 class SalesAuditLog {
-  final String id; // ログUUID
-  final DateTime timestamp; // 操作日時
-  final String operatorUserId; // 操作者ユーザーID
-  final String action; // 'confirmBill' / 'update' / 'statusChange' / 'cancel' / 'badDebt' / 'softDelete'
-  final Map<String, dynamic> snapshotBefore; // 変更前レコード全体JSON (明細・発行者・取引先情報含む)
-  final String? reason; // 訂正・取消・貸倒理由メモ
+  final String id;
+  final DateTime timestamp;
+  final String operatorUserId;
+  final String action;
+  final Map<String, dynamic> snapshotBefore;
+  final String? reason;
 
   SalesAuditLog({
     required this.id,
@@ -495,8 +322,9 @@ class SalesAuditLog {
             ? DateTime.tryParse(json['timestamp'] as String) ?? DateTime.now()
             : DateTime.now(),
         operatorUserId: json['operatorUserId'] as String? ?? 'owner',
-        action: json['action'] as String? ?? 'update',
-        snapshotBefore: Map<String, dynamic>.from(json['snapshotBefore'] as Map? ?? {}),
+        action: json['action'] as String? ?? '',
+        snapshotBefore:
+            Map<String, dynamic>.from(json['snapshotBefore'] as Map? ?? {}),
         reason: json['reason'] as String?,
       );
 }
@@ -504,65 +332,63 @@ class SalesAuditLog {
 /// 💰 販売・売上明細モデル (SalesRecord - BaseRecord V3 準拠)
 class SalesRecord implements BaseRecord {
   @override
-  final String id; // 内部UUID
+  final String id;
   @override
-  final String displayCode; // 管理コード (例: INV-20261201-01)
+  final String displayCode;
   @override
-  final String tenantId; // 組織ID
+  final String tenantId;
   @override
-  final String userId; // 所有ユーザーID
+  final String userId;
   @override
-  final ApprovalStatus status; // 承認ステータス
+  final ApprovalStatus status;
   @override
-  final String createdBy; // 作成者ID
+  final String createdBy;
   @override
-  final String updatedBy; // 最終更新者ID
+  final String updatedBy;
   @override
-  final DateTime createdAt; // 作成日時
+  final DateTime createdAt;
   @override
-  final DateTime updatedAt; // 最終更新日時
+  final DateTime updatedAt;
   @override
-  final int version; // バージョン番号
+  final int version;
   @override
-  final bool isDeleted; // 論理削除フラグ
+  final bool isDeleted;
 
-  final String clientId; // 取引先ID (集計インデックス用、スポット時は 'spot')
-  final ClientSnapshot clientSnapshot; // 取引先情報スナップショット (帳票宛先再現用)
-  final String title; // 件名・案件タイトル
-  final List<SalesItem> items; // 複数明細行リスト
-  final TaxCalculationMode taxMode; // 外税 / 内税モード
+  final String clientId;
+  final ClientSnapshot clientSnapshot;
+  final String title;
+  final List<SalesItem> items;
+  final TaxCalculationMode taxMode;
 
-  // 契約紐付け情報 (単発時は null)
-  final ContractGroupInfo? contractGroupInfo; // 複数月分割契約グループ情報
-  final String? recurringMasterId; // 定期売上マスタID (毎月同額自動起票時)
+  final String? sourceEstimateId;
+  final String? sourceEstimateDisplayCode;
 
-  // 集計スナップショット金額
-  final double subtotalAmount; // 税抜合計金額
-  final double taxAmount; // 消費税合計金額 (税率別集計端数処理済)
-  final double withholdingTaxAmount; // 源泉徴収税予定額 (純税抜小計ベース自動天引き計算)
-  final double totalClaimAmount; // 最終差引請求額 (税抜 + 消費税 - 源泉徴収予定額)
+  final double subtotalAmount;
+  final double taxAmount;
+  final double withholdingTaxAmount;
+  final double totalClaimAmount;
 
-  // 外貨対応枠組み (初期は JPY / 1.0 固定)
-  final CurrencyType currency; // 通貨 (JPY / USD)
-  final double exchangeRate; // 請求時為替レート
-  final double amountInBaseCurrency; // 円換算確定額 (JPY)
-  final double exchangeGainLoss; // 着金時為替差損益 (JPY)
+  final CurrencyType currency;
+  final double exchangeRate;
+  final double amountInBaseCurrency;
+  final double exchangeGainLoss;
 
-  // 日付・消込・ステータス
-  final String billingMonth; // 計上対象月 (YYYY-MM)
-  final DateTime issueDate; // 見積日 / 請求書発行日
-  final DateTime expectedPayDate; // 後ろ倒し補正後入金予定日
-  final List<SalesPaymentEntry> paymentHistory; // 入金履歴 (一部入金・分割消込対応)
-  final DateTime? actualPayDate; // 最終着金日
-  final double actualReceivedAmount; // 累計口座着金額
-  final double transferFee; // 累計振込手数料
-  final SalesStatus salesStatus; // 6ステップステータス
-  final DateTime? cancelledAt; // 取消日 / 貸倒日 (赤伝・貸倒仕訳起票日・操作日原則・過年度ロック対象)
+  final String billingMonth;
+  final DateTime? contractStartDate;
+  final DateTime? contractEndDate;
+  final DateTime? estimateDate;
+  final DateTime? invoiceDate;
+  final DateTime? expectedPayDate;
+  final List<SalesPaymentEntry> paymentHistory;
+  final DateTime? actualPayDate;
+  final double actualReceivedAmount;
+  final double transferFee;
+  final SalesStatus salesStatus;
+  final DateTime? cancelledAt;
 
-  // 帳票再現・監査履歴
-  final IssuerSnapshot? issuerSnapshot; // 発行時点の自社情報・印影参照スナップショット
-  final List<SalesAuditLog> auditLogs; // billed以降確定後の不可逆監査履歴
-  final String? memo; // 備考・帳票記載メモ
+  final IssuerSnapshot? issuerSnapshot;
+  final List<SalesAuditLog> auditLogs;
+  final String? memo;
 
   SalesRecord({
     required this.id,
@@ -581,19 +407,22 @@ class SalesRecord implements BaseRecord {
     required this.title,
     required this.items,
     this.taxMode = TaxCalculationMode.taxExcluded,
-    this.contractGroupInfo,
-    this.recurringMasterId,
-    double? subtotalAmount,
-    double? taxAmount,
-    double? withholdingTaxAmount,
-    double? totalClaimAmount,
+    this.sourceEstimateId,
+    this.sourceEstimateDisplayCode,
+    required this.subtotalAmount,
+    required this.taxAmount,
+    this.withholdingTaxAmount = 0.0,
+    required this.totalClaimAmount,
     this.currency = CurrencyType.jpy,
     this.exchangeRate = 1.0,
     double? amountInBaseCurrency,
     this.exchangeGainLoss = 0.0,
     required this.billingMonth,
-    required this.issueDate,
-    required this.expectedPayDate,
+    this.contractStartDate,
+    this.contractEndDate,
+    this.estimateDate,
+    this.invoiceDate,
+    this.expectedPayDate,
     List<SalesPaymentEntry>? paymentHistory,
     this.actualPayDate,
     this.actualReceivedAmount = 0.0,
@@ -605,97 +434,46 @@ class SalesRecord implements BaseRecord {
     this.memo,
   })  : createdAt = createdAt ?? DateTime.now(),
         updatedAt = updatedAt ?? DateTime.now(),
-        paymentHistory = paymentHistory ?? [],
-        auditLogs = auditLogs ?? [],
-        subtotalAmount = subtotalAmount ?? calculateSubtotal(items, taxMode),
-        taxAmount = taxAmount ?? calculateTaxAmount(items, taxMode),
-        withholdingTaxAmount = withholdingTaxAmount ?? calculateWithholdingTaxAmount(items, taxMode),
-        totalClaimAmount = totalClaimAmount ??
-            calculateTotalClaim(items, taxMode),
         amountInBaseCurrency = amountInBaseCurrency ??
-            ((currency == CurrencyType.usd)
-                ? (totalClaimAmount ?? calculateTotalClaim(items, taxMode)) * exchangeRate
-                : (totalClaimAmount ?? calculateTotalClaim(items, taxMode)));
+            (currency == CurrencyType.usd
+                ? totalClaimAmount * exchangeRate
+                : totalClaimAmount),
+        paymentHistory = paymentHistory ?? [],
+        auditLogs = auditLogs ?? [];
 
-  /// 累計消込済み売掛金総額 (元本ベース)
-  double get totalSettledReceivableAmount {
-    double total = 0.0;
-    for (final p in paymentHistory) {
-      total += p.totalSettledReceivable;
-    }
-    return total;
-  }
+  /// 見積レコード判定
+  bool get isEstimateRecord =>
+      sourceEstimateId == null &&
+      (salesStatus == SalesStatus.estimated ||
+          salesStatus == SalesStatus.ordered) &&
+      invoiceDate == null;
 
-  /// 残売掛金 (未回収残高)
-  double get remainingReceivableBalance => (totalClaimAmount - totalSettledReceivableAmount).clamp(0.0, double.infinity);
-
-  /// 完済しているか
-  bool get isFullyPaid => remainingReceivableBalance <= 0 && paymentHistory.isNotEmpty;
-
-  /// 税抜小計計算 (内税時は税率で割り戻し)
-  static double calculateSubtotal(List<SalesItem> items, TaxCalculationMode mode) {
-    double sum = 0.0;
-    for (final item in items) {
-      final lineRaw = item.lineAmount;
-      if (mode == TaxCalculationMode.taxIncluded && item.taxCategory.rate > 0) {
-        sum += (lineRaw / (1.0 + item.taxCategory.rate)).floorToDouble();
-      } else {
-        sum += lineRaw;
-      }
-    }
-    return sum;
-  }
-
-  /// 税率別端数処理 (1回切り捨て) 消費税額計算
-  static double calculateTaxAmount(List<SalesItem> items, TaxCalculationMode mode) {
-    Map<SalesTaxCategory, double> rateSubtotals = {};
-    for (final item in items) {
-      final lineRaw = item.lineAmount;
-      double netAmount = lineRaw;
-      if (mode == TaxCalculationMode.taxIncluded && item.taxCategory.rate > 0) {
-        netAmount = (lineRaw / (1.0 + item.taxCategory.rate)).floorToDouble();
-      }
-      rateSubtotals[item.taxCategory] = (rateSubtotals[item.taxCategory] ?? 0.0) + netAmount;
-    }
-
-    double totalTax = 0.0;
-    rateSubtotals.forEach((cat, netSubtotal) {
-      if (cat.rate > 0) {
-        totalTax += (netSubtotal * cat.rate).floorToDouble();
-      }
-    });
-    return totalTax;
-  }
-
-  /// 純税抜小計ベース 源泉徴収税額計算 (復興特別所得税含む)
-  static double calculateWithholdingTaxAmount(List<SalesItem> items, TaxCalculationMode mode) {
-    double withholdingNetSubtotal = 0.0;
-    for (final item in items) {
-      if (!item.isWithholdingTarget) continue;
-      final lineRaw = item.lineAmount;
-      double netAmount = lineRaw;
-      if (mode == TaxCalculationMode.taxIncluded && item.taxCategory.rate > 0) {
-        netAmount = (lineRaw / (1.0 + item.taxCategory.rate)).floorToDouble();
-      }
-      withholdingNetSubtotal += netAmount;
-    }
-
-    if (withholdingNetSubtotal <= 0) return 0.0;
-
-    if (withholdingNetSubtotal <= 1000000) {
-      return (withholdingNetSubtotal * 0.1021).floorToDouble();
-    } else {
-      final excess = withholdingNetSubtotal - 1000000;
-      return ((excess * 0.2042) + 102100).floorToDouble();
+  /// レコード種別に応じた画面表示用ステータスラベル
+  String get displayStatusLabel {
+    switch (salesStatus) {
+      case SalesStatus.estimated:
+        return '見積中';
+      case SalesStatus.ordered:
+        return isEstimateRecord ? '受注済' : '請求待ち';
+      case SalesStatus.billed:
+        return '請求済';
+      case SalesStatus.received:
+        return '入金完了';
+      case SalesStatus.cancelled:
+        return '取消済';
+      case SalesStatus.badDebt:
+        return '貸倒済';
     }
   }
 
-  /// 最終差引請求額 (税抜 + 消費税 - 源泉徴収予定額)
-  static double calculateTotalClaim(List<SalesItem> items, TaxCalculationMode mode) {
-    final sub = calculateSubtotal(items, mode);
-    final tax = calculateTaxAmount(items, mode);
-    final withTax = calculateWithholdingTaxAmount(items, mode);
-    return sub + tax - withTax;
+  /// 残売掛金額 (一部入金時の未回収残高: 税込総額ベース)
+  double get remainingReceivableBalance {
+    final grossTotal = subtotalAmount + taxAmount;
+    final settledTotal = paymentHistory.fold<double>(
+      0.0,
+      (sum, entry) => sum + entry.totalSettledReceivable,
+    );
+    return (grossTotal - settledTotal).clamp(0.0, double.infinity);
   }
 
   SalesRecord copyWith({
@@ -715,8 +493,8 @@ class SalesRecord implements BaseRecord {
     String? title,
     List<SalesItem>? items,
     TaxCalculationMode? taxMode,
-    ContractGroupInfo? contractGroupInfo,
-    String? recurringMasterId,
+    String? sourceEstimateId,
+    String? sourceEstimateDisplayCode,
     double? subtotalAmount,
     double? taxAmount,
     double? withholdingTaxAmount,
@@ -726,7 +504,10 @@ class SalesRecord implements BaseRecord {
     double? amountInBaseCurrency,
     double? exchangeGainLoss,
     String? billingMonth,
-    DateTime? issueDate,
+    DateTime? contractStartDate,
+    DateTime? contractEndDate,
+    DateTime? estimateDate,
+    DateTime? invoiceDate,
     DateTime? expectedPayDate,
     List<SalesPaymentEntry>? paymentHistory,
     DateTime? actualPayDate,
@@ -747,7 +528,7 @@ class SalesRecord implements BaseRecord {
       createdBy: createdBy ?? this.createdBy,
       updatedBy: updatedBy ?? this.updatedBy,
       createdAt: createdAt ?? this.createdAt,
-      updatedAt: updatedAt ?? this.updatedAt,
+      updatedAt: updatedAt ?? DateTime.now(),
       version: version ?? (this.version + 1),
       isDeleted: isDeleted ?? this.isDeleted,
       clientId: clientId ?? this.clientId,
@@ -755,8 +536,9 @@ class SalesRecord implements BaseRecord {
       title: title ?? this.title,
       items: items ?? List.from(this.items),
       taxMode: taxMode ?? this.taxMode,
-      contractGroupInfo: contractGroupInfo ?? this.contractGroupInfo,
-      recurringMasterId: recurringMasterId ?? this.recurringMasterId,
+      sourceEstimateId: sourceEstimateId ?? this.sourceEstimateId,
+      sourceEstimateDisplayCode:
+          sourceEstimateDisplayCode ?? this.sourceEstimateDisplayCode,
       subtotalAmount: subtotalAmount ?? this.subtotalAmount,
       taxAmount: taxAmount ?? this.taxAmount,
       withholdingTaxAmount: withholdingTaxAmount ?? this.withholdingTaxAmount,
@@ -766,7 +548,10 @@ class SalesRecord implements BaseRecord {
       amountInBaseCurrency: amountInBaseCurrency ?? this.amountInBaseCurrency,
       exchangeGainLoss: exchangeGainLoss ?? this.exchangeGainLoss,
       billingMonth: billingMonth ?? this.billingMonth,
-      issueDate: issueDate ?? this.issueDate,
+      contractStartDate: contractStartDate ?? this.contractStartDate,
+      contractEndDate: contractEndDate ?? this.contractEndDate,
+      estimateDate: estimateDate ?? this.estimateDate,
+      invoiceDate: invoiceDate ?? this.invoiceDate,
       expectedPayDate: expectedPayDate ?? this.expectedPayDate,
       paymentHistory: paymentHistory ?? List.from(this.paymentHistory),
       actualPayDate: actualPayDate ?? this.actualPayDate,
@@ -797,8 +582,8 @@ class SalesRecord implements BaseRecord {
         'title': title,
         'items': items.map((i) => i.toJson()).toList(),
         'taxMode': taxMode.code,
-        'contractGroupInfo': contractGroupInfo?.toJson(),
-        'recurringMasterId': recurringMasterId,
+        'sourceEstimateId': sourceEstimateId,
+        'sourceEstimateDisplayCode': sourceEstimateDisplayCode,
         'subtotalAmount': subtotalAmount,
         'taxAmount': taxAmount,
         'withholdingTaxAmount': withholdingTaxAmount,
@@ -808,8 +593,11 @@ class SalesRecord implements BaseRecord {
         'amountInBaseCurrency': amountInBaseCurrency,
         'exchangeGainLoss': exchangeGainLoss,
         'billingMonth': billingMonth,
-        'issueDate': issueDate.toIso8601String(),
-        'expectedPayDate': expectedPayDate.toIso8601String(),
+        'contractStartDate': contractStartDate?.toIso8601String(),
+        'contractEndDate': contractEndDate?.toIso8601String(),
+        'estimateDate': estimateDate?.toIso8601String(),
+        'invoiceDate': invoiceDate?.toIso8601String(),
+        'expectedPayDate': expectedPayDate?.toIso8601String(),
         'paymentHistory': paymentHistory.map((p) => p.toJson()).toList(),
         'actualPayDate': actualPayDate?.toIso8601String(),
         'actualReceivedAmount': actualReceivedAmount,
@@ -821,215 +609,7 @@ class SalesRecord implements BaseRecord {
         'memo': memo,
       };
 
-  factory SalesRecord.fromJson(Map<String, dynamic> json) {
-    final itemsList = (json['items'] as List?)
-            ?.map((i) => SalesItem.fromJson(Map<String, dynamic>.from(i as Map)))
-            .toList() ??
-        [];
-    final taxMode = TaxCalculationMode.fromCode(json['taxMode'] as String?);
-
-    return SalesRecord(
-      id: json['id'] as String? ?? '',
-      displayCode: json['displayCode'] as String? ?? '',
-      tenantId: json['tenantId'] as String? ?? 'default-tenant',
-      userId: json['userId'] as String? ?? 'owner',
-      status: ApprovalStatus.fromCode(json['status'] as String?),
-      createdBy: json['createdBy'] as String? ?? 'owner',
-      updatedBy: json['updatedBy'] as String? ?? 'owner',
-      createdAt: json['createdAt'] != null
-          ? DateTime.tryParse(json['createdAt'] as String) ?? DateTime.now()
-          : DateTime.now(),
-      updatedAt: json['updatedAt'] != null
-          ? DateTime.tryParse(json['updatedAt'] as String) ?? DateTime.now()
-          : DateTime.now(),
-      version: json['version'] as int? ?? 1,
-      isDeleted: json['isDeleted'] as bool? ?? false,
-      clientId: json['clientId'] as String? ?? 'spot',
-      clientSnapshot: ClientSnapshot.fromJson(
-        Map<String, dynamic>.from(json['clientSnapshot'] as Map? ?? {}),
-      ),
-      title: json['title'] as String? ?? '',
-      items: itemsList,
-      taxMode: taxMode,
-      contractGroupInfo: json['contractGroupInfo'] != null
-          ? ContractGroupInfo.fromJson(Map<String, dynamic>.from(json['contractGroupInfo'] as Map))
-          : null,
-      recurringMasterId: json['recurringMasterId'] as String?,
-      subtotalAmount: (json['subtotalAmount'] as num?)?.toDouble(),
-      taxAmount: (json['taxAmount'] as num?)?.toDouble(),
-      withholdingTaxAmount: (json['withholdingTaxAmount'] as num?)?.toDouble(),
-      totalClaimAmount: (json['totalClaimAmount'] as num?)?.toDouble(),
-      currency: CurrencyType.fromCode(json['currency'] as String?),
-      exchangeRate: (json['exchangeRate'] as num?)?.toDouble() ?? 1.0,
-      amountInBaseCurrency: (json['amountInBaseCurrency'] as num?)?.toDouble(),
-      exchangeGainLoss: (json['exchangeGainLoss'] as num?)?.toDouble() ?? 0.0,
-      billingMonth: json['billingMonth'] as String? ?? DateFormat('yyyy-MM').format(DateTime.now()),
-      issueDate: json['issueDate'] != null
-          ? DateTime.tryParse(json['issueDate'] as String) ?? DateTime.now()
-          : DateTime.now(),
-      expectedPayDate: json['expectedPayDate'] != null
-          ? DateTime.tryParse(json['expectedPayDate'] as String) ?? DateTime.now()
-          : DateTime.now(),
-      paymentHistory: (json['paymentHistory'] as List?)
-              ?.map((p) => SalesPaymentEntry.fromJson(Map<String, dynamic>.from(p as Map)))
-              .toList() ??
-          [],
-      actualPayDate: json['actualPayDate'] != null
-          ? DateTime.tryParse(json['actualPayDate'] as String)
-          : null,
-      actualReceivedAmount: (json['actualReceivedAmount'] as num?)?.toDouble() ?? 0.0,
-      transferFee: (json['transferFee'] as num?)?.toDouble() ?? 0.0,
-      salesStatus: SalesStatus.fromCode(json['salesStatus'] as String?),
-      cancelledAt: json['cancelledAt'] != null
-          ? DateTime.tryParse(json['cancelledAt'] as String)
-          : null,
-      issuerSnapshot: json['issuerSnapshot'] != null
-          ? IssuerSnapshot.fromJson(Map<String, dynamic>.from(json['issuerSnapshot'] as Map))
-          : null,
-      auditLogs: (json['auditLogs'] as List?)
-              ?.map((a) => SalesAuditLog.fromJson(Map<String, dynamic>.from(a as Map)))
-              .toList() ??
-          [],
-      memo: json['memo'] as String?,
-    );
-  }
-}
-
-/// 📅 定期売上マスタモデル (RecurringSalesMaster - 毎月同額自動起票用)
-class RecurringSalesMaster implements BaseRecord {
-  @override
-  final String id;
-  @override
-  final String displayCode;
-  @override
-  final String tenantId;
-  @override
-  final String userId;
-  @override
-  final ApprovalStatus status;
-  @override
-  final String createdBy;
-  @override
-  final String updatedBy;
-  @override
-  final DateTime createdAt;
-  @override
-  final DateTime updatedAt;
-  @override
-  final int version;
-  @override
-  final bool isDeleted;
-
-  final String title; // 契約件名
-  final String clientId; // 取引先ID
-  final ClientSnapshot clientSnapshot; // 取引先スナップショット
-  final List<SalesItem> items; // 明細行テンプレート
-  final TaxCalculationMode taxMode; // 外税/内税
-  final int issueDay; // 毎月起票日 (1〜28)
-  final bool isMonthEnd; // 当月末日フラグ
-  final SalesStatus initialStatus; // 起票時初期ステータス (ordered / billed)
-  final bool isActive; // 有効スイッチ
-  final DateTime? lastCreatedMonth; // 最終起票年月
-
-  RecurringSalesMaster({
-    required this.id,
-    required this.displayCode,
-    this.tenantId = 'default-tenant',
-    this.userId = 'owner',
-    this.status = ApprovalStatus.approved,
-    this.createdBy = 'owner',
-    this.updatedBy = 'owner',
-    DateTime? createdAt,
-    DateTime? updatedAt,
-    this.version = 1,
-    this.isDeleted = false,
-    required this.title,
-    required this.clientId,
-    required this.clientSnapshot,
-    required this.items,
-    this.taxMode = TaxCalculationMode.taxExcluded,
-    this.issueDay = 1,
-    this.isMonthEnd = false,
-    this.initialStatus = SalesStatus.ordered,
-    this.isActive = true,
-    this.lastCreatedMonth,
-  })  : createdAt = createdAt ?? DateTime.now(),
-        updatedAt = updatedAt ?? DateTime.now();
-
-
-  RecurringSalesMaster copyWith({
-    String? id,
-    String? displayCode,
-    String? tenantId,
-    String? userId,
-    ApprovalStatus? status,
-    String? createdBy,
-    String? updatedBy,
-    DateTime? createdAt,
-    DateTime? updatedAt,
-    int? version,
-    bool? isDeleted,
-    String? title,
-    String? clientId,
-    ClientSnapshot? clientSnapshot,
-    List<SalesItem>? items,
-    TaxCalculationMode? taxMode,
-    int? issueDay,
-    bool? isMonthEnd,
-    SalesStatus? initialStatus,
-    bool? isActive,
-    DateTime? lastCreatedMonth,
-  }) {
-    return RecurringSalesMaster(
-      id: id ?? this.id,
-      displayCode: displayCode ?? this.displayCode,
-      tenantId: tenantId ?? this.tenantId,
-      userId: userId ?? this.userId,
-      status: status ?? this.status,
-      createdBy: createdBy ?? this.createdBy,
-      updatedBy: updatedBy ?? this.updatedBy,
-      createdAt: createdAt ?? this.createdAt,
-      updatedAt: updatedAt ?? DateTime.now(),
-      version: version ?? (this.version + 1),
-      isDeleted: isDeleted ?? this.isDeleted,
-      title: title ?? this.title,
-      clientId: clientId ?? this.clientId,
-      clientSnapshot: clientSnapshot ?? this.clientSnapshot,
-      items: items ?? List.from(this.items),
-      taxMode: taxMode ?? this.taxMode,
-      issueDay: issueDay ?? this.issueDay,
-      isMonthEnd: isMonthEnd ?? this.isMonthEnd,
-      initialStatus: initialStatus ?? this.initialStatus,
-      isActive: isActive ?? this.isActive,
-      lastCreatedMonth: lastCreatedMonth ?? this.lastCreatedMonth,
-    );
-  }
-
-  Map<String, dynamic> toJson() => {
-        'id': id,
-        'displayCode': displayCode,
-        'tenantId': tenantId,
-        'userId': userId,
-        'status': status.code,
-        'createdBy': createdBy,
-        'updatedBy': updatedBy,
-        'createdAt': createdAt.toIso8601String(),
-        'updatedAt': updatedAt.toIso8601String(),
-        'version': version,
-        'isDeleted': isDeleted,
-        'title': title,
-        'clientId': clientId,
-        'clientSnapshot': clientSnapshot.toJson(),
-        'items': items.map((i) => i.toJson()).toList(),
-        'taxMode': taxMode.code,
-        'issueDay': issueDay,
-        'isMonthEnd': isMonthEnd,
-        'initialStatus': initialStatus.code,
-        'isActive': isActive,
-        'lastCreatedMonth': lastCreatedMonth?.toIso8601String(),
-      };
-
-  factory RecurringSalesMaster.fromJson(Map<String, dynamic> json) => RecurringSalesMaster(
+  factory SalesRecord.fromJson(Map<String, dynamic> json) => SalesRecord(
         id: json['id'] as String? ?? '',
         displayCode: json['displayCode'] as String? ?? '',
         tenantId: json['tenantId'] as String? ?? 'default-tenant',
@@ -1045,23 +625,173 @@ class RecurringSalesMaster implements BaseRecord {
             : DateTime.now(),
         version: json['version'] as int? ?? 1,
         isDeleted: json['isDeleted'] as bool? ?? false,
-        title: json['title'] as String? ?? '',
         clientId: json['clientId'] as String? ?? 'spot',
         clientSnapshot: ClientSnapshot.fromJson(
           Map<String, dynamic>.from(json['clientSnapshot'] as Map? ?? {}),
         ),
+        title: json['title'] as String? ?? '',
         items: (json['items'] as List?)
                 ?.map((i) => SalesItem.fromJson(Map<String, dynamic>.from(i as Map)))
                 .toList() ??
             [],
         taxMode: TaxCalculationMode.fromCode(json['taxMode'] as String?),
-        issueDay: json['issueDay'] as int? ?? 1,
-        isMonthEnd: json['isMonthEnd'] as bool? ?? false,
-        initialStatus: SalesStatus.fromCode(json['initialStatus'] as String?),
-        isActive: json['isActive'] as bool? ?? true,
-        lastCreatedMonth: json['lastCreatedMonth'] != null
-            ? DateTime.tryParse(json['lastCreatedMonth'] as String)
+        sourceEstimateId: json['sourceEstimateId'] as String?,
+        sourceEstimateDisplayCode:
+            json['sourceEstimateDisplayCode'] as String?,
+        subtotalAmount: (json['subtotalAmount'] as num?)?.toDouble() ?? 0.0,
+        taxAmount: (json['taxAmount'] as num?)?.toDouble() ?? 0.0,
+        withholdingTaxAmount:
+            (json['withholdingTaxAmount'] as num?)?.toDouble() ?? 0.0,
+        totalClaimAmount:
+            (json['totalClaimAmount'] as num?)?.toDouble() ?? 0.0,
+        currency: CurrencyType.fromCode(json['currency'] as String?),
+        exchangeRate: (json['exchangeRate'] as num?)?.toDouble() ?? 1.0,
+        amountInBaseCurrency:
+            (json['amountInBaseCurrency'] as num?)?.toDouble(),
+        exchangeGainLoss:
+            (json['exchangeGainLoss'] as num?)?.toDouble() ?? 0.0,
+        billingMonth: json['billingMonth'] as String? ?? '',
+        contractStartDate: json['contractStartDate'] != null
+            ? DateTime.tryParse(json['contractStartDate'] as String)
             : null,
+        contractEndDate: json['contractEndDate'] != null
+            ? DateTime.tryParse(json['contractEndDate'] as String)
+            : null,
+        estimateDate: json['estimateDate'] != null
+            ? DateTime.tryParse(json['estimateDate'] as String)
+            : null,
+        invoiceDate: json['invoiceDate'] != null
+            ? DateTime.tryParse(json['invoiceDate'] as String)
+            : null,
+        expectedPayDate: json['expectedPayDate'] != null
+            ? DateTime.tryParse(json['expectedPayDate'] as String)
+            : null,
+        paymentHistory: (json['paymentHistory'] as List?)
+                ?.map((p) =>
+                    SalesPaymentEntry.fromJson(Map<String, dynamic>.from(p as Map)))
+                .toList() ??
+            [],
+        actualPayDate: json['actualPayDate'] != null
+            ? DateTime.tryParse(json['actualPayDate'] as String)
+            : null,
+        actualReceivedAmount:
+            (json['actualReceivedAmount'] as num?)?.toDouble() ?? 0.0,
+        transferFee: (json['transferFee'] as num?)?.toDouble() ?? 0.0,
+        salesStatus: SalesStatus.fromCode(json['salesStatus'] as String?),
+        cancelledAt: json['cancelledAt'] != null
+            ? DateTime.tryParse(json['cancelledAt'] as String)
+            : null,
+        issuerSnapshot: json['issuerSnapshot'] != null
+            ? IssuerSnapshot.fromJson(
+                Map<String, dynamic>.from(json['issuerSnapshot'] as Map))
+            : null,
+        auditLogs: (json['auditLogs'] as List?)
+                ?.map((a) =>
+                    SalesAuditLog.fromJson(Map<String, dynamic>.from(a as Map)))
+                .toList() ??
+            [],
+        memo: json['memo'] as String?,
+      );
+}
+
+/// 💰 取引先プリセット (ClientPreset)
+class ClientPreset {
+  final String id;
+  final String name;
+  final String departmentName;
+  final String contactPerson;
+  final String honorific;
+  final String postalCode;
+  final String address;
+  final String email;
+  final String defaultPaymentTerm;
+  final bool defaultWithholdingTax;
+  final bool isWithholdingTaxIncludedBase;
+
+  ClientPreset({
+    required this.id,
+    required this.name,
+    this.departmentName = '',
+    this.contactPerson = '',
+    this.honorific = '御中',
+    this.postalCode = '',
+    this.address = '',
+    this.email = '',
+    this.defaultPaymentTerm = '当月末締め翌月末払い',
+    this.defaultWithholdingTax = true,
+    this.isWithholdingTaxIncludedBase = false,
+  });
+
+  ClientSnapshot toSnapshot() {
+    return ClientSnapshot(
+      clientId: id,
+      clientName: name,
+      departmentName: departmentName,
+      contactPerson: contactPerson,
+      honorific: honorific,
+      postalCode: postalCode,
+      address: address,
+      email: email,
+    );
+  }
+
+  ClientPreset copyWith({
+    String? id,
+    String? name,
+    String? departmentName,
+    String? contactPerson,
+    String? honorific,
+    String? postalCode,
+    String? address,
+    String? email,
+    String? defaultPaymentTerm,
+    bool? defaultWithholdingTax,
+    bool? isWithholdingTaxIncludedBase,
+  }) {
+    return ClientPreset(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      departmentName: departmentName ?? this.departmentName,
+      contactPerson: contactPerson ?? this.contactPerson,
+      honorific: honorific ?? this.honorific,
+      postalCode: postalCode ?? this.postalCode,
+      address: address ?? this.address,
+      email: email ?? this.email,
+      defaultPaymentTerm: defaultPaymentTerm ?? this.defaultPaymentTerm,
+      defaultWithholdingTax: defaultWithholdingTax ?? this.defaultWithholdingTax,
+      isWithholdingTaxIncludedBase:
+          isWithholdingTaxIncludedBase ?? this.isWithholdingTaxIncludedBase,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'departmentName': departmentName,
+        'contactPerson': contactPerson,
+        'honorific': honorific,
+        'postalCode': postalCode,
+        'address': address,
+        'email': email,
+        'defaultPaymentTerm': defaultPaymentTerm,
+        'defaultWithholdingTax': defaultWithholdingTax,
+        'isWithholdingTaxIncludedBase': isWithholdingTaxIncludedBase,
+      };
+
+  factory ClientPreset.fromJson(Map<String, dynamic> json) => ClientPreset(
+        id: json['id'] as String? ?? '',
+        name: json['name'] as String? ?? '',
+        departmentName: json['departmentName'] as String? ?? '',
+        contactPerson: json['contactPerson'] as String? ?? '',
+        honorific: json['honorific'] as String? ?? '御中',
+        postalCode: json['postalCode'] as String? ?? '',
+        address: json['address'] as String? ?? '',
+        email: json['email'] as String? ?? '',
+        defaultPaymentTerm:
+            json['defaultPaymentTerm'] as String? ?? '当月末締め翌月末払い',
+        defaultWithholdingTax: json['defaultWithholdingTax'] as bool? ?? true,
+        isWithholdingTaxIncludedBase:
+            json['isWithholdingTaxIncludedBase'] as bool? ?? false,
       );
 }
 
@@ -1069,20 +799,22 @@ class RecurringSalesMaster implements BaseRecord {
 class SalesSettings {
   final String tenantId;
   final String userId;
-  final String autoPrefix; // 管理コードプレフィックス (SAL-)
+  final String autoPrefixEstimate;
+  final String autoPrefixInvoice;
   final String companyName;
   final String postalCode;
   final String address;
   final String phoneNumber;
   final String invoiceNumber;
   final String bankAccountInfo;
-  final String? companySealId; // 透過PNG印影参照ID
-  final List<ClientPreset> clientPresets; // 取引先マスタ
+  final String? companySealId;
+  final List<ClientPreset> clientPresets;
 
   SalesSettings({
     this.tenantId = 'default-tenant',
     this.userId = 'owner',
-    this.autoPrefix = 'SAL-',
+    this.autoPrefixEstimate = 'EST-',
+    this.autoPrefixInvoice = 'INV-',
     this.companyName = 'SOHO LIFE 事務所',
     this.postalCode = '100-0001',
     this.address = '東京都千代田区1-1-1',
@@ -1122,7 +854,8 @@ class SalesSettings {
   SalesSettings copyWith({
     String? tenantId,
     String? userId,
-    String? autoPrefix,
+    String? autoPrefixEstimate,
+    String? autoPrefixInvoice,
     String? companyName,
     String? postalCode,
     String? address,
@@ -1135,7 +868,8 @@ class SalesSettings {
     return SalesSettings(
       tenantId: tenantId ?? this.tenantId,
       userId: userId ?? this.userId,
-      autoPrefix: autoPrefix ?? this.autoPrefix,
+      autoPrefixEstimate: autoPrefixEstimate ?? this.autoPrefixEstimate,
+      autoPrefixInvoice: autoPrefixInvoice ?? this.autoPrefixInvoice,
       companyName: companyName ?? this.companyName,
       postalCode: postalCode ?? this.postalCode,
       address: address ?? this.address,
@@ -1150,7 +884,8 @@ class SalesSettings {
   Map<String, dynamic> toJson() => {
         'tenantId': tenantId,
         'userId': userId,
-        'autoPrefix': autoPrefix,
+        'autoPrefixEstimate': autoPrefixEstimate,
+        'autoPrefixInvoice': autoPrefixInvoice,
         'companyName': companyName,
         'postalCode': postalCode,
         'address': address,
@@ -1164,16 +899,93 @@ class SalesSettings {
   factory SalesSettings.fromJson(Map<String, dynamic> json) => SalesSettings(
         tenantId: json['tenantId'] as String? ?? 'default-tenant',
         userId: json['userId'] as String? ?? 'owner',
-        autoPrefix: json['autoPrefix'] as String? ?? 'SAL-',
+        autoPrefixEstimate: json['autoPrefixEstimate'] as String? ?? 'EST-',
+        autoPrefixInvoice: json['autoPrefixInvoice'] as String? ?? 'INV-',
         companyName: json['companyName'] as String? ?? 'SOHO LIFE 事務所',
         postalCode: json['postalCode'] as String? ?? '100-0001',
         address: json['address'] as String? ?? '東京都千代田区1-1-1',
         phoneNumber: json['phoneNumber'] as String? ?? '03-1234-5678',
         invoiceNumber: json['invoiceNumber'] as String? ?? 'T1234567890123',
-        bankAccountInfo: json['bankAccountInfo'] as String? ?? 'みずほ銀行 東京営業所 普通 1234567 カ) ソーホーライフ',
+        bankAccountInfo: json['bankAccountInfo'] as String? ??
+            'みずほ銀行 東京営業所 普通 1234567 カ) ソーホーライフ',
         companySealId: json['companySealId'] as String?,
         clientPresets: (json['clientPresets'] as List?)
             ?.map((c) => ClientPreset.fromJson(Map<String, dynamic>.from(c as Map)))
             .toList(),
       );
+}
+
+/// 💰 販売計算計算機クラス
+class SalesCalculator {
+  /// 税別・税率別金額集計結果
+  static Map<SalesTaxCategory, double> calculateSubtotalsByTaxCategory(
+    List<SalesItem> items,
+    TaxCalculationMode taxMode,
+  ) {
+    final Map<SalesTaxCategory, double> result = {
+      SalesTaxCategory.standard10: 0.0,
+      SalesTaxCategory.reduced8: 0.0,
+      SalesTaxCategory.exempt0: 0.0,
+    };
+
+    for (final item in items) {
+      double lineTaxExcludedAmount = item.lineAmount;
+      if (taxMode == TaxCalculationMode.taxIncluded && item.taxCategory.rate > 0) {
+        lineTaxExcludedAmount = (item.lineAmount / (1.0 + item.taxCategory.rate)).floorToDouble();
+      }
+      result[item.taxCategory] = (result[item.taxCategory] ?? 0.0) + lineTaxExcludedAmount;
+    }
+    return result;
+  }
+
+  /// 税率別端数処理済みの消費税合計
+  static double calculateTaxAmount(
+    List<SalesItem> items,
+    TaxCalculationMode taxMode,
+  ) {
+    final subtotals = calculateSubtotalsByTaxCategory(items, taxMode);
+    double totalTax = 0.0;
+    subtotals.forEach((category, subtotal) {
+      if (category.rate > 0) {
+        totalTax += (subtotal * category.rate).floorToDouble();
+      }
+    });
+    return totalTax;
+  }
+
+  /// 税抜合計金額
+  static double calculateSubtotalAmount(
+    List<SalesItem> items,
+    TaxCalculationMode taxMode,
+  ) {
+    final subtotals = calculateSubtotalsByTaxCategory(items, taxMode);
+    return subtotals.values.fold(0.0, (sum, val) => sum + val);
+  }
+
+  /// 相殺後の純税抜小計ベース源泉徴収税額
+  static double calculateWithholdingTax(
+    List<SalesItem> items,
+    TaxCalculationMode taxMode, {
+    bool isTaxIncludedBase = false,
+  }) {
+    double netTargetAmount = 0.0;
+
+    for (final item in items) {
+      if (!item.isWithholdingTarget) continue;
+
+      double baseAmount = item.lineAmount;
+      if (!isTaxIncludedBase && taxMode == TaxCalculationMode.taxIncluded && item.taxCategory.rate > 0) {
+        baseAmount = (item.lineAmount / (1.0 + item.taxCategory.rate)).floorToDouble();
+      }
+      netTargetAmount += baseAmount;
+    }
+
+    if (netTargetAmount <= 0) return 0.0;
+
+    if (netTargetAmount <= 1000000.0) {
+      return (netTargetAmount * 0.1021).floorToDouble();
+    } else {
+      return ((netTargetAmount - 1000000.0) * 0.2042 + 102100.0).floorToDouble();
+    }
+  }
 }
