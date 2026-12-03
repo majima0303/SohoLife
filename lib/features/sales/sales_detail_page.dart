@@ -14,7 +14,7 @@ import '../settings/settings_provider.dart';
 import 'sales_model.dart';
 import 'sales_provider.dart';
 import 'sales_quick_sheet.dart';
-import './presentation/sales_document_preview_page.dart';
+import '../../core/presentation/soho_document_preview_page.dart';
 
 /// 💰 販売・売上管理 詳細一覧画面 (SalesDetailPage)
 class SalesDetailPage extends ConsumerStatefulWidget {
@@ -538,8 +538,17 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                     Navigator.push(
                       context,
                       CupertinoPageRoute(
-                        builder: (_) =>
-                            SalesDocumentPreviewPage(record: record),
+                        builder: (_) => SohoDocumentPreviewPage(
+                          title:
+                              '${record.isEstimateRecord ? '御見積書' : '適格請求書'} (${record.displayCode})',
+                          pdfFileName: '${record.displayCode}.pdf',
+                          buildPdf: (_) => ref
+                              .read(salesPdfGeneratorProvider)
+                              .generateDocumentPdf(
+                                record: record,
+                                currentSettings: ref.read(settingsProvider),
+                              ),
+                        ),
                       ),
                     );
                   },

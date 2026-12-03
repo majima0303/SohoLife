@@ -12,7 +12,7 @@ import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../settings/settings_provider.dart';
 import 'sales_model.dart';
 import 'sales_provider.dart';
-import 'presentation/sales_document_preview_page.dart';
+import '../../core/presentation/soho_document_preview_page.dart';
 import 'widgets/sales_audit_history_section.dart';
 
 /// 💰 見積・売上登録クイックシート (SalesQuickSheet)
@@ -520,11 +520,24 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                               ),
                               tooltip: '帳票PDFプレビュー',
                               onPressed: () {
+                                final rec = widget.editRecord!;
+                                final docTitle = rec.isEstimateRecord
+                                    ? '御見積書'
+                                    : '適格請求書';
                                 Navigator.push(
                                   context,
                                   CupertinoPageRoute(
-                                    builder: (_) => SalesDocumentPreviewPage(
-                                      record: widget.editRecord!,
+                                    builder: (_) => SohoDocumentPreviewPage(
+                                      title: '$docTitle (${rec.displayCode})',
+                                      pdfFileName: '${rec.displayCode}.pdf',
+                                      buildPdf: (_) => ref
+                                          .read(salesPdfGeneratorProvider)
+                                          .generateDocumentPdf(
+                                            record: rec,
+                                            currentSettings: ref.read(
+                                              settingsProvider,
+                                            ),
+                                          ),
                                     ),
                                   ),
                                 );

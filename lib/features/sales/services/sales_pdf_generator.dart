@@ -14,10 +14,10 @@ import '../sales_model.dart';
 /// テキストスナップショット（SalesRecord / IssuerSnapshot / ClientSnapshot）と
 /// 分離ストレージの自社印影画像、アセット同梱 Noto Sans JP フォントから
 /// 完全オフラインで A4 サイズの帳票 PDF バイナリ (`Uint8List`) を生成します。
-class PdfDocumentGenerator {
+class SalesPdfGenerator {
   final ReceiptStorageRepository _receiptStorage;
 
-  PdfDocumentGenerator(this._receiptStorage);
+  SalesPdfGenerator(this._receiptStorage);
 
   static pw.Font? _cachedRegularFont;
   static pw.Font? _cachedBoldFont;

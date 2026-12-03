@@ -1,18 +1,17 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../../core/presentation/soho_document_preview_page.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
-import '../presentation/sales_document_preview_page.dart';
+import '../../settings/settings_provider.dart';
 import '../sales_model.dart';
+import '../sales_provider.dart';
 
 /// 🛡️ 電子帳簿保存法・監査履歴 ＆ 過去版PDF再出力セクション (`spec_sales-v4.md` 準拠)
-///
-/// SalesRecord に蓄積された全監査ログ（auditLogs）から、
-/// 各版（第1版〜現行版）の操作日時・操作種別・理由・操作者IDを表示し、
-/// 当時のスナップショットから帳票PDFを忠実に再現・再出力します。
-class SalesAuditHistorySection extends StatefulWidget {
+class SalesAuditHistorySection extends ConsumerStatefulWidget {
   final SalesRecord currentRecord;
   final AppThemePalette palette;
 
@@ -23,11 +22,12 @@ class SalesAuditHistorySection extends StatefulWidget {
   });
 
   @override
-  State<SalesAuditHistorySection> createState() =>
+  ConsumerState<SalesAuditHistorySection> createState() =>
       _SalesAuditHistorySectionState();
 }
 
-class _SalesAuditHistorySectionState extends State<SalesAuditHistorySection> {
+class _SalesAuditHistorySectionState
+    extends ConsumerState<SalesAuditHistorySection> {
   bool _isExpanded = false;
   final DateFormat _dtFmt = DateFormat('yyyy/MM/dd HH:mm');
 
@@ -122,11 +122,21 @@ class _SalesAuditHistorySectionState extends State<SalesAuditHistorySection> {
                     reasonText: logs.last.reason ?? '',
                     operatorId: widget.currentRecord.userId,
                     onPreviewPressed: () {
+                      final rec = widget.currentRecord;
+                      final docTitle = rec.isEstimateRecord ? '御見積書' : '適格請求書';
                       Navigator.push(
                         context,
                         CupertinoPageRoute(
-                          builder: (_) => SalesDocumentPreviewPage(
-                            record: widget.currentRecord,
+                          builder: (_) => SohoDocumentPreviewPage(
+                            title: '$docTitle (${rec.displayCode})',
+                            pdfFileName:
+                                '${rec.displayCode}_v$currentVersion.pdf',
+                            buildPdf: (_) => ref
+                                .read(salesPdfGeneratorProvider)
+                                .generateDocumentPdf(
+                                  record: rec,
+                                  currentSettings: ref.read(settingsProvider),
+                                ),
                           ),
                         ),
                       );
@@ -147,14 +157,25 @@ class _SalesAuditHistorySectionState extends State<SalesAuditHistorySection> {
                       reasonText: log.reason ?? '',
                       operatorId: log.operatorUserId,
                       onPreviewPressed: () {
+                        final pastRecord = SalesRecord.fromJson(
+                          log.snapshotBefore,
+                        );
                         Navigator.push(
                           context,
                           CupertinoPageRoute(
-                            builder: (_) =>
-                                SalesDocumentPreviewPage.fromAuditLog(
-                                  auditLog: log,
-                                  versionNumber: versionNumber,
-                                ),
+                            builder: (_) => SohoDocumentPreviewPage(
+                              title:
+                                  '履歴再現 第$versionNumber版 (${pastRecord.displayCode})',
+                              pdfFileName:
+                                  '${pastRecord.displayCode}_v$versionNumber.pdf',
+                              buildPdf: (_) => ref
+                                  .read(salesPdfGeneratorProvider)
+                                  .generateDocumentPdf(
+                                    record: pastRecord,
+                                    currentSettings: ref.read(settingsProvider),
+                                    historyVersionNumber: versionNumber,
+                                  ),
+                            ),
                           ),
                         );
                       },
