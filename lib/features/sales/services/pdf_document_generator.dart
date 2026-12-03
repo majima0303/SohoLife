@@ -56,9 +56,18 @@ class PdfDocumentGenerator {
           companySealId: currentSettings.companySealId,
         );
 
+    // 見積書（未確定帳票）やスナップショット側に印影IDが未設定の場合は、
+    // 最新の共通設定（currentSettings.companySealId）をフォールバックとして使用
+    final effectiveSealId =
+        (isEstimate ||
+            issuer.companySealId == null ||
+            issuer.companySealId!.isEmpty)
+        ? (currentSettings.companySealId ?? issuer.companySealId)
+        : issuer.companySealId;
+
     final Uint8List? sealBytes = await _receiptStorage.loadBinary(
       tenantId: record.tenantId,
-      blobId: issuer.companySealId,
+      blobId: effectiveSealId,
     );
 
     final doc = pw.Document(

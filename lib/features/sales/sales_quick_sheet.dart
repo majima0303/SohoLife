@@ -338,30 +338,16 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
       email: _emailController.text.trim(),
     );
 
-    // 共通設定（appSettings）と販売設定（settings）をマージしてスナップショット作成
+    // 共通設定（グループA: AppSettings）から発行者スナップショットを生成
     final appSettings = ref.read(settingsProvider);
-    final baseSnapshot = settings.createIssuerSnapshot();
-
     final latestIssuerSnapshot = IssuerSnapshot(
-      companyName: appSettings.companyName.trim().isNotEmpty
-          ? appSettings.companyName
-          : baseSnapshot.companyName,
-      postalCode: appSettings.postalCode.trim().isNotEmpty
-          ? appSettings.postalCode
-          : baseSnapshot.postalCode,
-      address: appSettings.address.trim().isNotEmpty
-          ? appSettings.address
-          : baseSnapshot.address,
-      phoneNumber: appSettings.phoneNumber.trim().isNotEmpty
-          ? appSettings.phoneNumber
-          : baseSnapshot.phoneNumber,
-      invoiceNumber: appSettings.invoiceNumber.trim().isNotEmpty
-          ? appSettings.invoiceNumber
-          : baseSnapshot.invoiceNumber,
-      bankAccountInfo: appSettings.bankAccountInfo.trim().isNotEmpty
-          ? appSettings.bankAccountInfo
-          : baseSnapshot.bankAccountInfo,
-      companySealId: appSettings.companySealId ?? baseSnapshot.companySealId,
+      companyName: appSettings.companyName,
+      postalCode: appSettings.postalCode,
+      address: appSettings.address,
+      phoneNumber: appSettings.phoneNumber,
+      invoiceNumber: appSettings.invoiceNumber,
+      bankAccountInfo: appSettings.bankAccountInfo,
+      companySealId: appSettings.companySealId,
     );
 
     final existing = widget.editRecord;
