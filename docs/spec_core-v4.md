@@ -144,3 +144,51 @@
 | **📑 年末調整**<br>（本人向け） | **`4001`** | 該当年のステータスが `completed`（承認完了）以外の場合 | **OS通知**<br>＋<br>**画面通知** | **ON** | **12月給与還流の最終締切日 (`decemberCutoffDate`)**<br>（※12月給与支払日の5営業日前） | **`7` 営業日前** | 開始日〜締切日まで毎日通知。<br>ステータスが `completed` になった時点で自動停止。 |
 | **📑 年末調整**<br>（担当者向け） | **`4002`** | 従業員が入力完了・提出（`pendingApproval`）を実行したイベント | **OS通知**<br>＋<br>**画面通知** | **ON** | **提出実行日時**<br>（イベント即時発火） | **即時（`0`日）** | 提出時に即時発火。<br>担当者が承認 (`completed`) または差し戻し (`rejected`) 実行で停止。 |
 | **🏛️ 納税** | **`5001`** | ステータスが未納付（`isPaid == false`）の税目がある場合 | **OS通知**<br>＋<br>**画面通知** | **ON** | **法定納付期限日 (`dueDate`)**<br>（※土日祝後ろ倒し補正後） | **`10` 営業日前** | 開始日〜納付期限日まで毎日通知。<br>納付完了 (`isPaid == true`) 登録で自動停止。 |
+### 6.3 通知制御の共通ガードルール
+1. **ノイズゼロ原則（対象イベント限定）**: 設定された「○営業日前〜基準日当日」の期間内であっても、未完了の対象イベントが存在しない場合は通知を発火しない。完了ステータスへ遷移した時点で翌日以降の予約通知を即座にキャンセルする。
+2. **安全網としての画面通知**: ユーザーが設定画面で OS通知を `OFF` にしていても、アプリ起動時の「画面通知（最上部ピン留め・フライトオレンジ枠線強調）」は常にセーフティネットとして機能する。
+3. **運営形態モード連動の自動抑止**: 個人事業主モード（`BusinessMode.soleProprietor`）時は、給与・年末調整モジュールが完全非表示となるため、`3001`・`4001`・`4002` のOS通知および画面通知の双方を自動的に完全抑止・キャンセルする。
+
+### 6.4 通知ルール設定データモデル (`notification_rule_config.dart` / `vault_settings`)
+
+```dart
+/// 🔔 機能別リマインド通知ルール設定モデル (NotificationRuleConfig)
+/// 仕様: 設定された基準日付の何営業日前から基準日まで毎日通知
+///       （※対象となる未完了イベントが存在する場合のみ発火し、完了時に自動キャンセル）
+class NotificationRuleConfig {
+  final int notificationId;         // 1001:勤怠, 200000:販売, 3001:給与経費, 4001:年調, 5001:納税
+  final String moduleKey;           // 'attendance', 'sales', 'payroll', 'year_end_tax', 'tax_payment'
+  final String title;               // 設定画面表示タイトル
+  final bool isEnabled;             // 通知の有無 (ON / OFF)
+  final int businessDaysBefore;     // 基準日付の何営業日前から通知を開始するか (例: 7, 3, 10 / 0=当日のみ)
+  final int notifyHour;             // 通知時刻 (時: 0〜23, 初期値 8)
+  final int notifyMinute;           // 通知時刻 (分: 0〜59, 初期値 0)
+
+  const NotificationRuleConfig({
+    required this.notificationId,
+    required this.moduleKey,
+    required this.title,
+    this.isEnabled = true,
+    required this.businessDaysBefore,
+    this.notifyHour = 8,
+    this.notifyMinute = 0,
+  });
+
+  NotificationRuleConfig copyWith({
+    bool? isEnabled,
+    int? businessDaysBefore,
+    int? notifyHour,
+    int? notifyMinute,
+  }) {
+    return NotificationRuleConfig(
+      notificationId: notificationId,
+      moduleKey: moduleKey,
+      title: title,
+      isEnabled: isEnabled ?? this.isEnabled,
+      businessDaysBefore: businessDaysBefore ?? this.businessDaysBefore,
+      notifyHour: notifyHour ?? this.notifyHour,
+      notifyMinute: notifyMinute ?? this.notifyMinute,
+    );
+  }
+}
+```
