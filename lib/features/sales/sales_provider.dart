@@ -60,12 +60,14 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
     if (!isNew) {
       final existing = state.firstWhere((r) => r.id == record.id);
       if (existing.salesStatus.hasAccountingEntry) {
+        // snapshotBefore には多重ネストを防ぐため auditLogs を空にして保存
+        final cleanSnapshot = existing.copyWith(auditLogs: const []).toJson();
         final auditLog = SalesAuditLog(
           id: 'AUDIT-${DateTime.now().millisecondsSinceEpoch}',
           timestamp: DateTime.now(),
           operatorUserId: record.userId,
           action: 'update',
-          snapshotBefore: existing.toJson(),
+          snapshotBefore: cleanSnapshot,
           reason: (auditReason != null && auditReason.trim().isNotEmpty)
               ? auditReason.trim()
               : '請求書内容訂正（第${existing.auditLogs.length + 2}版）',

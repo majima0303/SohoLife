@@ -12,7 +12,8 @@ import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../settings/settings_provider.dart';
 import 'sales_model.dart';
 import 'sales_provider.dart';
-import './presentation/sales_document_preview_page.dart';
+import 'presentation/sales_document_preview_page.dart';
+import 'widgets/sales_audit_history_section.dart';
 
 /// 💰 見積・売上登録クイックシート (SalesQuickSheet)
 class SalesQuickSheet extends ConsumerStatefulWidget {
@@ -1243,6 +1244,12 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                       ],
                     ),
                   ),
+                  const SizedBox(height: 16),
+                  if (isExistingEdit && widget.editRecord!.auditLogs.isNotEmpty)
+                    SalesAuditHistorySection(
+                      currentRecord: widget.editRecord!,
+                      palette: palette,
+                    ),
                   const SizedBox(height: 16),
 
                   Row(

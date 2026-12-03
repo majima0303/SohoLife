@@ -405,6 +405,28 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                       fontWeight: FontWeight.bold,
                     ),
                   ),
+                  if (record.auditLogs.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.blueGrey.withOpacity(0.2),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        '第${record.auditLogs.length + 1}版',
+                        style: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 9,
+                          fontFamily: 'Monospace',
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
                   if (record.sourceEstimateDisplayCode != null) ...[
                     const SizedBox(width: 6),
                     Container(
