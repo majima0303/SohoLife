@@ -1,6 +1,8 @@
 import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/module/module_registry_provider.dart';
@@ -47,9 +49,7 @@ class HomePage extends ConsumerWidget {
                 border: Border.all(color: AppColors.flightOrange, width: 0.8),
               ),
               child: Text(
-                settings.companyName.isEmpty
-                    ? '1人法人'
-                    : settings.companyName,
+                settings.companyName.isEmpty ? '1人法人' : settings.companyName,
                 style: const TextStyle(
                   color: AppColors.flightOrange,
                   fontSize: 10,
@@ -63,14 +63,15 @@ class HomePage extends ConsumerWidget {
         elevation: 0,
         actions: [
           IconButton(
-            icon: const Icon(Icons.settings_rounded,
-                color: AppColors.flightOrange),
+            icon: const Icon(
+              Icons.settings_rounded,
+              color: AppColors.flightOrange,
+            ),
             tooltip: '設定画面を開く',
             onPressed: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(
-                    builder: (context) => const SettingsPage()),
+                MaterialPageRoute(builder: (context) => const SettingsPage()),
               );
             },
           ),
@@ -144,8 +145,7 @@ class HomePage extends ConsumerWidget {
               onPressed: () {
                 Navigator.push(
                   context,
-                  MaterialPageRoute(
-                      builder: (context) => const SettingsPage()),
+                  MaterialPageRoute(builder: (context) => const SettingsPage()),
                 );
               },
               icon: const Icon(Icons.settings_rounded, size: 18),
@@ -153,8 +153,10 @@ class HomePage extends ConsumerWidget {
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.flightOrange,
                 foregroundColor: Colors.white,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 24,
+                  vertical: 12,
+                ),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),

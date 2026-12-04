@@ -43,18 +43,24 @@ class _PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
   void initState() {
     super.initState();
     final now = DateTime.now();
+    final endMonth = ref.read(settingsProvider).effectiveFiscalEndMonth;
     _fiscalYear = FiscalYearHelper.getCurrentFiscalYear(
       now: now,
-      fiscalEndMonth: widget.fiscalEndMonth,
+      fiscalEndMonth: endMonth,
     );
     final months = FiscalYearHelper.getMonthsInFiscalYear(
       fiscalYear: _fiscalYear,
-      fiscalEndMonth: widget.fiscalEndMonth,
+      fiscalEndMonth: endMonth,
     );
     final idx = months.indexWhere(
       (m) => m.year == now.year && m.month == now.month,
     );
     _selectedMonthIndex = idx >= 0 ? idx : 0;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(expenseProvider.notifier).loadExpenses();
+      ref.read(payrollProvider.notifier).loadAll();
+    });
   }
 
   @override
@@ -63,10 +69,11 @@ class _PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
     final payrollState = ref.watch(payrollProvider);
     final notifier = ref.read(payrollProvider.notifier);
     final palette = AppThemePalette.of(context, appSettings.themeMode);
+    final fiscalEndMonth = appSettings.effectiveFiscalEndMonth;
 
     final months = FiscalYearHelper.getMonthsInFiscalYear(
       fiscalYear: _fiscalYear,
-      fiscalEndMonth: widget.fiscalEndMonth,
+      fiscalEndMonth: fiscalEndMonth,
     );
     final targetDate = months[_selectedMonthIndex];
     final monthKey =
@@ -86,7 +93,7 @@ class _PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
         appSettings.userRole == UserRole.accountant;
     final isClosedYear = BusinessDayHelper.isClosedFiscalYear(
       targetDate: targetDate,
-      fiscalEndMonth: widget.fiscalEndMonth,
+      fiscalEndMonth: fiscalEndMonth,
       closedFiscalYears: widget.closedFiscalYears,
     );
     // 未生成月の場合の試算値フォールバック
@@ -105,7 +112,7 @@ class _PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
 
     final incomeTax =
         existingRecord?.incomeTax ??
-        (master.useAutoIncomeTax
+        (payrollState.settings.useAutoIncomeTax
             ? PayrollCalculator.calculateWithholdingIncomeTax(
                 monthKey: monthKey,
                 grossPay: grossPay,
@@ -115,7 +122,8 @@ class _PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
             : master.defaultIncomeTax);
     final residentTax =
         existingRecord?.residentTax ??
-        master.getResidentTaxForMonth(targetDate.month);
+        master.getResidentTaxForYearMonth(monthKey);
+
     final otherDed = existingRecord?.otherDeductions ?? 0.0;
     final totalDeductions = socialInsTotal + incomeTax + residentTax + otherDed;
 
@@ -164,7 +172,7 @@ class _PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
           SohoSingleMonthBar(
             palette: palette,
             fiscalYear: _fiscalYear,
-            fiscalEndMonth: widget.fiscalEndMonth,
+            fiscalEndMonth: fiscalEndMonth,
             selectedMonthIndex: _selectedMonthIndex,
             onFiscalYearChanged: (fy) => setState(() => _fiscalYear = fy),
             onMonthSelected: (idx) => setState(() => _selectedMonthIndex = idx),
@@ -264,7 +272,7 @@ class _PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
                             builder: (_) => PayrollEditSheet(
                               recordId: rec.id,
                               closedFiscalYears: widget.closedFiscalYears,
-                              fiscalEndMonth: widget.fiscalEndMonth,
+                              fiscalEndMonth: fiscalEndMonth,
                             ),
                           );
                         }
@@ -655,7 +663,9 @@ class _PayrollExpensePickerSheetState
       if (e.isDeleted) return false;
       if (!e.isReimbursable) return false;
       if (e.settlementStatus != SettlementStatus.unsettled) return false;
-      if (e.userId != widget.targetUserId) return false;
+      if (e.linkedSalaryId != null && e.linkedSalaryId!.isNotEmpty) {
+        return false;
+      }
       if (_searchQuery.isNotEmpty) {
         final q = _searchQuery.toLowerCase();
         return e.title.toLowerCase().contains(q) ||

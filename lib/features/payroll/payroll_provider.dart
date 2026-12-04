@@ -93,13 +93,13 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     );
   }
 
-  /// 給与共通設定（自動採番プレフィックス・支払日ルール）の更新
+  /// 会社単位の給与共通設定（採番・支払日ルール・源泉所得税自動計算トグル）の更新
   Future<void> updateSettings(PayrollSettings newSettings) async {
     state = state.copyWith(settings: newSettings);
     await _persist();
   }
 
-  /// ユーザー別給与・固定控除マスタの保存・更新
+  /// 個人単位の給与・固定控除・住民税マスタの保存・更新
   Future<void> saveMaster(UserPayrollMaster master) async {
     final appSettings = _ref.read(settingsProvider);
     final updatedMaster = master.copyWith(updatedBy: appSettings.userId);
@@ -324,6 +324,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
           operatorUserId: appSettings.userId,
         );
 
+    await _ref.read(expenseProvider.notifier).loadExpenses();
     await syncLinkedExpenses(record.id);
   }
 
@@ -344,6 +345,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
           operatorUserId: appSettings.userId,
         );
 
+    await _ref.read(expenseProvider.notifier).loadExpenses();
     await syncLinkedExpenses(payrollRecordId);
   }
 
@@ -386,10 +388,9 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     required UserPayrollMaster master,
     required AppSettings appSettings,
   }) {
-    final monthInt = int.tryParse(monthKey.split('-').last) ?? 1;
-    final residentTax = master.getResidentTaxForMonth(monthInt);
+    final residentTax = master.getResidentTaxForYearMonth(monthKey);
     final gross = master.defaultBaseSalary + master.defaultAllowances;
-    final incomeTax = master.useAutoIncomeTax
+    final incomeTax = state.settings.useAutoIncomeTax
         ? PayrollCalculator.calculateWithholdingIncomeTax(
             monthKey: monthKey,
             grossPay: gross,

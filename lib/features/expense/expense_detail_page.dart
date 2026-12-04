@@ -45,6 +45,9 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
   void initState() {
     super.initState();
     _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month, 1);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(expenseProvider.notifier).loadExpenses();
+    });
   }
 
   @override
@@ -676,30 +679,29 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                               if (isCorporate && rec.isReimbursable)
                                 Container(
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 4,
+                                    horizontal: 5,
                                     vertical: 1,
                                   ),
                                   decoration: BoxDecoration(
-                                    color:
-                                        rec.settlementStatus ==
-                                            SettlementStatus.settled
-                                        ? AppColors.successGreen.withOpacity(
-                                            0.2,
-                                          )
-                                        : AppColors.warningOrange.withOpacity(
-                                            0.2,
-                                          ),
+                                    color: _statusBadgeColor(
+                                      rec.settlementStatus,
+                                    ).withOpacity(0.2),
                                     borderRadius: BorderRadius.circular(3),
+                                    border: Border.all(
+                                      color: _statusBadgeColor(
+                                        rec.settlementStatus,
+                                      ).withOpacity(0.5),
+                                      width: 0.6,
+                                    ),
                                   ),
                                   child: Text(
                                     rec.settlementStatus.label,
                                     style: TextStyle(
                                       fontSize: 9,
-                                      color:
-                                          rec.settlementStatus ==
-                                              SettlementStatus.settled
-                                          ? AppColors.successGreen
-                                          : AppColors.warningOrange,
+                                      fontWeight: FontWeight.bold,
+                                      color: _statusBadgeColor(
+                                        rec.settlementStatus,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -711,17 +713,31 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        IconButton(
-                          icon: const Icon(
-                            Icons.delete_outline_rounded,
-                            size: 18,
-                            color: Colors.grey,
+                        if (rec.settlementStatus == SettlementStatus.unsettled)
+                          IconButton(
+                            icon: const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 18,
+                              color: Colors.grey,
+                            ),
+                            onPressed: () => _showDeleteConfirmDialog(
+                              context,
+                              rec,
+                              notifier,
+                            ),
+                          )
+                        else
+                          const Padding(
+                            padding: EdgeInsets.all(12),
+                            child: Icon(
+                              Icons.lock_outline_rounded,
+                              size: 16,
+                              color: Colors.grey,
+                            ),
                           ),
-                          onPressed: () =>
-                              _showDeleteConfirmDialog(context, rec, notifier),
-                        ),
                       ],
                     ),
+
                     onTap: () {
                       showModalBottomSheet(
                         context: context,
@@ -824,6 +840,19 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
         ],
       ),
     );
+  }
+
+  Color _statusBadgeColor(SettlementStatus status) {
+    switch (status) {
+      case SettlementStatus.settled:
+        return AppColors.successGreen;
+      case SettlementStatus.payrollLinked:
+        return Colors.lightBlueAccent;
+      case SettlementStatus.scheduled:
+        return AppColors.warningOrange;
+      case SettlementStatus.unsettled:
+        return AppColors.flightOrange;
+    }
   }
 
   void _showBatchSettleDialog(

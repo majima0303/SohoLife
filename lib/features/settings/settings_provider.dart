@@ -52,6 +52,9 @@ class AppSettings {
   // --- ユーザー共通労務・税務属性 (給与・年末調整・源泉徴収票共通参照) ---
   final String employeeName; // 氏名 (給与支払明細書・源泉徴収票印字用)
   final int dependentsCount; // 税法上の扶養親族等の数 (電算機計算の特例・年末調整共通)
+  final int fiscalEndMonth;
+  int get effectiveFiscalEndMonth =>
+      businessMode == BusinessMode.soleProprietor ? 12 : fiscalEndMonth;
 
   const AppSettings({
     required this.companyName,
@@ -70,6 +73,7 @@ class AppSettings {
     this.companySealId,
     this.employeeName = '',
     this.dependentsCount = 0,
+    this.fiscalEndMonth = 3,
   });
 
   /// 初期設定 (初期状態: モジュールトグルはすべてOFF)
@@ -123,6 +127,7 @@ class AppSettings {
     bool clearCompanySeal = false,
     String? employeeName,
     int? dependentsCount,
+    int? fiscalEndMonth,
   }) {
     return AppSettings(
       companyName: companyName ?? this.companyName,
@@ -143,6 +148,7 @@ class AppSettings {
           : (companySealId ?? this.companySealId),
       employeeName: employeeName ?? this.employeeName,
       dependentsCount: dependentsCount ?? this.dependentsCount,
+      fiscalEndMonth: fiscalEndMonth ?? this.fiscalEndMonth,
     );
   }
 
@@ -164,6 +170,7 @@ class AppSettings {
       'companySealId': companySealId,
       'employeeName': employeeName,
       'dependentsCount': dependentsCount,
+      'fiscalEndMonth': fiscalEndMonth,
     };
   }
 
@@ -218,6 +225,7 @@ class AppSettings {
       companySealId: json['companySealId'] as String?,
       employeeName: json['employeeName'] as String? ?? '',
       dependentsCount: (json['dependentsCount'] as num?)?.toInt() ?? 0,
+      fiscalEndMonth: (json['fiscalEndMonth'] as num?)?.toInt() ?? 3,
     );
   }
 }
@@ -482,6 +490,12 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     await _vaultStorage.clearAllVaults();
     await _receiptStorage.clearAllBlobs(currentTenant);
     state = AppSettings.initial();
+    await _saveToVault();
+  }
+
+  /// 決算月の更新（1〜12月 ※個人事業主モード時は12月固定）
+  Future<void> updateFiscalEndMonth(int month) async {
+    state = state.copyWith(fiscalEndMonth: month.clamp(1, 12));
     await _saveToVault();
   }
 }

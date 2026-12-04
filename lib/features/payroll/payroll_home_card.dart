@@ -55,7 +55,7 @@ class PayrollHomeCard extends ConsumerWidget {
         appSettings.tenantId,
       );
       final gross = master.defaultBaseSalary + master.defaultAllowances;
-      final tax = master.useAutoIncomeTax
+      final tax = payrollState.settings.useAutoIncomeTax
           ? PayrollCalculator.calculateWithholdingIncomeTax(
               monthKey: currentMonthKey,
               grossPay: gross,
@@ -67,7 +67,8 @@ class PayrollHomeCard extends ConsumerWidget {
           gross -
           master.totalSocialInsurance -
           tax -
-          master.getResidentTaxForMonth(now.month);
+          master.getResidentTaxForYearMonth(currentMonthKey);
+
       displayPayDate = PayrollCalculator.calculateScheduledPayDate(
         monthKey: currentMonthKey,
         settings: payrollState.settings,
@@ -128,9 +129,14 @@ class PayrollHomeCard extends ConsumerWidget {
       onDetailTap: () {
         Navigator.push(
           context,
-          CupertinoPageRoute(builder: (context) => const PayrollDetailPage()),
+          CupertinoPageRoute(
+            builder: (context) => PayrollDetailPage(
+              fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
+            ),
+          ),
         );
       },
+
       accordionContent: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -228,13 +234,20 @@ class PayrollHomeCard extends ConsumerWidget {
                     context: context,
                     isScrollControlled: true,
                     backgroundColor: Colors.transparent,
-                    builder: (_) => PayrollEditSheet(recordId: rec.id),
+                    builder: (_) => PayrollEditSheet(
+                      recordId: rec.id,
+                      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
+                    ),
                   );
                 }
               } else {
                 Navigator.push(
                   context,
-                  CupertinoPageRoute(builder: (_) => const PayrollDetailPage()),
+                  CupertinoPageRoute(
+                    builder: (_) => PayrollDetailPage(
+                      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
+                    ),
+                  ),
                 );
               }
             },

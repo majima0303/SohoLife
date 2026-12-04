@@ -1,24 +1,18 @@
 import '../../core/models/base_record.dart';
 
-/// 👔 給与3ステップステータス (`spec_payroll-v5.md` 準拠)
-enum PayrollStatus {
-  planned('planned', '計画'),
-  reserved('reserved', '振込予約'),
-  paid('paid', '支払完了');
+/// 🎛️ 給与・役員報酬マスタ 初期値プリセット（変更・リセット用）
+class PayrollDefaultPresets {
+  PayrollDefaultPresets._();
 
-  final String code;
-  final String label;
-  const PayrollStatus(this.code, this.label);
-
-  factory PayrollStatus.fromCode(String? code) {
-    return PayrollStatus.values.firstWhere(
-      (e) => e.code == code,
-      orElse: () => PayrollStatus.planned,
-    );
-  }
+  static const double baseSalary = 450000.0;
+  static const double allowances = 0.0;
+  static const double healthInsurance = 22500.0;
+  static const double nursingCareInsurance = 0.0;
+  static const double welfarePension = 41175.0;
+  static const double employmentInsurance = 0.0;
 }
 
-/// 📅 支給月区分 (当月払い / 翌月払い)
+/// 🗓️ 支給月区分（当月払い vs 翌月払い）
 enum PayrollPayMonthType {
   currentMonth('currentMonth', '当月払い'),
   nextMonth('nextMonth', '翌月払い');
@@ -27,7 +21,7 @@ enum PayrollPayMonthType {
   final String label;
   const PayrollPayMonthType(this.code, this.label);
 
-  factory PayrollPayMonthType.fromCode(String? code) {
+  static PayrollPayMonthType fromCode(String? code) {
     return PayrollPayMonthType.values.firstWhere(
       (e) => e.code == code,
       orElse: () => PayrollPayMonthType.currentMonth,
@@ -35,18 +29,38 @@ enum PayrollPayMonthType {
   }
 }
 
-/// ⚙️ 給与モジュール共通設定 (`PayrollSettings` / `vault_payroll` 保存)
+/// 🚦 給与明細 3ステップ進捗ステータス (`planned` -> `reserved` -> `paid`)
+enum PayrollStatus {
+  planned('planned', '計画'),
+  reserved('reserved', '銀行振込予約済'),
+  paid('paid', '支払完了');
+
+  final String code;
+  final String label;
+  const PayrollStatus(this.code, this.label);
+
+  static PayrollStatus fromCode(String? code) {
+    return PayrollStatus.values.firstWhere(
+      (e) => e.code == code,
+      orElse: () => PayrollStatus.planned,
+    );
+  }
+}
+
+/// ⚙️ 会社単位の給与共通設定 (`PayrollSettings`)
 class PayrollSettings {
-  final String autoPrefix;
-  final PayrollPayMonthType payMonthType;
-  final int payDay; // 1〜28, または 31 (末日)
-  final bool autoShiftWeekend; // 土日祝前倒し自動補正
+  final String autoPrefix; // 伝票番号プレフィックス (初期値: 'PAY-')
+  final PayrollPayMonthType payMonthType; // 当月払い / 翌月払い
+  final int payDay; // 毎月支給日 (10, 25, 31=末日)
+  final bool autoShiftWeekend; // 土日祝の前倒し自動補正フラグ
+  final bool useAutoIncomeTax; // 会社共通：電算機計算の特例による源泉所得税自動計算フラグ
 
   const PayrollSettings({
     this.autoPrefix = 'PAY-',
     this.payMonthType = PayrollPayMonthType.currentMonth,
     this.payDay = 25,
     this.autoShiftWeekend = true,
+    this.useAutoIncomeTax = true,
   });
 
   PayrollSettings copyWith({
@@ -54,12 +68,14 @@ class PayrollSettings {
     PayrollPayMonthType? payMonthType,
     int? payDay,
     bool? autoShiftWeekend,
+    bool? useAutoIncomeTax,
   }) {
     return PayrollSettings(
       autoPrefix: autoPrefix ?? this.autoPrefix,
       payMonthType: payMonthType ?? this.payMonthType,
       payDay: payDay ?? this.payDay,
       autoShiftWeekend: autoShiftWeekend ?? this.autoShiftWeekend,
+      useAutoIncomeTax: useAutoIncomeTax ?? this.useAutoIncomeTax,
     );
   }
 
@@ -69,6 +85,7 @@ class PayrollSettings {
       'payMonthType': payMonthType.code,
       'payDay': payDay,
       'autoShiftWeekend': autoShiftWeekend,
+      'useAutoIncomeTax': useAutoIncomeTax,
     };
   }
 
@@ -80,12 +97,12 @@ class PayrollSettings {
       ),
       payDay: (json['payDay'] as num?)?.toInt() ?? 25,
       autoShiftWeekend: json['autoShiftWeekend'] as bool? ?? true,
+      useAutoIncomeTax: json['useAutoIncomeTax'] as bool? ?? true,
     );
   }
 }
 
-/// 👔 ユーザー別給与・固定控除事前マスタ (`UserPayrollMaster` - BaseRecord V3 準拠)
-/// ※氏名 (employeeName)・税法上の扶養親族等の数 (dependentsCount) は AppSettings (vault_settings) から連動取得
+/// 👤 個人単位の給与・固定控除・住民税マスタ (`UserPayrollMaster` - BaseRecord V3 準拠)
 class UserPayrollMaster implements BaseRecord {
   @override
   final String id;
@@ -110,16 +127,17 @@ class UserPayrollMaster implements BaseRecord {
   @override
   final bool isDeleted;
 
-  final String targetUserId; // 対象社員・役員ユーザーID (1人法人時は 'owner')
-  final double defaultBaseSalary; // 標準役員報酬・基本給
+  final String targetUserId; // 紐づく対象ユーザーID
+  final double defaultBaseSalary; // 標準基本給・役員報酬
   final double defaultAllowances; // 標準各種手当
-  final double healthInsurance; // 健康保険料
-  final double nursingCareInsurance; // 介護保険料
-  final double welfarePension; // 厚生年金保険料
-  final double employmentInsurance; // 雇用保険料
-  final bool useAutoIncomeTax; // 電算機計算の特例による所得税自動計算フラグ (初期値 true)
-  final double defaultIncomeTax; // 手動固定時の標準源泉所得税
-  final Map<int, double> residentTaxByMonth; // 月別住民税 (1〜12月分事前登録用)
+  final double healthInsurance; // 毎月標準健康保険料
+  final double nursingCareInsurance; // 毎月標準介護保険料
+  final double welfarePension; // 毎月標準厚生年金保険料
+  final double employmentInsurance; // 毎月標準雇用保険料
+  final double defaultIncomeTax; // 会社設定が手動時の標準源泉所得税
+
+  /// 特別徴収税額通知書ベースの年月別住民税 (key: 'YYYY-MM', 未入力月はキーなし=ブランク)
+  final Map<String, double> residentTaxByYearMonth;
 
   UserPayrollMaster({
     required this.id,
@@ -134,30 +152,55 @@ class UserPayrollMaster implements BaseRecord {
     this.version = 1,
     this.isDeleted = false,
     required this.targetUserId,
-    this.defaultBaseSalary = 450000.0,
-    this.defaultAllowances = 0.0,
-    this.healthInsurance = 22500.0,
-    this.nursingCareInsurance = 0.0,
-    this.welfarePension = 41175.0,
-    this.employmentInsurance = 0.0,
-    this.useAutoIncomeTax = true,
+    this.defaultBaseSalary = PayrollDefaultPresets.baseSalary,
+    this.defaultAllowances = PayrollDefaultPresets.allowances,
+    this.healthInsurance = PayrollDefaultPresets.healthInsurance,
+    this.nursingCareInsurance = PayrollDefaultPresets.nursingCareInsurance,
+    this.welfarePension = PayrollDefaultPresets.welfarePension,
+    this.employmentInsurance = PayrollDefaultPresets.employmentInsurance,
     this.defaultIncomeTax = 0.0,
-    Map<int, double>? residentTaxByMonth,
+    Map<String, double>? residentTaxByYearMonth,
   }) : createdAt = createdAt ?? DateTime.now(),
        updatedAt = updatedAt ?? DateTime.now(),
-       residentTaxByMonth =
-           residentTaxByMonth ?? {for (int m = 1; m <= 12; m++) m: 18000.0};
+       residentTaxByYearMonth = Map<String, double>.unmodifiable(
+         residentTaxByYearMonth ?? const {},
+       );
 
-  /// 社会保険料合計
+  /// 社会保険料合計 (健康 + 介護 + 厚生年金 + 雇用)
   double get totalSocialInsurance =>
       healthInsurance +
       nursingCareInsurance +
       welfarePension +
       employmentInsurance;
 
-  /// 指定月 (1〜12) の住民税額を取得
-  double getResidentTaxForMonth(int month) => residentTaxByMonth[month] ?? 0.0;
+  /// 指定年月 ('YYYY-MM') の住民税額を取得 (未入力時は null)
+  double? getResidentTaxOrNull(String yearMonth) =>
+      residentTaxByYearMonth[yearMonth];
 
+  /// 指定年月 ('YYYY-MM') の住民税計算用金額を取得 (未入力時は 0.0)
+  double getResidentTaxForYearMonth(String yearMonth) =>
+      residentTaxByYearMonth[yearMonth] ?? 0.0;
+
+  /// 支給・社保をすべて 0円 にクリアしたコピーを返す
+  UserPayrollMaster resetToZero() => copyWith(
+    defaultBaseSalary: 0.0,
+    defaultAllowances: 0.0,
+    healthInsurance: 0.0,
+    nursingCareInsurance: 0.0,
+    welfarePension: 0.0,
+    employmentInsurance: 0.0,
+    defaultIncomeTax: 0.0,
+  );
+
+  /// 支給・社保を標準プリセット値に戻したコピーを返す
+  UserPayrollMaster resetToPresets() => copyWith(
+    defaultBaseSalary: PayrollDefaultPresets.baseSalary,
+    defaultAllowances: PayrollDefaultPresets.allowances,
+    healthInsurance: PayrollDefaultPresets.healthInsurance,
+    nursingCareInsurance: PayrollDefaultPresets.nursingCareInsurance,
+    welfarePension: PayrollDefaultPresets.welfarePension,
+    employmentInsurance: PayrollDefaultPresets.employmentInsurance,
+  );
   UserPayrollMaster copyWith({
     String? displayCode,
     ApprovalStatus? status,
@@ -171,9 +214,8 @@ class UserPayrollMaster implements BaseRecord {
     double? nursingCareInsurance,
     double? welfarePension,
     double? employmentInsurance,
-    bool? useAutoIncomeTax,
     double? defaultIncomeTax,
-    Map<int, double>? residentTaxByMonth,
+    Map<String, double>? residentTaxByYearMonth,
   }) {
     return UserPayrollMaster(
       id: id,
@@ -194,9 +236,9 @@ class UserPayrollMaster implements BaseRecord {
       nursingCareInsurance: nursingCareInsurance ?? this.nursingCareInsurance,
       welfarePension: welfarePension ?? this.welfarePension,
       employmentInsurance: employmentInsurance ?? this.employmentInsurance,
-      useAutoIncomeTax: useAutoIncomeTax ?? this.useAutoIncomeTax,
       defaultIncomeTax: defaultIncomeTax ?? this.defaultIncomeTax,
-      residentTaxByMonth: residentTaxByMonth ?? Map.of(this.residentTaxByMonth),
+      residentTaxByYearMonth:
+          residentTaxByYearMonth ?? this.residentTaxByYearMonth,
     );
   }
 
@@ -220,27 +262,20 @@ class UserPayrollMaster implements BaseRecord {
       'nursingCareInsurance': nursingCareInsurance,
       'welfarePension': welfarePension,
       'employmentInsurance': employmentInsurance,
-      'useAutoIncomeTax': useAutoIncomeTax,
       'defaultIncomeTax': defaultIncomeTax,
-      'residentTaxByMonth': residentTaxByMonth.map(
-        (key, value) => MapEntry(key.toString(), value),
-      ),
+      'residentTaxByYearMonth': residentTaxByYearMonth,
     };
   }
 
   factory UserPayrollMaster.fromJson(Map<String, dynamic> json) {
-    final rawTaxMap = json['residentTaxByMonth'] as Map<String, dynamic>?;
-    final parsedTaxMap = <int, double>{};
+    final rawTaxMap = json['residentTaxByYearMonth'] as Map<String, dynamic>?;
+    final parsedTaxMap = <String, double>{};
     if (rawTaxMap != null) {
       rawTaxMap.forEach((k, v) {
-        final month = int.tryParse(k);
-        if (month != null && month >= 1 && month <= 12) {
-          parsedTaxMap[month] = (v as num?)?.toDouble() ?? 0.0;
+        if (v is num) {
+          parsedTaxMap[k] = v.toDouble();
         }
       });
-    }
-    for (int m = 1; m <= 12; m++) {
-      parsedTaxMap.putIfAbsent(m, () => 0.0);
     }
 
     return UserPayrollMaster(
@@ -256,22 +291,31 @@ class UserPayrollMaster implements BaseRecord {
       version: (json['version'] as num?)?.toInt() ?? 1,
       isDeleted: json['isDeleted'] as bool? ?? false,
       targetUserId: json['targetUserId'] as String? ?? 'owner',
-      defaultBaseSalary: (json['defaultBaseSalary'] as num?)?.toDouble() ?? 0.0,
-      defaultAllowances: (json['defaultAllowances'] as num?)?.toDouble() ?? 0.0,
-      healthInsurance: (json['healthInsurance'] as num?)?.toDouble() ?? 0.0,
+      defaultBaseSalary:
+          (json['defaultBaseSalary'] as num?)?.toDouble() ??
+          PayrollDefaultPresets.baseSalary,
+      defaultAllowances:
+          (json['defaultAllowances'] as num?)?.toDouble() ??
+          PayrollDefaultPresets.allowances,
+      healthInsurance:
+          (json['healthInsurance'] as num?)?.toDouble() ??
+          PayrollDefaultPresets.healthInsurance,
       nursingCareInsurance:
-          (json['nursingCareInsurance'] as num?)?.toDouble() ?? 0.0,
-      welfarePension: (json['welfarePension'] as num?)?.toDouble() ?? 0.0,
+          (json['nursingCareInsurance'] as num?)?.toDouble() ??
+          PayrollDefaultPresets.nursingCareInsurance,
+      welfarePension:
+          (json['welfarePension'] as num?)?.toDouble() ??
+          PayrollDefaultPresets.welfarePension,
       employmentInsurance:
-          (json['employmentInsurance'] as num?)?.toDouble() ?? 0.0,
-      useAutoIncomeTax: json['useAutoIncomeTax'] as bool? ?? true,
+          (json['employmentInsurance'] as num?)?.toDouble() ??
+          PayrollDefaultPresets.employmentInsurance,
       defaultIncomeTax: (json['defaultIncomeTax'] as num?)?.toDouble() ?? 0.0,
-      residentTaxByMonth: parsedTaxMap,
+      residentTaxByYearMonth: parsedTaxMap,
     );
   }
 }
 
-/// 👔 給与明細モデル (`PayrollRecord` - BaseRecord V3 準拠)
+/// 👔 月次給与明細レコード (`PayrollRecord` - BaseRecord V3 準拠)
 class PayrollRecord implements BaseRecord {
   @override
   final String id;
@@ -296,32 +340,26 @@ class PayrollRecord implements BaseRecord {
   @override
   final bool isDeleted;
 
-  final String employeeName; // 支給対象者氏名スナップショット
-  final int dependentsCountSnapshot; // 計算時の税法上扶養親族等数スナップショット
-  final String monthKey; // 支給対象年月 (YYYY-MM)
-  final double baseSalary; // 基本給・役員報酬
-  final double overtimePay; // 残業手当 (金額直接入力)
-  final double allowances; // 各種手当
-
-  // 控除詳細項目
-  final double healthInsurance; // 健康保険料
-  final double nursingCareInsurance; // 介護保険料
-  final double welfarePension; // 厚生年金保険料
-  final double employmentInsurance; // 雇用保険料
-  final double incomeTax; // 源泉所得税控除 (電算機計算の特例自動算出 / 手修正可)
-  final double residentTax; // 住民税控除 (12ヶ月マスタより自動取得)
-  final double otherDeductions; // その他控除
-
-  // 経費精算・年調連動 (※status == approved の立替経費のみ合算反映)
-  final List<String> settledExpenseIds; // 紐づけ・承認済みの立替経費IDリスト
-  final double reimbursedExpenseTotal; // 合算立替経費総額 (非課税実費精算)
-  final double yearEndTaxAdjustment; // 年末調整過不足額 (+還付 / -徴収)
-
-  // 日付・ステータス
-  final DateTime scheduledPayDate; // 年月より自動算出＆土日前倒し補正後支払日
-  final PayrollStatus payrollStatus; // 3ステップステータス (planned / reserved / paid)
-  final String? settlementId; // 経費一斉消込バッチID
-  final String? memo; // メモ
+  final String employeeName;
+  final int dependentsCountSnapshot;
+  final String monthKey; // 'YYYY-MM'
+  final double baseSalary;
+  final double overtimePay;
+  final double allowances;
+  final double healthInsurance;
+  final double nursingCareInsurance;
+  final double welfarePension;
+  final double employmentInsurance;
+  final double incomeTax;
+  final double residentTax;
+  final double otherDeductions;
+  final double reimbursedExpenseTotal;
+  final List<String> settledExpenseIds;
+  final double yearEndTaxAdjustment;
+  final DateTime scheduledPayDate;
+  final PayrollStatus payrollStatus;
+  final String? settlementId;
+  final String? memo;
 
   PayrollRecord({
     required this.id,
@@ -338,7 +376,7 @@ class PayrollRecord implements BaseRecord {
     this.employeeName = '',
     this.dependentsCountSnapshot = 0,
     required this.monthKey,
-    required this.baseSalary,
+    this.baseSalary = 0.0,
     this.overtimePay = 0.0,
     this.allowances = 0.0,
     this.healthInsurance = 0.0,
@@ -348,8 +386,8 @@ class PayrollRecord implements BaseRecord {
     this.incomeTax = 0.0,
     this.residentTax = 0.0,
     this.otherDeductions = 0.0,
-    List<String>? settledExpenseIds,
     this.reimbursedExpenseTotal = 0.0,
+    List<String>? settledExpenseIds,
     this.yearEndTaxAdjustment = 0.0,
     required this.scheduledPayDate,
     this.payrollStatus = PayrollStatus.planned,
@@ -357,28 +395,24 @@ class PayrollRecord implements BaseRecord {
     this.memo,
   }) : createdAt = createdAt ?? DateTime.now(),
        updatedAt = updatedAt ?? DateTime.now(),
-       settledExpenseIds = settledExpenseIds ?? [];
+       settledExpenseIds = List<String>.unmodifiable(
+         settledExpenseIds ?? const [],
+       );
 
-  /// 課税総支給額 (基本給 + 残業手当 + 各種手当)
   double get grossPay => baseSalary + overtimePay + allowances;
-
-  /// 社会保険料合計 (年末調整の社会保険料控除集計へ自動連携)
-  double get socialInsuranceTotal =>
+  double get totalSocialInsurance =>
       healthInsurance +
       nursingCareInsurance +
       welfarePension +
       employmentInsurance;
-
-  /// 控除合計額
   double get totalDeductions =>
-      socialInsuranceTotal + incomeTax + residentTax + otherDeductions;
-
-  /// 差引手取支給額 (手取り = 課税総支給額 - 控除合計 + 承認済立替経費 + 年調調整)
+      totalSocialInsurance + incomeTax + residentTax + otherDeductions;
   double get netPay =>
       grossPay -
       totalDeductions +
       reimbursedExpenseTotal +
       yearEndTaxAdjustment;
+
   PayrollRecord copyWith({
     String? displayCode,
     ApprovalStatus? status,
@@ -388,7 +422,6 @@ class PayrollRecord implements BaseRecord {
     bool? isDeleted,
     String? employeeName,
     int? dependentsCountSnapshot,
-    String? monthKey,
     double? baseSalary,
     double? overtimePay,
     double? allowances,
@@ -399,8 +432,8 @@ class PayrollRecord implements BaseRecord {
     double? incomeTax,
     double? residentTax,
     double? otherDeductions,
-    List<String>? settledExpenseIds,
     double? reimbursedExpenseTotal,
+    List<String>? settledExpenseIds,
     double? yearEndTaxAdjustment,
     DateTime? scheduledPayDate,
     PayrollStatus? payrollStatus,
@@ -423,7 +456,7 @@ class PayrollRecord implements BaseRecord {
       employeeName: employeeName ?? this.employeeName,
       dependentsCountSnapshot:
           dependentsCountSnapshot ?? this.dependentsCountSnapshot,
-      monthKey: monthKey ?? this.monthKey,
+      monthKey: monthKey,
       baseSalary: baseSalary ?? this.baseSalary,
       overtimePay: overtimePay ?? this.overtimePay,
       allowances: allowances ?? this.allowances,
@@ -434,9 +467,9 @@ class PayrollRecord implements BaseRecord {
       incomeTax: incomeTax ?? this.incomeTax,
       residentTax: residentTax ?? this.residentTax,
       otherDeductions: otherDeductions ?? this.otherDeductions,
-      settledExpenseIds: settledExpenseIds ?? List.of(this.settledExpenseIds),
       reimbursedExpenseTotal:
           reimbursedExpenseTotal ?? this.reimbursedExpenseTotal,
+      settledExpenseIds: settledExpenseIds ?? this.settledExpenseIds,
       yearEndTaxAdjustment: yearEndTaxAdjustment ?? this.yearEndTaxAdjustment,
       scheduledPayDate: scheduledPayDate ?? this.scheduledPayDate,
       payrollStatus: payrollStatus ?? this.payrollStatus,
@@ -473,8 +506,8 @@ class PayrollRecord implements BaseRecord {
       'incomeTax': incomeTax,
       'residentTax': residentTax,
       'otherDeductions': otherDeductions,
-      'settledExpenseIds': settledExpenseIds,
       'reimbursedExpenseTotal': reimbursedExpenseTotal,
+      'settledExpenseIds': settledExpenseIds,
       'yearEndTaxAdjustment': yearEndTaxAdjustment,
       'scheduledPayDate': scheduledPayDate.toIso8601String(),
       'payrollStatus': payrollStatus.code,
@@ -486,7 +519,7 @@ class PayrollRecord implements BaseRecord {
   factory PayrollRecord.fromJson(Map<String, dynamic> json) {
     return PayrollRecord(
       id: json['id'] as String,
-      displayCode: json['displayCode'] as String? ?? 'PAY-000000',
+      displayCode: json['displayCode'] as String? ?? 'PAY-000000-01',
       tenantId: json['tenantId'] as String? ?? 'default-tenant',
       userId: json['userId'] as String? ?? 'owner',
       status: ApprovalStatus.fromCode(json['status'] as String?),
@@ -512,13 +545,11 @@ class PayrollRecord implements BaseRecord {
       incomeTax: (json['incomeTax'] as num?)?.toDouble() ?? 0.0,
       residentTax: (json['residentTax'] as num?)?.toDouble() ?? 0.0,
       otherDeductions: (json['otherDeductions'] as num?)?.toDouble() ?? 0.0,
-      settledExpenseIds:
-          (json['settledExpenseIds'] as List<dynamic>?)
-              ?.map((e) => e.toString())
-              .toList() ??
-          [],
       reimbursedExpenseTotal:
           (json['reimbursedExpenseTotal'] as num?)?.toDouble() ?? 0.0,
+      settledExpenseIds:
+          (json['settledExpenseIds'] as List<dynamic>?)?.cast<String>() ??
+          const [],
       yearEndTaxAdjustment:
           (json['yearEndTaxAdjustment'] as num?)?.toDouble() ?? 0.0,
       scheduledPayDate:

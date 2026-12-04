@@ -340,9 +340,10 @@ class SohoLockBanner extends StatelessWidget {
   }
 }
 
-/// 🗓️ 7. 単月選択 ＋ 12ヶ月横スクロール切替バー (`SohoSingleMonthBar`)
+/// 🗓️ 7. 単月選択 ＋ 12ヶ月均等フィット切替バー (`SohoSingleMonthBar`)
 ///
-/// 給与詳細画面などの「1ヶ月分のみ集中表示」する画面で利用する。
+/// 売上画面 (`FiscalPeriodSelector`) と同一の画面幅連動レイアウト（Row + Expanded）を採用し、
+/// 画面幅を変更しても12ヶ月すべてが常に画面内に収まって均等伸縮する（単月選択専用）。
 /// 各月チップにステータスドット（緑＝完了 / オレンジ＝予約 / グレー＝計画など）を表示可能。
 class SohoSingleMonthBar extends StatelessWidget {
   final AppThemePalette palette;
@@ -352,6 +353,7 @@ class SohoSingleMonthBar extends StatelessWidget {
   final ValueChanged<int> onFiscalYearChanged;
   final ValueChanged<int> onMonthSelected;
   final Color? Function(String monthKey)? dotColorBuilder;
+
   const SohoSingleMonthBar({
     super.key,
     required this.palette,
@@ -374,12 +376,12 @@ class SohoSingleMonthBar extends StatelessWidget {
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: palette.card,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: palette.border),
       ),
       child: Column(
         children: [
-          // 事業年度セレクター（左右矢印切替）
+          // 事業年度セレクター（左右矢印切替・FiscalPeriodSelector と完全統一）
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -416,53 +418,61 @@ class SohoSingleMonthBar extends StatelessWidget {
             ],
           ),
           const Divider(height: 14),
-          // 12ヶ月横スクロールバー（単月選択＋ステータスドット）
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: List.generate(12, (index) {
-                final targetDate = months[index];
-                final monthKey =
-                    '${targetDate.year}-${targetDate.month.toString().padLeft(2, '0')}';
-                final isSelected = index == selectedMonthIndex;
-                final dotColor = dotColorBuilder?.call(monthKey);
+          // 12ヶ月均等フィットバー（単月選択＋ステータスドット・画面幅連動伸縮）
+          Row(
+            children: List.generate(12, (index) {
+              final targetDate = months[index];
+              final m = targetDate.month;
+              final monthKey =
+                  '${targetDate.year}-${targetDate.month.toString().padLeft(2, '0')}';
+              final isSelected = index == selectedMonthIndex;
+              final dotColor = dotColorBuilder?.call(monthKey);
 
-                return GestureDetector(
+              return Expanded(
+                child: GestureDetector(
                   onTap: () => onMonthSelected(index),
                   child: Container(
-                    width: 44,
-                    margin: const EdgeInsets.symmetric(horizontal: 3),
-                    padding: const EdgeInsets.symmetric(vertical: 7),
+                    margin: const EdgeInsets.symmetric(horizontal: 1.5),
+                    padding: const EdgeInsets.symmetric(vertical: 6),
                     decoration: BoxDecoration(
                       color: isSelected
                           ? AppColors.flightOrange
                           : palette.background,
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(6),
                       border: Border.all(
                         color: isSelected
                             ? AppColors.flightOrange
                             : palette.border,
-                        width: 0.9,
+                        width: 0.8,
                       ),
                     ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          '${targetDate.month}月',
+                          '$m',
                           style: TextStyle(
                             color: isSelected
                                 ? Colors.white
                                 : palette.textPrimary,
-                            fontSize: 12,
+                            fontSize: 11,
                             fontWeight: FontWeight.bold,
                             fontFamily: 'Monospace',
                           ),
                         ),
-                        const SizedBox(height: 4),
+                        Text(
+                          '月',
+                          style: TextStyle(
+                            color: isSelected
+                                ? Colors.white.withOpacity(0.9)
+                                : palette.textSecondary,
+                            fontSize: 9,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
                         Container(
-                          width: 6,
-                          height: 6,
+                          width: 5,
+                          height: 5,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             color: isSelected
@@ -473,9 +483,9 @@ class SohoSingleMonthBar extends StatelessWidget {
                       ],
                     ),
                   ),
-                );
-              }),
-            ),
+                ),
+              );
+            }),
           ),
         ],
       ),

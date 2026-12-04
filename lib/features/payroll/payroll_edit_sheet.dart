@@ -170,8 +170,6 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                   record.userId,
                   appSettings.tenantId,
                 );
-                final monthInt =
-                    int.tryParse(record.monthKey.split('-').last) ?? 1;
                 setState(() {
                   _baseSalaryCtrl.text = CurrencyFormatter.format(
                     master.defaultBaseSalary,
@@ -192,10 +190,10 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                     master.employmentInsurance,
                   );
                   _residentTaxCtrl.text = CurrencyFormatter.format(
-                    master.getResidentTaxForMonth(monthInt),
+                    master.getResidentTaxForYearMonth(record.monthKey),
                   );
                 });
-                if (master.useAutoIncomeTax) {
+                if (payrollState.settings.useAutoIncomeTax) {
                   _recalculateIncomeTax(record, appSettings.dependentsCount);
                 }
               },
