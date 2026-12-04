@@ -37,7 +37,7 @@
 | 項目名 | 型 | 説明・制約 |
 | :--- | :--- | :--- |
 | `id` | `String` | 全システム内で一意なUUID/自動採番シリアルID |
-| `displayCode` | `String` | ユーザー可読な管理コード（例: `ATT-20261201`, `EXP-20261201-01`, `INV-20261201-01`） |
+| `displayCode` | `String` | ユーザー可読な管理コード（例: `ATT-20261201`, `EXP-20261201-01`, `PAY-202612`, `INV-20261201-01`） |
 | `tenantId` | `String` | 組織・テナント識別ID（標準: `'default-tenant'`） |
 | `userId` | `String` | レコード所有ユーザーID（標準: `'owner'`） |
 | `status` | `ApprovalStatus` | ワークフロー承認ステータス（標準: `ApprovalStatus.approved`） |
@@ -59,25 +59,26 @@
 
 ---
 
-#### 3. 3層ストレージ構造 ＆ Vault 仕様
-ローカルファーストの強固な永続化を実現するため、データストレージは3つの概念階層および独立Vault領域へ分割管理される。
+#### 3. 3層ストレージ構造 ＆ 9領域 Vault 仕様
+ローカルファーストの強固な永続化を実現するため、データストレージは3つの概念階層および9つの独立Vault領域へ分割管理される。
 
 ##### 3.1 3層ストレージ階層構造 ＆ 帳票発行者情報・決算月の一元管理
-1. **組織 / テナント階層**: `tenantId`（標準: `'default-tenant'`）。アプリ全体および全帳票（見積書・適格請求書・源泉徴収票・決算等）の**単一の真実（Single Source of Truth）**として、事業者名/屋号（`companyName`）、運営形態（`businessMode`）、**事業年度決算月（`fiscalEndMonth` / `effectiveFiscalEndMonth`：法人1〜12月選択・個人事業主12月固定）**、郵便番号（`postalCode`）、所在地（`address`）、電話番号（`phoneNumber`）、適格請求書発行事業者登録番号（`invoiceNumber`: `T+13桁`）、振込先口座情報（`bankAccountInfo`）、および印影画像参照ID（`companySealId`）を `AppSettings`（`vault_settings`）に一元保持する。各業務モジュール（販売・会計・納税等）は独自に重複設定を持たず、共通設定から参照・スナップショット生成を行う。
+1. **組織 / テナント階層**: `tenantId`（標準: `'default-tenant'`）。アプリ全体および全帳票（見積書・適格請求書・給与支払明細書・源泉徴収票・決算等）の**単一の真実（Single Source of Truth）**として、事業者名/屋号（`companyName`）、運営形態（`businessMode`）、**事業年度決算月（`fiscalEndMonth` / `effectiveFiscalEndMonth`：法人1〜12月選択・個人事業主12月固定）**、郵便番号（`postalCode`）、所在地（`address`）、電話番号（`phoneNumber`）、適格請求書発行事業者登録番号（`invoiceNumber`: `T+13桁`）、振込先口座情報（`bankAccountInfo`）、および印影画像参照ID（`companySealId`）を `AppSettings`（`vault_settings`）に一元保持する。各業務モジュール（販売・給与・会計・納税等）は独自に重複設定を持たず、共通設定から参照・スナップショット生成を行う。
 2. **ユーザー / 権限階層**: `userId`（標準: `'owner'`）、`userRole`（`admin` 管理者 / `accountant` 経理 / `member` メンバー）、受給者氏名（`employeeName`）、税法上の扶養親族等の数（`dependentsCount`）。
 3. **端末ローカル階層**: 各端末内のローカルストレージ（Hive / `SharedPreferences`）上に独立Vaultとして保存。
 
-##### 3.2 Vault パーティショニング ＆ 分離バイナリストレージ (`ReceiptStorageRepository`)
-データモデルの肥大化を防ぎ、モジュールごとの独立性と高速アクセスを保証するため、以下のVault識別キーで完全分離保持する（※単独の給与モジュール廃止に伴い `vault_payroll` は廃止し、給与・役員報酬仕訳は会計モジュールのダイレクト仕訳および年末調整の年間実績入力で完結する）。
+##### 3.2 9領域 Vault パーティショニング ＆ 分離バイナリストレージ (`ReceiptStorageRepository`)
+データモデルの肥大化を防ぎ、モジュールごとの独立性と高速アクセスを保証するため、以下の9つのVault識別キーで完全分離保持する。
 
 1. `vault_settings`: アプリ全体共通設定・帳票発行者情報・決算月・自社印影参照ID（`AppSettings`）・有効化モジュール一覧・機能別通知ルール設定（`NotificationRuleConfig`）
 2. `vault_attendance`: 勤怠明細・シフト予定・打刻拠点・案件プリセット
-3. `vault_expenses`: 経費明細・領収書画像参照
+3. `vault_expenses`: 経費明細・領収書画像参照・精算ステータス
 4. `vault_fixed_costs`: 定額固定費マスタ・自動起票設定
-5. `vault_sales`: 売上明細・取引先スナップショット・入金履歴・監査履歴（`auditLogs`）
-6. `vault_accounting`: 年間仕訳元帳設定・主要BS期首残高・特例ダイレクト仕訳・繰越ロック年度リスト・監査ログ
-7. `vault_year_end_tax`: 年末調整データ・控除入力・税制ルールバージョン
-8. `vault_tax_payment`: 確定申告・納税スケジュール・納付履歴
+5. `vault_payroll`: 給与明細・給与共通設定・個人給与マスタ・年月別住民税マスタ
+6. `vault_sales`: 売上明細・取引先スナップショット・入金履歴・監査履歴（`auditLogs`）
+7. `vault_accounting`: 年間仕訳元帳設定・主要BS期首残高・特例ダイレクト仕訳・繰越ロック年度リスト・監査ログ
+8. `vault_year_end_tax`: 年末調整データ・控除入力・税制ルールバージョン
+9. `vault_tax_payment`: 確定申告・納税スケジュール・納付履歴
 
 * **バイナリ分離ストレージ (`ReceiptStorageRepository` / `core/vault/receipt_storage_repository.dart`)**:
   * 経費領収書画像、自社印影透過PNG画像（`companySealId`）、および帳票出力用のアセット日本語フォント（`assets/fonts/NotoSansJP-Regular.ttf` / `Bold.ttf`）はVaultのJSON本体を肥大化させないよう、テナント単位の分離ファイルシステム（`soho_vault_binaries/<tenantId>/<blobId>`、Web/メモリ環境フォールバック対応）で管理する。
@@ -86,7 +87,7 @@
 
 #### 4. 統合 JSON バックアップ ＆ リストア（先祖返り防止ロジック）
 ##### 4.1 Single Source of Truth エクスポート
-* 全Vault領域および分離バイナリ（領収書画像・印影画像）を単一の構造化JSONマップ（`Map<String, dynamic>`）として一括エクスポートし、ファイル保存または共有可能。
+* 全9領域のVaultおよび分離バイナリ（領収書画像・印影画像）を単一の構造化JSONマップ（`Map<String, dynamic>`）として一括エクスポートし、ファイル保存または共有可能。
 * エクスポートデータにはエクスポート実行日時（`exportedAt`）およびスキーマバージョン（`schemaVersion: "5.0"`）が刻印される。
 
 ##### 4.2 リストア時の先祖返り (Degradation) 防止ガード
@@ -102,20 +103,20 @@
 * **`BusinessDayHelper` (`business_day_helper.dart`)**:
   * `isBusinessDay(DateTime)`: 土日および `holiday_jp` による日本の祝日判定。
   * `adjustForward(DateTime)`: 土日祝に該当する場合、翌営業日へ**後ろ倒し補正**（売上入金予定日・固定費引落日・納税期限）。
-  * `adjustBackward(DateTime)`: 土日祝に該当する場合、直前営業日へ**前倒し補正**（給与支払基準日）。
-  * `subtractBusinessDays(DateTime, int)`: N営業日前の逆算（立替経費7営業日前通知・年調5営業日前締切）。
+  * `adjustBackward(DateTime)`: 土日祝に該当する場合、直前営業日へ**前倒し補正**（給与支払予定日）。
+  * `subtractBusinessDays(DateTime, int)`: N営業日前の逆算（給与支払7営業日前未精算経費通知・年調5営業日前締切）。
   * `lastBusinessDayOfMonth(int year, int month)`: 月末最終営業日の算出。
   * `isClosedFiscalYear(...)`: 会計確定年度（`closedFiscalYears`）による過年度ロック判定。
 * **`TaxRoundingHelper` (`tax_rounding_helper.dart`)**:
   * `floorToUnit(double amount, int unit)`: 税法基準の切り捨て処理（1円 / 100円 / 1,000円未満切捨）。
-  * `calcConsumptionTax({amount, rate, isTaxIncluded})`: 外税・内税からの消費税額算出（1円未満切捨）。
+  * `calcConsumptionTax({amount, rate, isTaxIncluded})`: 外税・内税からの消費税額算出（1円未満切り捨て）。
 * **`RecordHelper` (`record_helper.dart`)**:
   * `generateRecordId(modulePrefix)`: 衝突防止の一意内部主キー（`id`）生成。
   * `generateDailyDisplayCode` / `generateMonthlyDisplayCode` / `generateYearlyDisplayCode` / `generateMasterDisplayCode` / `getNextSequenceNumber`: BaseRecord V3 準拠の連番管理コード採番。
 
 ##### 5.2 共通UIコンポーネント (`core/widgets/`)
 * **`FiscalPeriodSelector` (`fiscal_period_selector.dart`)**: 事業年度セレクター（`effectiveFiscalEndMonth` 連動）＋12ヶ月均等フィット期間指定バー（単月・連続範囲・全月リセット対応／売上・会計共通）。
-* **`SohoSingleMonthBar` (`soho_common_widgets.dart`)**: 事業年度セレクター＋12ヶ月均等フィット単月切替バー（`Row` + `Expanded` により画面幅変更時も12ヶ月すべてが画面内に収まって連動伸縮）。
+* **`SohoSingleMonthBar` (`soho_common_widgets.dart`)**: 事業年度セレクター＋12ヶ月均等フィット単月切替バー（`Row` + `Expanded` により画面幅変更時も12ヶ月すべてが画面内に収まって連動伸縮／給与共通）。
 * **`SohoGlassBottomSheet` / `SohoGroupedCard` / `SohoSectionHeader` / `SohoKeyValueRow` / `SohoStatusBadge` / `SohoLockBanner` (`soho_common_widgets.dart`)**: iOS HIG 準拠のすりガラスモーダル、Inset Grouped カード、等幅金額行、統一ステータスバッジ、ロック警告バナー。
 
 ---
@@ -123,11 +124,11 @@
 #### 6. プラグイン DI アーキテクチャ (`SohoModule`) ＆ 設定画面セクション分割
 アプリの機能をモジュール単位で自由に着脱可能なプラグインアーキテクチャを採用する。
 
-##### 6.1 モジュール独立性 ＆ 運営形態連動制御
-* 各機能モジュール（勤怠、経費、売上、会計、年末調整、納税）は `SohoModule` インターフェースを実装した独立プラグインとして定義される（※単独の給与モジュールは廃止）。
+##### 6.1 モジュール独立性 ＆ 運営形態連動制御（全7モジュール構成）
+* 各機能モジュール（**勤怠、経費、給与、売上、会計、年末調整、納税**の全7モジュール）は `SohoModule` インターフェースを実装した独立プラグインとして定義される。
 * 初期状態ではすべての機能モジュールスイッチは **OFF**（非活性）。
 * 設定画面（`SettingsPage`）の「グループB：機能モジュール管理」にてスイッチを ON にした機能のみが、スタート画面（`HomePage`）および設定画面へ動的に組み込まれる。
-* **運営形態モード連動フィルタ**: 個人事業主モード（`BusinessMode.soleProprietor`）選択時は、トグル設定に関わらず**年末調整モジュールをスタート画面・設定画面から自動的に完全非表示**とする（1人法人モードへ切り替えると即座に再表示される）。
+* **運営形態モード連動フィルタ**: 個人事業主モード（`BusinessMode.soleProprietor`）選択時は、トグル設定に関わらず**給与モジュールおよび年末調整モジュールをスタート画面・設定画面から自動的に完全非表示**とする（1人法人モードへ切り替えると即座に再表示される）。
 
 ##### 6.2 DI レジストリ (`moduleRegistryProvider`)
 * `ModuleRegistry` プロバイダを通じて、有効化されたモジュールのUIカード（`buildCockpitCard`）および設定セクション（`buildSettingsSection`）が自動レンダリングされる。
@@ -138,7 +139,6 @@
 2. `IssuerSealSection` (`sections/issuer_seal_section.dart`): 帳票発行者情報（インボイス登録番号 `T+13桁`、郵便番号、所在地、電話番号、振込先口座情報）および自社印影透過PNG登録・プレビュー・削除（`ReceiptStorageRepository` 連携）。
 3. `NotificationSettingsSection` (`sections/notification_settings_section.dart`): 機能別OSリマインド通知ルール（`NotificationRuleConfig`）の一元管理。
 4. `DataManagementSection` (`sections/data_management_section.dart`): JSONバックアップ出力・復元、論理削除ゴミ箱管理、データ初期化。
-
 ---
 
 #### 7. OSローカル通知サービス基盤 (`NotificationService`) ＆ 画面通知連携
@@ -156,16 +156,16 @@
 | :--- | :---: | :--- | :---: | :---: | :--- | :---: | :--- |
 | **⏱️ 勤怠** | **`1001`** | 月次勤怠が未確定（未締め）の月がある場合 | **OS通知**<br>＋<br>**画面通知** | **ON** | **月末最終営業日**<br>（対象年月の最終平日） | **`3` 営業日前** | 開始日〜基準日まで毎日通知。<br>月次締め確定時に自動停止。 |
 | **📄 販売・売上** | **`200000`〜<br>`299999`** | ステータスが `billed`（請求済）または `partiallyPaid`（一部入金）で未回収残高がある場合 | **OS通知**<br>＋<br>**画面通知** | **ON** | **支払期日 (`paymentDueDate`)** | **`3` 営業日前** | 開始日〜支払期日まで毎日通知。<br>入金完了 (`received`) または取消確定 (`cancelled`) で自動停止。 |
-| **💸 経費・固定費** | **`3001`** / **`3002`** | 未精算の個人立替経費が存在する場合 / 個別精算支払日到来時 | **OS通知**<br>＋<br>**画面通知** | **ON** | 給与支払基準日（7営業日前） / `settlementDate` 当日 | **`7` 営業日前** / 当日 | 未精算経費が0件または精算済（`settled`）へ遷移した時点で自動停止。 |
+| **👔 給与・💸 経費**<br>（未精算立替・個別精算） | **`3001`** / **`3002`** | 未精算の個人立替経費が存在し対象月給与が `planned` の場合 / 個別精算支払日到来時 | **OS通知**<br>＋<br>**画面通知** | **ON** | **給与支払予定日 (`scheduledPayDate`)** / `settlementDate` 当日 | **`7` 営業日前** / 当日 | 対象経費が0件、または給与が `reserved`/`paid`・経費が `settled` へ遷移した時点で自動停止。 |
 | **📒 会計・決算** | *（なし）* | 期首残高未設定 ／ 実口座残高との差額発生時 | **画面通知のみ** | **常時連動** | `openingBalancesByYear` 未設定 ／ 残高不一致 | — | OS通知なし。アプリ起動時にカード最上部ピン留め＆警告バッジ表示。 |
-| **📑 年末調整**<br>（本人向け） | **`4001`** | 該当年のステータスが `completed`（承認完了）以外の場合 | **OS通知**<br>＋<br>**画面通知** | **ON** | **12月還流の最終締切日 (`decemberCutoffDate`)**<br>（※12月支払日の5営業日前） | **`7` 営業日前** | 開始日〜締切日まで毎日通知。<br>ステータスが `completed` になった時点で自動停止。 |
+| **📑 年末調整**<br>（本人向け） | **`4001`** | 該当年のステータスが `completed`（承認完了）以外の場合 | **OS通知**<br>＋<br>**画面通知** | **ON** | **12月還流の最終締切日 (`decemberCutoffDate`)**<br>（※12月給与支払日の5営業日前） | **`7` 営業日前** | 開始日〜締切日まで毎日通知。<br>ステータスが `completed` になった時点で自動停止。 |
 | **📑 年末調整**<br>（担当者向け） | **`4002`** | 入力完了・提出（`pendingApproval`）を実行したイベント | **OS通知**<br>＋<br>**画面通知** | **ON** | **提出実行日時**<br>（イベント即時発火） | **即時（`0`日）** | 提出時に即時発火。<br>担当者が承認 (`completed`) または差し戻し (`rejected`) 実行で停止。 |
 | **🏛️ 納税** | **`5001`** | ステータスが未納付（`isPaid == false`）の税目がある場合 | **OS通知**<br>＋<br>**画面通知** | **ON** | **法定納付期限日 (`dueDate`)**<br>（※土日祝後ろ倒し補正後） | **`10` 営業日前** | 開始日〜納付期限日まで毎日通知。<br>納付完了 (`isPaid == true`) 登録で自動停止。 |
 
 ##### 7.3 通知制御の共通ガードルール
 1. **ノイズゼロ原則（対象イベント限定）**: 設定された「○営業日前〜基準日当日」の期間内であっても、未完了の対象イベントが存在しない場合は通知を発火しない。完了ステータスへ遷移した時点で翌日以降の予約通知を即座にキャンセルする。
 2. **安全網としての画面通知**: ユーザーが設定画面で OS通知を `OFF` にしていても、アプリ起動時の「画面通知（最上部ピン留め・フライトオレンジ枠線強調）」は常にセーフティネットとして機能する。
-3. **運営形態モード連動の自動抑止**: 個人事業主モード（`BusinessMode.soleProprietor`）時は、年末調整モジュールが完全非表示となるため、`4001`・`4002` のOS通知および画面通知の双方を自動的に完全抑止・キャンセルする。
+3. **運営形態モード連動の自動抑止**: 個人事業主モード（`BusinessMode.soleProprietor`）時は、給与モジュールおよび年末調整モジュールが完全非表示となるため、`3001`（給与連動分）・`4001`・`4002` のOS通知および画面通知を自動的に完全抑止・キャンセルする。
 
 ##### 7.4 通知ルール設定データモデル (`notification_rule_config.dart` / `vault_settings`)
 ```dart
@@ -173,8 +173,8 @@
 /// 仕様: 設定された基準日付の何営業日前から基準日まで毎日通知
 ///       （※対象となる未完了イベントが存在する場合のみ発火し、完了時に自動キャンセル）
 class NotificationRuleConfig {
-  final int notificationId;         // 1001:勤怠, 200000:販売, 3001:立替経費, 4001:年調, 5001:納税
-  final String moduleKey;           // 'attendance', 'sales', 'expense', 'year_end_tax', 'tax_payment'
+  final int notificationId;         // 1001:勤怠, 200000:販売, 3001:給与・立替経費, 4001:年調, 5001:納税
+  final String moduleKey;           // 'attendance', 'sales', 'payroll', 'expense', 'year_end_tax', 'tax_payment'
   final String title;               // 設定画面表示タイトル
   final bool isEnabled;             // 通知の有無 (ON / OFF)
   final int businessDaysBefore;     // 基準日付の何営業日前から通知を開始するか (例: 7, 3, 10 / 0=当日のみ)
