@@ -4,6 +4,8 @@ import 'package:intl/intl.dart';
 import '../../core/vault/vault_storage.dart';
 import 'attendance_model.dart';
 import 'attendance_repository.dart';
+import '../../core/utils/business_day_helper.dart';
+import '../../core/utils/record_helper.dart';
 import '../../core/vault/receipt_storage_repository.dart';
 import 'services/attendance_pdf_generator.dart';
 
@@ -41,13 +43,11 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
 
       if (!updatedMap.containsKey(dateKey)) {
         needsUpdate = true;
-        final isWeekend =
-            dateObj.weekday == DateTime.saturday ||
-            dateObj.weekday == DateTime.sunday;
+        final isHolidayOrWeekend = !BusinessDayHelper.isBusinessDay(dateObj);
 
         updatedMap[dateKey] = AttendanceRecord(
           dateKey: dateKey,
-          dayType: isWeekend
+          dayType: isHolidayOrWeekend
               ? AttendanceDayType.legalHoliday
               : AttendanceDayType.work,
           expectedHours: 0.0, // 未選択・未一括適用状態は0.0h
@@ -62,7 +62,7 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
     }
   }
 
-  /// 指定月の平日予定・休日を一括適用 (BatchScheduleDialog用)
+  /// 指定月の平日予定・休日（土日祝）を一括適用 (BatchScheduleDialog用)
   Future<void> batchApplySchedule({
     required DateTime targetMonth,
     required double weekdayHours,
@@ -80,13 +80,10 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
       final dateKey =
           '${targetMonth.year}-${targetMonth.month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
 
-      final isWeekend =
-          dateObj.weekday == DateTime.saturday ||
-          dateObj.weekday == DateTime.sunday;
-
+      final isHolidayOrWeekend = !BusinessDayHelper.isBusinessDay(dateObj);
       final existing = updatedMap[dateKey];
 
-      if (isWeekend) {
+      if (isHolidayOrWeekend) {
         if (existing == null ||
             overwriteExisting ||
             existing.expectedHours == 0.0) {

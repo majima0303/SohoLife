@@ -1,6 +1,7 @@
 import 'package:intl/intl.dart';
 
 import '../../core/models/base_record.dart';
+import '../../core/utils/tax_rounding_helper.dart';
 
 /// 4段階精算ステータス (spec_expense-v5.md 準拠)
 enum SettlementStatus {
@@ -190,14 +191,16 @@ class ExpenseRecord implements BaseRecord {
   bool get isValidInvoiceNumber {
     final trimmed = invoiceNumber.trim();
     if (trimmed.isEmpty) return true;
-    return RegExp(r'^T\\d{13}$').hasMatch(trimmed);
+    return RegExp(r'^T\d{13}$').hasMatch(trimmed);
   }
 
-  /// 税込金額と税率から標準内税額を自動計算 (切り捨て)
+  /// 税込金額と税率から標準内税額を自動計算 (TaxRoundingHelper 共通基盤利用)
   static double calculateDefaultTaxAmount(double amount, double taxRate) {
-    if (amount <= 0 || taxRate <= 0) return 0.0;
-    final rawTax = amount - (amount / (1.0 + taxRate));
-    return rawTax.floorToDouble();
+    return TaxRoundingHelper.calcConsumptionTax(
+      amount: amount,
+      rate: taxRate,
+      isTaxIncluded: true,
+    );
   }
 
   ExpenseRecord copyWith({

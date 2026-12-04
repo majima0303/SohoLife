@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/models/base_record.dart';
+import '../../core/utils/business_day_helper.dart';
+import '../../core/utils/record_helper.dart';
 import 'expense_model.dart';
 import 'expense_repository.dart';
 
@@ -513,11 +515,8 @@ class ExpenseSettingsNotifier extends StateNotifier<ExpenseSettings> {
           targetDay,
         );
 
-        // 休日後倒し補正 (土曜日/日曜日 -> 翌月曜日)
-        while (targetDate.weekday == DateTime.saturday ||
-            targetDate.weekday == DateTime.sunday) {
-          targetDate = targetDate.add(const Duration(days: 1));
-        }
+        // 土日祝の翌営業日へ後ろ倒し補正 (BusinessDayHelper 共通基盤利用)
+        targetDate = BusinessDayHelper.adjustForward(targetDate);
 
         final dateKey = DateFormat('yyyyMMdd').format(targetDate);
         final expenseId = 'EXP-FIX-${fixedCost.id}-$dateKey';
@@ -527,7 +526,11 @@ class ExpenseSettingsNotifier extends StateNotifier<ExpenseSettings> {
 
         final newExpense = ExpenseRecord(
           id: expenseId,
-          displayCode: 'FIX-${fixedCost.displayCode}-$dateKey',
+          displayCode: RecordHelper.generateDailyDisplayCode(
+            prefix: 'FIX-',
+            date: targetDate,
+            sequenceNumber: 1,
+          ),
           tenantId: fixedCost.tenantId,
           userId: currentUserId,
           date: targetDate,

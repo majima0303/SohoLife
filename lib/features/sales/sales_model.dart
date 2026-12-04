@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
+
 import '../../core/models/base_record.dart';
+import '../../core/utils/tax_rounding_helper.dart';
 
 /// 💰 販売6ステータス
 enum SalesStatus {
@@ -14,7 +16,8 @@ enum SalesStatus {
   final String code;
   final String label;
 
-  bool get isCancellable => this == SalesStatus.billed || this == SalesStatus.received;
+  bool get isCancellable =>
+      this == SalesStatus.billed || this == SalesStatus.received;
 
   bool get hasAccountingEntry =>
       this == SalesStatus.billed ||
@@ -130,26 +133,26 @@ class SalesItem {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'taskPresetId': taskPresetId,
-        'itemName': itemName,
-        'quantity': quantity,
-        'unit': unit,
-        'unitPrice': unitPrice,
-        'taxCategory': taxCategory.code,
-        'isWithholdingTarget': isWithholdingTarget,
-      };
+    'id': id,
+    'taskPresetId': taskPresetId,
+    'itemName': itemName,
+    'quantity': quantity,
+    'unit': unit,
+    'unitPrice': unitPrice,
+    'taxCategory': taxCategory.code,
+    'isWithholdingTarget': isWithholdingTarget,
+  };
 
   factory SalesItem.fromJson(Map<String, dynamic> json) => SalesItem(
-        id: json['id'] as String? ?? '',
-        taskPresetId: json['taskPresetId'] as String?,
-        itemName: json['itemName'] as String? ?? '',
-        quantity: (json['quantity'] as num?)?.toDouble() ?? 1.0,
-        unit: json['unit'] as String? ?? '式',
-        unitPrice: (json['unitPrice'] as num?)?.toDouble() ?? 0.0,
-        taxCategory: SalesTaxCategory.fromCode(json['taxCategory'] as String?),
-        isWithholdingTarget: json['isWithholdingTarget'] as bool? ?? false,
-      );
+    id: json['id'] as String? ?? '',
+    taskPresetId: json['taskPresetId'] as String?,
+    itemName: json['itemName'] as String? ?? '',
+    quantity: (json['quantity'] as num?)?.toDouble() ?? 1.0,
+    unit: json['unit'] as String? ?? '式',
+    unitPrice: (json['unitPrice'] as num?)?.toDouble() ?? 0.0,
+    taxCategory: SalesTaxCategory.fromCode(json['taxCategory'] as String?),
+    isWithholdingTarget: json['isWithholdingTarget'] as bool? ?? false,
+  );
 }
 
 /// 🏢 発行者情報スナップショット
@@ -173,24 +176,24 @@ class IssuerSnapshot {
   });
 
   Map<String, dynamic> toJson() => {
-        'companyName': companyName,
-        'postalCode': postalCode,
-        'address': address,
-        'phoneNumber': phoneNumber,
-        'invoiceNumber': invoiceNumber,
-        'bankAccountInfo': bankAccountInfo,
-        'companySealId': companySealId,
-      };
+    'companyName': companyName,
+    'postalCode': postalCode,
+    'address': address,
+    'phoneNumber': phoneNumber,
+    'invoiceNumber': invoiceNumber,
+    'bankAccountInfo': bankAccountInfo,
+    'companySealId': companySealId,
+  };
 
   factory IssuerSnapshot.fromJson(Map<String, dynamic> json) => IssuerSnapshot(
-        companyName: json['companyName'] as String? ?? '',
-        postalCode: json['postalCode'] as String? ?? '',
-        address: json['address'] as String? ?? '',
-        phoneNumber: json['phoneNumber'] as String? ?? '',
-        invoiceNumber: json['invoiceNumber'] as String? ?? '',
-        bankAccountInfo: json['bankAccountInfo'] as String? ?? '',
-        companySealId: json['companySealId'] as String?,
-      );
+    companyName: json['companyName'] as String? ?? '',
+    postalCode: json['postalCode'] as String? ?? '',
+    address: json['address'] as String? ?? '',
+    phoneNumber: json['phoneNumber'] as String? ?? '',
+    invoiceNumber: json['invoiceNumber'] as String? ?? '',
+    bankAccountInfo: json['bankAccountInfo'] as String? ?? '',
+    companySealId: json['companySealId'] as String?,
+  );
 }
 
 /// 🏢 取引先情報スナップショット
@@ -218,26 +221,26 @@ class ClientSnapshot {
   bool get hasLinkedMaster => clientId.trim().isNotEmpty && clientId != 'spot';
 
   Map<String, dynamic> toJson() => {
-        'clientId': clientId,
-        'clientName': clientName,
-        'departmentName': departmentName,
-        'contactPerson': contactPerson,
-        'honorific': honorific,
-        'postalCode': postalCode,
-        'address': address,
-        'email': email,
-      };
+    'clientId': clientId,
+    'clientName': clientName,
+    'departmentName': departmentName,
+    'contactPerson': contactPerson,
+    'honorific': honorific,
+    'postalCode': postalCode,
+    'address': address,
+    'email': email,
+  };
 
   factory ClientSnapshot.fromJson(Map<String, dynamic> json) => ClientSnapshot(
-        clientId: json['clientId'] as String? ?? '',
-        clientName: json['clientName'] as String? ?? '',
-        departmentName: json['departmentName'] as String? ?? '',
-        contactPerson: json['contactPerson'] as String? ?? '',
-        honorific: json['honorific'] as String? ?? '御中',
-        postalCode: json['postalCode'] as String? ?? '',
-        address: json['address'] as String? ?? '',
-        email: json['email'] as String? ?? '',
-      );
+    clientId: json['clientId'] as String? ?? '',
+    clientName: json['clientName'] as String? ?? '',
+    departmentName: json['departmentName'] as String? ?? '',
+    contactPerson: json['contactPerson'] as String? ?? '',
+    honorific: json['honorific'] as String? ?? '御中',
+    postalCode: json['postalCode'] as String? ?? '',
+    address: json['address'] as String? ?? '',
+    email: json['email'] as String? ?? '',
+  );
 }
 
 /// 💳 一部入金・着金履歴モデル
@@ -264,14 +267,14 @@ class SalesPaymentEntry {
       receivedAmount + withholdingTaxAmount + transferFee + discountAdjustment;
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'paidDate': paidDate.toIso8601String(),
-        'receivedAmount': receivedAmount,
-        'withholdingTaxAmount': withholdingTaxAmount,
-        'transferFee': transferFee,
-        'discountAdjustment': discountAdjustment,
-        'memo': memo,
-      };
+    'id': id,
+    'paidDate': paidDate.toIso8601String(),
+    'receivedAmount': receivedAmount,
+    'withholdingTaxAmount': withholdingTaxAmount,
+    'transferFee': transferFee,
+    'discountAdjustment': discountAdjustment,
+    'memo': memo,
+  };
 
   factory SalesPaymentEntry.fromJson(Map<String, dynamic> json) =>
       SalesPaymentEntry(
@@ -308,25 +311,26 @@ class SalesAuditLog {
   });
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'timestamp': timestamp.toIso8601String(),
-        'operatorUserId': operatorUserId,
-        'action': action,
-        'snapshotBefore': snapshotBefore,
-        'reason': reason,
-      };
+    'id': id,
+    'timestamp': timestamp.toIso8601String(),
+    'operatorUserId': operatorUserId,
+    'action': action,
+    'snapshotBefore': snapshotBefore,
+    'reason': reason,
+  };
 
   factory SalesAuditLog.fromJson(Map<String, dynamic> json) => SalesAuditLog(
-        id: json['id'] as String? ?? '',
-        timestamp: json['timestamp'] != null
-            ? DateTime.tryParse(json['timestamp'] as String) ?? DateTime.now()
-            : DateTime.now(),
-        operatorUserId: json['operatorUserId'] as String? ?? 'owner',
-        action: json['action'] as String? ?? '',
-        snapshotBefore:
-            Map<String, dynamic>.from(json['snapshotBefore'] as Map? ?? {}),
-        reason: json['reason'] as String?,
-      );
+    id: json['id'] as String? ?? '',
+    timestamp: json['timestamp'] != null
+        ? DateTime.tryParse(json['timestamp'] as String) ?? DateTime.now()
+        : DateTime.now(),
+    operatorUserId: json['operatorUserId'] as String? ?? 'owner',
+    action: json['action'] as String? ?? '',
+    snapshotBefore: Map<String, dynamic>.from(
+      json['snapshotBefore'] as Map? ?? {},
+    ),
+    reason: json['reason'] as String?,
+  );
 }
 
 /// 💰 販売・売上明細モデル (SalesRecord - BaseRecord V3 準拠)
@@ -432,14 +436,15 @@ class SalesRecord implements BaseRecord {
     this.issuerSnapshot,
     List<SalesAuditLog>? auditLogs,
     this.memo,
-  })  : createdAt = createdAt ?? DateTime.now(),
-        updatedAt = updatedAt ?? DateTime.now(),
-        amountInBaseCurrency = amountInBaseCurrency ??
-            (currency == CurrencyType.usd
-                ? totalClaimAmount * exchangeRate
-                : totalClaimAmount),
-        paymentHistory = paymentHistory ?? [],
-        auditLogs = auditLogs ?? [];
+  }) : createdAt = createdAt ?? DateTime.now(),
+       updatedAt = updatedAt ?? DateTime.now(),
+       amountInBaseCurrency =
+           amountInBaseCurrency ??
+           (currency == CurrencyType.usd
+               ? totalClaimAmount * exchangeRate
+               : totalClaimAmount),
+       paymentHistory = paymentHistory ?? [],
+       auditLogs = auditLogs ?? [];
 
   /// 見積レコード判定
   bool get isEstimateRecord =>
@@ -566,132 +571,139 @@ class SalesRecord implements BaseRecord {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'displayCode': displayCode,
-        'tenantId': tenantId,
-        'userId': userId,
-        'status': status.code,
-        'createdBy': createdBy,
-        'updatedBy': updatedBy,
-        'createdAt': createdAt.toIso8601String(),
-        'updatedAt': updatedAt.toIso8601String(),
-        'version': version,
-        'isDeleted': isDeleted,
-        'clientId': clientId,
-        'clientSnapshot': clientSnapshot.toJson(),
-        'title': title,
-        'items': items.map((i) => i.toJson()).toList(),
-        'taxMode': taxMode.code,
-        'sourceEstimateId': sourceEstimateId,
-        'sourceEstimateDisplayCode': sourceEstimateDisplayCode,
-        'subtotalAmount': subtotalAmount,
-        'taxAmount': taxAmount,
-        'withholdingTaxAmount': withholdingTaxAmount,
-        'totalClaimAmount': totalClaimAmount,
-        'currency': currency.code,
-        'exchangeRate': exchangeRate,
-        'amountInBaseCurrency': amountInBaseCurrency,
-        'exchangeGainLoss': exchangeGainLoss,
-        'billingMonth': billingMonth,
-        'contractStartDate': contractStartDate?.toIso8601String(),
-        'contractEndDate': contractEndDate?.toIso8601String(),
-        'estimateDate': estimateDate?.toIso8601String(),
-        'invoiceDate': invoiceDate?.toIso8601String(),
-        'expectedPayDate': expectedPayDate?.toIso8601String(),
-        'paymentHistory': paymentHistory.map((p) => p.toJson()).toList(),
-        'actualPayDate': actualPayDate?.toIso8601String(),
-        'actualReceivedAmount': actualReceivedAmount,
-        'transferFee': transferFee,
-        'salesStatus': salesStatus.code,
-        'cancelledAt': cancelledAt?.toIso8601String(),
-        'issuerSnapshot': issuerSnapshot?.toJson(),
-        'auditLogs': auditLogs.map((a) => a.toJson()).toList(),
-        'memo': memo,
-      };
+    'id': id,
+    'displayCode': displayCode,
+    'tenantId': tenantId,
+    'userId': userId,
+    'status': status.code,
+    'createdBy': createdBy,
+    'updatedBy': updatedBy,
+    'createdAt': createdAt.toIso8601String(),
+    'updatedAt': updatedAt.toIso8601String(),
+    'version': version,
+    'isDeleted': isDeleted,
+    'clientId': clientId,
+    'clientSnapshot': clientSnapshot.toJson(),
+    'title': title,
+    'items': items.map((i) => i.toJson()).toList(),
+    'taxMode': taxMode.code,
+    'sourceEstimateId': sourceEstimateId,
+    'sourceEstimateDisplayCode': sourceEstimateDisplayCode,
+    'subtotalAmount': subtotalAmount,
+    'taxAmount': taxAmount,
+    'withholdingTaxAmount': withholdingTaxAmount,
+    'totalClaimAmount': totalClaimAmount,
+    'currency': currency.code,
+    'exchangeRate': exchangeRate,
+    'amountInBaseCurrency': amountInBaseCurrency,
+    'exchangeGainLoss': exchangeGainLoss,
+    'billingMonth': billingMonth,
+    'contractStartDate': contractStartDate?.toIso8601String(),
+    'contractEndDate': contractEndDate?.toIso8601String(),
+    'estimateDate': estimateDate?.toIso8601String(),
+    'invoiceDate': invoiceDate?.toIso8601String(),
+    'expectedPayDate': expectedPayDate?.toIso8601String(),
+    'paymentHistory': paymentHistory.map((p) => p.toJson()).toList(),
+    'actualPayDate': actualPayDate?.toIso8601String(),
+    'actualReceivedAmount': actualReceivedAmount,
+    'transferFee': transferFee,
+    'salesStatus': salesStatus.code,
+    'cancelledAt': cancelledAt?.toIso8601String(),
+    'issuerSnapshot': issuerSnapshot?.toJson(),
+    'auditLogs': auditLogs.map((a) => a.toJson()).toList(),
+    'memo': memo,
+  };
 
   factory SalesRecord.fromJson(Map<String, dynamic> json) => SalesRecord(
-        id: json['id'] as String? ?? '',
-        displayCode: json['displayCode'] as String? ?? '',
-        tenantId: json['tenantId'] as String? ?? 'default-tenant',
-        userId: json['userId'] as String? ?? 'owner',
-        status: ApprovalStatus.fromCode(json['status'] as String?),
-        createdBy: json['createdBy'] as String? ?? 'owner',
-        updatedBy: json['updatedBy'] as String? ?? 'owner',
-        createdAt: json['createdAt'] != null
-            ? DateTime.tryParse(json['createdAt'] as String) ?? DateTime.now()
-            : DateTime.now(),
-        updatedAt: json['updatedAt'] != null
-            ? DateTime.tryParse(json['updatedAt'] as String) ?? DateTime.now()
-            : DateTime.now(),
-        version: json['version'] as int? ?? 1,
-        isDeleted: json['isDeleted'] as bool? ?? false,
-        clientId: json['clientId'] as String? ?? 'spot',
-        clientSnapshot: ClientSnapshot.fromJson(
-          Map<String, dynamic>.from(json['clientSnapshot'] as Map? ?? {}),
-        ),
-        title: json['title'] as String? ?? '',
-        items: (json['items'] as List?)
-                ?.map((i) => SalesItem.fromJson(Map<String, dynamic>.from(i as Map)))
-                .toList() ??
-            [],
-        taxMode: TaxCalculationMode.fromCode(json['taxMode'] as String?),
-        sourceEstimateId: json['sourceEstimateId'] as String?,
-        sourceEstimateDisplayCode:
-            json['sourceEstimateDisplayCode'] as String?,
-        subtotalAmount: (json['subtotalAmount'] as num?)?.toDouble() ?? 0.0,
-        taxAmount: (json['taxAmount'] as num?)?.toDouble() ?? 0.0,
-        withholdingTaxAmount:
-            (json['withholdingTaxAmount'] as num?)?.toDouble() ?? 0.0,
-        totalClaimAmount:
-            (json['totalClaimAmount'] as num?)?.toDouble() ?? 0.0,
-        currency: CurrencyType.fromCode(json['currency'] as String?),
-        exchangeRate: (json['exchangeRate'] as num?)?.toDouble() ?? 1.0,
-        amountInBaseCurrency:
-            (json['amountInBaseCurrency'] as num?)?.toDouble(),
-        exchangeGainLoss:
-            (json['exchangeGainLoss'] as num?)?.toDouble() ?? 0.0,
-        billingMonth: json['billingMonth'] as String? ?? '',
-        contractStartDate: json['contractStartDate'] != null
-            ? DateTime.tryParse(json['contractStartDate'] as String)
-            : null,
-        contractEndDate: json['contractEndDate'] != null
-            ? DateTime.tryParse(json['contractEndDate'] as String)
-            : null,
-        estimateDate: json['estimateDate'] != null
-            ? DateTime.tryParse(json['estimateDate'] as String)
-            : null,
-        invoiceDate: json['invoiceDate'] != null
-            ? DateTime.tryParse(json['invoiceDate'] as String)
-            : null,
-        expectedPayDate: json['expectedPayDate'] != null
-            ? DateTime.tryParse(json['expectedPayDate'] as String)
-            : null,
-        paymentHistory: (json['paymentHistory'] as List?)
-                ?.map((p) =>
-                    SalesPaymentEntry.fromJson(Map<String, dynamic>.from(p as Map)))
-                .toList() ??
-            [],
-        actualPayDate: json['actualPayDate'] != null
-            ? DateTime.tryParse(json['actualPayDate'] as String)
-            : null,
-        actualReceivedAmount:
-            (json['actualReceivedAmount'] as num?)?.toDouble() ?? 0.0,
-        transferFee: (json['transferFee'] as num?)?.toDouble() ?? 0.0,
-        salesStatus: SalesStatus.fromCode(json['salesStatus'] as String?),
-        cancelledAt: json['cancelledAt'] != null
-            ? DateTime.tryParse(json['cancelledAt'] as String)
-            : null,
-        issuerSnapshot: json['issuerSnapshot'] != null
-            ? IssuerSnapshot.fromJson(
-                Map<String, dynamic>.from(json['issuerSnapshot'] as Map))
-            : null,
-        auditLogs: (json['auditLogs'] as List?)
-                ?.map((a) =>
-                    SalesAuditLog.fromJson(Map<String, dynamic>.from(a as Map)))
-                .toList() ??
-            [],
-        memo: json['memo'] as String?,
-      );
+    id: json['id'] as String? ?? '',
+    displayCode: json['displayCode'] as String? ?? '',
+    tenantId: json['tenantId'] as String? ?? 'default-tenant',
+    userId: json['userId'] as String? ?? 'owner',
+    status: ApprovalStatus.fromCode(json['status'] as String?),
+    createdBy: json['createdBy'] as String? ?? 'owner',
+    updatedBy: json['updatedBy'] as String? ?? 'owner',
+    createdAt: json['createdAt'] != null
+        ? DateTime.tryParse(json['createdAt'] as String) ?? DateTime.now()
+        : DateTime.now(),
+    updatedAt: json['updatedAt'] != null
+        ? DateTime.tryParse(json['updatedAt'] as String) ?? DateTime.now()
+        : DateTime.now(),
+    version: json['version'] as int? ?? 1,
+    isDeleted: json['isDeleted'] as bool? ?? false,
+    clientId: json['clientId'] as String? ?? 'spot',
+    clientSnapshot: ClientSnapshot.fromJson(
+      Map<String, dynamic>.from(json['clientSnapshot'] as Map? ?? {}),
+    ),
+    title: json['title'] as String? ?? '',
+    items:
+        (json['items'] as List?)
+            ?.map(
+              (i) => SalesItem.fromJson(Map<String, dynamic>.from(i as Map)),
+            )
+            .toList() ??
+        [],
+    taxMode: TaxCalculationMode.fromCode(json['taxMode'] as String?),
+    sourceEstimateId: json['sourceEstimateId'] as String?,
+    sourceEstimateDisplayCode: json['sourceEstimateDisplayCode'] as String?,
+    subtotalAmount: (json['subtotalAmount'] as num?)?.toDouble() ?? 0.0,
+    taxAmount: (json['taxAmount'] as num?)?.toDouble() ?? 0.0,
+    withholdingTaxAmount:
+        (json['withholdingTaxAmount'] as num?)?.toDouble() ?? 0.0,
+    totalClaimAmount: (json['totalClaimAmount'] as num?)?.toDouble() ?? 0.0,
+    currency: CurrencyType.fromCode(json['currency'] as String?),
+    exchangeRate: (json['exchangeRate'] as num?)?.toDouble() ?? 1.0,
+    amountInBaseCurrency: (json['amountInBaseCurrency'] as num?)?.toDouble(),
+    exchangeGainLoss: (json['exchangeGainLoss'] as num?)?.toDouble() ?? 0.0,
+    billingMonth: json['billingMonth'] as String? ?? '',
+    contractStartDate: json['contractStartDate'] != null
+        ? DateTime.tryParse(json['contractStartDate'] as String)
+        : null,
+    contractEndDate: json['contractEndDate'] != null
+        ? DateTime.tryParse(json['contractEndDate'] as String)
+        : null,
+    estimateDate: json['estimateDate'] != null
+        ? DateTime.tryParse(json['estimateDate'] as String)
+        : null,
+    invoiceDate: json['invoiceDate'] != null
+        ? DateTime.tryParse(json['invoiceDate'] as String)
+        : null,
+    expectedPayDate: json['expectedPayDate'] != null
+        ? DateTime.tryParse(json['expectedPayDate'] as String)
+        : null,
+    paymentHistory:
+        (json['paymentHistory'] as List?)
+            ?.map(
+              (p) => SalesPaymentEntry.fromJson(
+                Map<String, dynamic>.from(p as Map),
+              ),
+            )
+            .toList() ??
+        [],
+    actualPayDate: json['actualPayDate'] != null
+        ? DateTime.tryParse(json['actualPayDate'] as String)
+        : null,
+    actualReceivedAmount:
+        (json['actualReceivedAmount'] as num?)?.toDouble() ?? 0.0,
+    transferFee: (json['transferFee'] as num?)?.toDouble() ?? 0.0,
+    salesStatus: SalesStatus.fromCode(json['salesStatus'] as String?),
+    cancelledAt: json['cancelledAt'] != null
+        ? DateTime.tryParse(json['cancelledAt'] as String)
+        : null,
+    issuerSnapshot: json['issuerSnapshot'] != null
+        ? IssuerSnapshot.fromJson(
+            Map<String, dynamic>.from(json['issuerSnapshot'] as Map),
+          )
+        : null,
+    auditLogs:
+        (json['auditLogs'] as List?)
+            ?.map(
+              (a) =>
+                  SalesAuditLog.fromJson(Map<String, dynamic>.from(a as Map)),
+            )
+            .toList() ??
+        [],
+    memo: json['memo'] as String?,
+  );
 }
 
 /// 💰 取引先プリセット (ClientPreset)
@@ -758,41 +770,41 @@ class ClientPreset {
       address: address ?? this.address,
       email: email ?? this.email,
       defaultPaymentTerm: defaultPaymentTerm ?? this.defaultPaymentTerm,
-      defaultWithholdingTax: defaultWithholdingTax ?? this.defaultWithholdingTax,
+      defaultWithholdingTax:
+          defaultWithholdingTax ?? this.defaultWithholdingTax,
       isWithholdingTaxIncludedBase:
           isWithholdingTaxIncludedBase ?? this.isWithholdingTaxIncludedBase,
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'departmentName': departmentName,
-        'contactPerson': contactPerson,
-        'honorific': honorific,
-        'postalCode': postalCode,
-        'address': address,
-        'email': email,
-        'defaultPaymentTerm': defaultPaymentTerm,
-        'defaultWithholdingTax': defaultWithholdingTax,
-        'isWithholdingTaxIncludedBase': isWithholdingTaxIncludedBase,
-      };
+    'id': id,
+    'name': name,
+    'departmentName': departmentName,
+    'contactPerson': contactPerson,
+    'honorific': honorific,
+    'postalCode': postalCode,
+    'address': address,
+    'email': email,
+    'defaultPaymentTerm': defaultPaymentTerm,
+    'defaultWithholdingTax': defaultWithholdingTax,
+    'isWithholdingTaxIncludedBase': isWithholdingTaxIncludedBase,
+  };
 
   factory ClientPreset.fromJson(Map<String, dynamic> json) => ClientPreset(
-        id: json['id'] as String? ?? '',
-        name: json['name'] as String? ?? '',
-        departmentName: json['departmentName'] as String? ?? '',
-        contactPerson: json['contactPerson'] as String? ?? '',
-        honorific: json['honorific'] as String? ?? '御中',
-        postalCode: json['postalCode'] as String? ?? '',
-        address: json['address'] as String? ?? '',
-        email: json['email'] as String? ?? '',
-        defaultPaymentTerm:
-            json['defaultPaymentTerm'] as String? ?? '当月末締め翌月末払い',
-        defaultWithholdingTax: json['defaultWithholdingTax'] as bool? ?? true,
-        isWithholdingTaxIncludedBase:
-            json['isWithholdingTaxIncludedBase'] as bool? ?? false,
-      );
+    id: json['id'] as String? ?? '',
+    name: json['name'] as String? ?? '',
+    departmentName: json['departmentName'] as String? ?? '',
+    contactPerson: json['contactPerson'] as String? ?? '',
+    honorific: json['honorific'] as String? ?? '御中',
+    postalCode: json['postalCode'] as String? ?? '',
+    address: json['address'] as String? ?? '',
+    email: json['email'] as String? ?? '',
+    defaultPaymentTerm: json['defaultPaymentTerm'] as String? ?? '当月末締め翌月末払い',
+    defaultWithholdingTax: json['defaultWithholdingTax'] as bool? ?? true,
+    isWithholdingTaxIncludedBase:
+        json['isWithholdingTaxIncludedBase'] as bool? ?? false,
+  );
 }
 
 /// ⚙️ 売上管理設定モデル (SalesSettings)
@@ -823,21 +835,22 @@ class SalesSettings {
     this.bankAccountInfo = 'みずほ銀行 東京営業所 普通 1234567 カ) ソーホーライフ',
     this.companySealId,
     List<ClientPreset>? clientPresets,
-  }) : clientPresets = clientPresets ??
-            [
-              ClientPreset(
-                id: 'CLI-01',
-                name: '株式会社テックソリューションズ',
-                departmentName: '開発事業部',
-                contactPerson: '山田 太郎',
-                honorific: '御中',
-                postalCode: '101-0021',
-                address: '東京都千代田区外神田2-2-2',
-                email: 'yamada@tech-sol.example.com',
-                defaultPaymentTerm: '当月末締め翌月末払い',
-                defaultWithholdingTax: true,
-              ),
-            ];
+  }) : clientPresets =
+           clientPresets ??
+           [
+             ClientPreset(
+               id: 'CLI-01',
+               name: '株式会社テックソリューションズ',
+               departmentName: '開発事業部',
+               contactPerson: '山田 太郎',
+               honorific: '御中',
+               postalCode: '101-0021',
+               address: '東京都千代田区外神田2-2-2',
+               email: 'yamada@tech-sol.example.com',
+               defaultPaymentTerm: '当月末締め翌月末払い',
+               defaultWithholdingTax: true,
+             ),
+           ];
 
   IssuerSnapshot createIssuerSnapshot() {
     return IssuerSnapshot(
@@ -882,40 +895,41 @@ class SalesSettings {
   }
 
   Map<String, dynamic> toJson() => {
-        'tenantId': tenantId,
-        'userId': userId,
-        'autoPrefixEstimate': autoPrefixEstimate,
-        'autoPrefixInvoice': autoPrefixInvoice,
-        'companyName': companyName,
-        'postalCode': postalCode,
-        'address': address,
-        'phoneNumber': phoneNumber,
-        'invoiceNumber': invoiceNumber,
-        'bankAccountInfo': bankAccountInfo,
-        'companySealId': companySealId,
-        'clientPresets': clientPresets.map((c) => c.toJson()).toList(),
-      };
+    'tenantId': tenantId,
+    'userId': userId,
+    'autoPrefixEstimate': autoPrefixEstimate,
+    'autoPrefixInvoice': autoPrefixInvoice,
+    'companyName': companyName,
+    'postalCode': postalCode,
+    'address': address,
+    'phoneNumber': phoneNumber,
+    'invoiceNumber': invoiceNumber,
+    'bankAccountInfo': bankAccountInfo,
+    'companySealId': companySealId,
+    'clientPresets': clientPresets.map((c) => c.toJson()).toList(),
+  };
 
   factory SalesSettings.fromJson(Map<String, dynamic> json) => SalesSettings(
-        tenantId: json['tenantId'] as String? ?? 'default-tenant',
-        userId: json['userId'] as String? ?? 'owner',
-        autoPrefixEstimate: json['autoPrefixEstimate'] as String? ?? 'EST-',
-        autoPrefixInvoice: json['autoPrefixInvoice'] as String? ?? 'INV-',
-        companyName: json['companyName'] as String? ?? 'SOHO LIFE 事務所',
-        postalCode: json['postalCode'] as String? ?? '100-0001',
-        address: json['address'] as String? ?? '東京都千代田区1-1-1',
-        phoneNumber: json['phoneNumber'] as String? ?? '03-1234-5678',
-        invoiceNumber: json['invoiceNumber'] as String? ?? 'T1234567890123',
-        bankAccountInfo: json['bankAccountInfo'] as String? ??
-            'みずほ銀行 東京営業所 普通 1234567 カ) ソーホーライフ',
-        companySealId: json['companySealId'] as String?,
-        clientPresets: (json['clientPresets'] as List?)
-            ?.map((c) => ClientPreset.fromJson(Map<String, dynamic>.from(c as Map)))
-            .toList(),
-      );
+    tenantId: json['tenantId'] as String? ?? 'default-tenant',
+    userId: json['userId'] as String? ?? 'owner',
+    autoPrefixEstimate: json['autoPrefixEstimate'] as String? ?? 'EST-',
+    autoPrefixInvoice: json['autoPrefixInvoice'] as String? ?? 'INV-',
+    companyName: json['companyName'] as String? ?? 'SOHO LIFE 事務所',
+    postalCode: json['postalCode'] as String? ?? '100-0001',
+    address: json['address'] as String? ?? '東京都千代田区1-1-1',
+    phoneNumber: json['phoneNumber'] as String? ?? '03-1234-5678',
+    invoiceNumber: json['invoiceNumber'] as String? ?? 'T1234567890123',
+    bankAccountInfo:
+        json['bankAccountInfo'] as String? ??
+        'みずほ銀行 東京営業所 普通 1234567 カ) ソーホーライフ',
+    companySealId: json['companySealId'] as String?,
+    clientPresets: (json['clientPresets'] as List?)
+        ?.map((c) => ClientPreset.fromJson(Map<String, dynamic>.from(c as Map)))
+        .toList(),
+  );
 }
 
-/// 💰 販売計算計算機クラス
+/// 💰 販売計算計算機クラス（TaxRoundingHelper 共通基盤利用）
 class SalesCalculator {
   /// 税別・税率別金額集計結果
   static Map<SalesTaxCategory, double> calculateSubtotalsByTaxCategory(
@@ -930,15 +944,20 @@ class SalesCalculator {
 
     for (final item in items) {
       double lineTaxExcludedAmount = item.lineAmount;
-      if (taxMode == TaxCalculationMode.taxIncluded && item.taxCategory.rate > 0) {
-        lineTaxExcludedAmount = (item.lineAmount / (1.0 + item.taxCategory.rate)).floorToDouble();
+      if (taxMode == TaxCalculationMode.taxIncluded &&
+          item.taxCategory.rate > 0) {
+        lineTaxExcludedAmount = TaxRoundingHelper.floorToUnit(
+          item.lineAmount / (1.0 + item.taxCategory.rate),
+          1,
+        );
       }
-      result[item.taxCategory] = (result[item.taxCategory] ?? 0.0) + lineTaxExcludedAmount;
+      result[item.taxCategory] =
+          (result[item.taxCategory] ?? 0.0) + lineTaxExcludedAmount;
     }
     return result;
   }
 
-  /// 税率別端数処理済みの消費税合計
+  /// 税率別端数処理済みの消費税合計（インボイス制度準拠）
   static double calculateTaxAmount(
     List<SalesItem> items,
     TaxCalculationMode taxMode,
@@ -947,7 +966,11 @@ class SalesCalculator {
     double totalTax = 0.0;
     subtotals.forEach((category, subtotal) {
       if (category.rate > 0) {
-        totalTax += (subtotal * category.rate).floorToDouble();
+        totalTax += TaxRoundingHelper.calcConsumptionTax(
+          amount: subtotal,
+          rate: category.rate,
+          isTaxIncluded: false,
+        );
       }
     });
     return totalTax;
@@ -962,7 +985,7 @@ class SalesCalculator {
     return subtotals.values.fold(0.0, (sum, val) => sum + val);
   }
 
-  /// 相殺後の純税抜小計ベース源泉徴収税額
+  /// 相殺後の純税抜小計ベース源泉徴収税額（復興特別所得税含む・1円未満切捨）
   static double calculateWithholdingTax(
     List<SalesItem> items,
     TaxCalculationMode taxMode, {
@@ -974,8 +997,13 @@ class SalesCalculator {
       if (!item.isWithholdingTarget) continue;
 
       double baseAmount = item.lineAmount;
-      if (!isTaxIncludedBase && taxMode == TaxCalculationMode.taxIncluded && item.taxCategory.rate > 0) {
-        baseAmount = (item.lineAmount / (1.0 + item.taxCategory.rate)).floorToDouble();
+      if (!isTaxIncludedBase &&
+          taxMode == TaxCalculationMode.taxIncluded &&
+          item.taxCategory.rate > 0) {
+        baseAmount = TaxRoundingHelper.floorToUnit(
+          item.lineAmount / (1.0 + item.taxCategory.rate),
+          1,
+        );
       }
       netTargetAmount += baseAmount;
     }
@@ -983,9 +1011,12 @@ class SalesCalculator {
     if (netTargetAmount <= 0) return 0.0;
 
     if (netTargetAmount <= 1000000.0) {
-      return (netTargetAmount * 0.1021).floorToDouble();
+      return TaxRoundingHelper.floorToUnit(netTargetAmount * 0.1021, 1);
     } else {
-      return ((netTargetAmount - 1000000.0) * 0.2042 + 102100.0).floorToDouble();
+      return TaxRoundingHelper.floorToUnit(
+        (netTargetAmount - 1000000.0) * 0.2042 + 102100.0,
+        1,
+      );
     }
   }
 }

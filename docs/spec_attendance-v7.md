@@ -1,18 +1,18 @@
-# SOHO LIFE 仕様書 02：勤怠モジュール確定仕様書 (spec_attendance-v7.md)
+# SOHO LIFE 仕様書 02：勤怠モジュール確定仕様書 (`spec_attendance-v8.md`)
 
-* ※前提となる共通基盤規則（3軸カラー統治、5パターンUIテーマ、3階層ストレージ・9領域Vault仕様、BaseRecordメタデータ拡張、OSローカル通知基盤）は `spec_core-v4.md` に準拠する。
+* ※前提となる共通基盤規則（3軸カラー統治、5パターンUIテーマ、3階層ストレージ・9領域Vault仕様、BaseRecord V3メタデータ拡張、共通削除アラート、OSローカル通知基盤、共通ヘルパー `BusinessDayHelper` / `RecordHelper`）は `spec_core-v5.md` に準拠する。
 
-#### 📌 勤怠モジュール (features/attendance/) 【Phase 1 確定仕様】
+#### 📌 勤怠モジュール (`features/attendance/`) 【Phase 1 確定仕様】
 
-カレンダー基準（毎月1日〜末日）の予実統合明細管理、事前一括予定登録、出勤切り上げ・退勤切り捨ての端数丸め演算、GPS自動出勤、売上モジュール連動型の案件別工数配分、BaseRecordメタデータ管理（論理削除フィルター）、およびRiverpodライフサイクル防護と動的テーマガバナンスを備えた完全独立モジュール。
+カレンダー基準（毎月1日〜末日）の予実統合明細管理、事前一括予定登録（`BusinessDayHelper.isBusinessDay` による土日祝自動判定）、出勤切り上げ・退勤切り捨ての端数丸め演算、GPS自動出勤、売上モジュール連動型の案件別工数配分、BaseRecord V3メタデータ管理（`RecordHelper` 採番統一・論理削除フィルター・確認アラート）、およびRiverpodライフサイクル防護と動的テーマガバナンスを備えた完全独立モジュール。
 
 ---
 
-## 1. カード表示項目 (AttendanceHomeCard / CockpitModuleCard 準拠)
+## 1. カード表示項目 (`AttendanceHomeCard` / `CockpitModuleCard` 準拠)
 
 コックピットメイン画面（スタート画面）に配置される勤怠ホームカードの表示および操作仕様は以下の通りである。
 
-* **外観・テーマ規則**: 角丸14ptカード（Inset Groupedスタイル）。未完了タスクあり（`hasPendingTask == true`：前日以前の退勤漏れが存在する状態）時は枠線をフライトオレンジ（`0xFFF18F01`, 1.5pt）へ変更し、アプリ起動時に最上部へ固定・自動強制展開する。
+* **外観・テーマ規則**: 角丸14ptカード（Inset Groupedスタイル）。未完了タスクあり（`hasPendingTask == true`：前日以前の退勤漏れ、または月末最終営業日付近での月次未締めが存在する状態）時は枠線をフライトオレンジ（`0xFFF18F01`, 1.5pt）へ変更し、アプリ起動時に最上部へ固定・自動強制展開する。
 * **タイトル**: `📌 勤怠管理`
 * **メイン数値**: 本日の計算純労働時間（`9.9h` 等幅 Monospace、小文字 `h` 表記）
 * **アコーディオン部**:
@@ -33,16 +33,16 @@
 ## 2. 予実統合レコード設計 ＆ 予定初期値・一括登録仕様
 
 ### 2.1 同一レコードによる予実管理（1日1レコード・事前明細方式）
-* **事前明細生成**: 出退勤のたびにレコードを生成するのではなく、対象月の **1日〜末日までの全日程がカレンダー枠として事前生成・表示** される。
+* **事前明細生成**: 出退勤のたびにレコードを生成するのではなく、対象月の **1日〜末日までの全日程がカレンダー枠として事前生成・表示** される。IDおよび管理コード（`ATT-YYYYMMDD`）は `RecordHelper`（`generateRecordId` / `generateDailyDisplayCode`）を用いて採番する。
 * **上書き蓄積**: 同一日付レコード（`dateKey: "YYYY-MM-DD"`）内の「予定枠（`dayType`, `expectedHours`）」に対し、当日または事後に「実績枠（`clockIn`, `clockOut`, `allocations`）」を上書き記録する。
 
 ### 2.2 予定工数の初期値ルール（`0.0h` 未設定状態の厳格化）
 * **未設定日の扱い**: カレンダー初期枠生成時、予定工数（`expectedHours`）の初期値は **`0.0h`** とし、UI上は **`予定: 未設定`** と表示する。無条件に `8.0h` などの固定値を自動割り当てしない。
-* **土日・祝日の自動判定**: 土曜日・日曜日および `holiday_jp` で判定される日本の祝日は、初期作成時に自動で「公休・休日（`legalHoliday` / `0.0h`）」をセットする。
+* **土日・祝日の自動判定 (`BusinessDayHelper.isBusinessDay`)**: 土曜日・日曜日および `holiday_jp` で判定される日本の祝日は、`!BusinessDayHelper.isBusinessDay(date)` により初期作成時に自動で「公休・休日（`legalHoliday` / `0.0h`）」をセットする。
 
 ### 2.3 平日予定一括セット機能 (`BatchScheduleDialog`)
 * **起動方法**: 勤怠詳細画面（`AttendanceDetailPage`）右上の `[ ⚡ 予定一括 ]` ボタンからすりガラス背景ダイアログを起動する。
-* **指定工数適用**: 平日に対し、ダイアログ上で指定した**任意の予定工数（0.5h単位ステッパーおよびクイック選択チップ [8.0h] [7.5h] [6.0h]）**を一括セットする。
+* **指定工数適用**: `BusinessDayHelper.isBusinessDay(date)` が `true` となる平日に対し、ダイアログ上で指定した**任意の予定工数（0.5h単位ステッパーおよびクイック選択チップ [8.0h] [7.5h] [6.0h]）**を一括セットする。
 * **誤上書き保護（`CupertinoSwitch`）**: 「すでに設定済みの予定も上書きする」の初期値を **OFF** とし、先に個別設定した有休や特別予定を保護する。
 * **適用プレビュー表示**: 実行前に「平日対象日数・合計時間」「土日祝日数」「上書きスキップ日数」を等幅フォントでリアルタイム表示する。
 
@@ -60,13 +60,12 @@
 * **時刻消去対応**: `copyWith(clearClockIn: true)` および `copyWith(clearClockOut: true)` により、出退勤時刻を `null`（未打刻状態）へリセット保存可能とする。
 
 ### 3.2 勤務区分と自動出勤・リマインドミュート
-* `paidLeave`（有給休暇）、`halfPaidLeave`（半日有休）、`specialLeave`（特別休暇）、`legalHoliday`（公休・休日）、`absent`（欠勤）が選択された日、および土日祝は、GPS自動出勤打刻および打刻漏れリマインド通知を自動ミュートする。
-
+* `paidLeave`（有給休暇）、`halfPaidLeave`（半日有休）、`specialLeave`（特別休暇）、`legalHoliday`（公休・休日）、`absent`（欠勤）が選択された日、および `!BusinessDayHelper.isBusinessDay(date)`（土日祝）は、GPS自動出勤打刻および打刻漏れリマインド通知を自動ミュートする。
 ---
 
 ## 4. 実績入力における案件別工数配分（売上モジュール連動仕様）
 
-実績確定時（退勤時・日次編集時）に入力する案件別工数配分（`allocations`）は、 **売上管理モジュールの有効化状態に応じて選択肢ソースを動的に切り替える**。
+実績確定時（退勤時・日次編集時）に入力する案件別工数配分（`allocations`）は、**売上管理モジュールの有効化状態に応じて選択肢ソースを動的に切り替える**。
 
 | 売上モジュールの状態 | 工数配分の選択肢ソース | データ連携・挙動ルール |
 | ------ | ------ | ------ |
@@ -79,94 +78,109 @@
 
 ## 5. 明細データモデル ＆ StateNotifier API契約
 
-### 5.1 データモデル構造 (`attendance_model.dart`)
+### 5.1 データモデル構造 (`attendance_model.dart` / `vault_attendance`)
 
-```dart
-enum TimeRoundingUnit {
-  pointOne(0.1, '0.1h (6分単位)'),
-  pointFive(0.5, '0.5h (30分単位)');
+    enum TimeRoundingUnit {
+      pointOne(0.1, '0.1h (6分単位)'),
+      pointFive(0.5, '0.5h (30分単位)');
 
-  const TimeRoundingUnit(this.hours, this.label);
-  final double hours;
-  final String label;
+      const TimeRoundingUnit(this.hours, this.label);
+      final double hours;
+      final String label;
 
-  factory TimeRoundingUnit.fromValue(double val) {
-    if (val == 0.5) return TimeRoundingUnit.pointFive;
-    return TimeRoundingUnit.pointOne;
-  }
-}
+      factory TimeRoundingUnit.fromValue(double val) {
+        if (val == 0.5) return TimeRoundingUnit.pointFive;
+        return TimeRoundingUnit.pointOne;
+      }
+    }
 
-enum AttendanceDayType {
-  work('work', '通常勤務', 8.0),
-  paidLeave('paidLeave', '有給休暇', 8.0),
-  halfPaidLeave('halfPaidLeave', '半日有休', 4.0),
-  specialLeave('specialLeave', '特別休暇', 8.0),
-  legalHoliday('legalHoliday', '公休・休日', 0.0),
-  absent('absent', '欠勤', 0.0);
+    enum AttendanceDayType {
+      work('work', '通常勤務', 8.0),
+      paidLeave('paidLeave', '有給休暇', 8.0),
+      halfPaidLeave('halfPaidLeave', '半日有休', 4.0),
+      specialLeave('specialLeave', '特別休暇', 8.0),
+      legalHoliday('legalHoliday', '公休・休日', 0.0),
+      absent('absent', '欠勤', 0.0);
 
-  const AttendanceDayType(this.code, this.label, this.defaultHours);
-  final String code;
-  final String label;
-  final double defaultHours;
-}
+      const AttendanceDayType(this.code, this.label, this.defaultHours);
+      final String code;
+      final String label;
+      final double defaultHours;
+    }
 
-enum TaskSourceType { preset, sales }
+    enum TaskSourceType { preset, sales }
 
-class TaskAllocation {
-  final String taskId;
-  final TaskSourceType sourceType;
-  final String taskName;
-  final bool isBillable;
-  final double hours;
+    class TaskAllocation {
+      final String taskId;
+      final TaskSourceType sourceType;
+      final String taskName;
+      final bool isBillable;
+      final double hours;
 
-  TaskAllocation({
-    required this.taskId,
-    required this.sourceType,
-    required this.taskName,
-    required this.isBillable,
-    required this.hours,
-  });
-}
+      TaskAllocation({
+        required this.taskId,
+        required this.sourceType,
+        required this.taskName,
+        required this.isBillable,
+        required this.hours,
+      });
+    }
 
-class AttendanceRecord {
-  final String id;                 // UUID シリアル
-  final String displayCode;        // 管理ID (例: ATT-20261201)
-  final String dateKey;            // 日付識別キー ("YYYY-MM-DD")
-  final AttendanceDayType dayType; // 勤務区分
-  final double expectedHours;      // 予定工数
-  final DateTime? clockIn;         // 実績：出勤日時
-  final DateTime? clockOut;        // 実績：退勤日時
-  final double breakHours;         // 実績：休憩時間
-  final bool isOvernight;          // 日跨ぎフラグ
-  final List<TaskAllocation> allocations; // 案件別工数配分
-  final String? memo;              // メモ
-  final DateTime updatedAt;        // 最終更新日時 (BaseRecord)
-  final int version;               // リビジョン番号 (BaseRecord)
-  final bool isDeleted;            // 論理削除フラグ (BaseRecord)
+    class AttendanceRecord implements BaseRecord {
+      @override
+      final String id;                 // UUID シリアル (RecordHelper.generateRecordId)
+      @override
+      final String displayCode;        // 管理ID (例: ATT-20261201 / RecordHelper.generateDailyDisplayCode)
+      @override
+      final String tenantId;           // 組織ID
+      @override
+      final String userId;             // 所有ユーザーID
+      @override
+      final ApprovalStatus status;     // 承認ステータス
+      @override
+      final String createdBy;          // 作成者ID
+      @override
+      final String updatedBy;          // 最終更新者ID
+      @override
+      final DateTime createdAt;        // 作成日時
+      @override
+      final DateTime updatedAt;        // 最終更新日時
+      @override
+      final int version;               // リビジョン番号 (BaseRecord V3)
+      @override
+      final bool isDeleted;            // 論理削除フラグ (BaseRecord V3)
 
-  bool get isClockedIn => clockIn != null && clockOut == null;
+      final String dateKey;            // 日付識別キー ("YYYY-MM-DD")
+      final AttendanceDayType dayType; // 勤務区分
+      final double expectedHours;      // 予定工数
+      final DateTime? clockIn;         // 実績：出勤日時
+      final DateTime? clockOut;        // 実績：退勤日時
+      final double breakHours;         // 実績：休憩時間
+      final bool isOvernight;          // 日跨ぎフラグ
+      final List<TaskAllocation> allocations; // 案件別工数配分
+      final String? memo;              // メモ
 
-  /// 出勤切り上げ・退勤切り捨て適用済みの計算純労働時間を算出
-  double calculateNetWorkHours({
-    TimeRoundingUnit roundingUnit = TimeRoundingUnit.pointOne,
-  });
-}
-```
+      bool get isClockedIn => clockIn != null && clockOut == null;
+
+      /// 出勤切り上げ・退勤切り捨て適用済みの計算純労働時間を算出
+      double calculateNetWorkHours({
+        TimeRoundingUnit roundingUnit = TimeRoundingUnit.pointOne,
+      });
+    }
 
 ### 5.2 StateNotifier API 契約規約 (`attendance_provider.dart`)
 
 | Notifier クラス | メソッド名 ＆ パラメータ定義 | 役割 ＆ 挙動仕様 |
 | ------ | ------ | ------ |
 | **`AttendanceNotifier`** | `ensureMonthRecordsExist(DateTime month)` | 指定月の1日〜末日までの未存在日付に対しカレンダー枠を事前生成する。 |
-| **`AttendanceNotifier`** | `batchApplySchedule({required DateTime targetMonth, required double weekdayHours, required bool overwriteExisting})` | 指定月の平日に対し予定工数を一括反映する。 |
+| **`AttendanceNotifier`** | `batchApplySchedule({required DateTime targetMonth, required double weekdayHours, required bool overwriteExisting})` | 指定月の平日（`BusinessDayHelper.isBusinessDay`）に対し予定工数を一括反映する。 |
 | **`AttendanceNotifier`** | `clockIn({DateTime? customTime})` | 出勤打刻を記録し、メタデータ（`updatedAt`, `version`）を更新保存する。 |
 | **`AttendanceNotifier`** | `clockOut({DateTime? customTime})` | 退勤打刻を記録し、メタデータを更新保存する。 |
 | **`AttendanceNotifier`** | `updateRecord(AttendanceRecord record)` | 勤怠レコードを更新保存する。 |
-| **`AttendanceNotifier`** | `deleteRecord(String dateKey)` | レコードの `isDeleted` を `true` に変更（論理削除）する。 |
+| **`AttendanceNotifier`** | `deleteRecord(String dateKey)` | `SohoConfirmDeleteDialog` 承認後、レコードの `isDeleted` を `true` に変更（論理削除）する。 |
 | **`AttendanceSettingsNotifier`** | `updateRoundingUnit(TimeRoundingUnit unit)` | 端数丸め単位（0.1h / 0.5h）を更新保存する。 |
 | **`AttendanceSettingsNotifier`** | `updateGpsLocation(GpsPreset? location)` | GPS自動打刻の職場拠点を更新保存する。 |
-| **`AttendanceSettingsNotifier`** | `addTaskPreset(TaskPreset preset)` | 案件プリセットマスタに新規追加する。 |
-
+| **`AttendanceSettingsNotifier`** | `addTaskPreset(TaskPreset preset)` | `RecordHelper` で採番し、案件プリセットマスタに新規追加する。 |
 ---
 
 ## 6. UIコンポーネント構成 ＆ 描画ライフサイクル防護規則
@@ -176,14 +190,14 @@ Flutter/Riverpod において `build()` 内での同期的状態変更による�
 
 ### 6.2 勤怠詳細画面 (`AttendanceDetailPage`)
 * **月度切替・月次サマリー (KPI)**: カレンダー月切替、月間予定合計・実績合計・予実差異・出勤日数・有休取得日数を Monospace フォントで表示。**論理削除データ (`isDeleted == true`) は自動除外**。
-* **日別明細リスト**: 各行に `displayCode` バッジ、勤務区分、出勤切り上げ・退勤切り捨て適用後の時刻 ＆ 純労働時間を表示。
+* **日別明細リスト**: 各行に `displayCode` バッジ（`ATT-YYYYMMDD`）、勤務区分、出勤切り上げ・退勤切り捨て適用後の時刻 ＆ 純労働時間を表示。
 
 ### 6.3 入力・打刻モーダル (`AttendanceBottomSheet`)
 * **角丸16pt・すりガラスブラー構造**:
   1. 勤務区分 ＆ 予定工数調整（ステッパー ＋ クイックチップ `[8.0h]` `[4.0h]` `[0.0h]`）
   2. 実績打刻（切り上げ/切り捨て適用後時刻プレビュー表示）＋ 時刻クリア `[×]` ＋ 休憩スライダー
   3. 案件別工数配分（`[ ⚡ 100% ]` 一括配分ボタン付き）
-  4. ゴミ箱アイコンによる論理削除実行アクション
+  4. ゴミ箱アイコンによる確認アラート（`SohoConfirmDeleteDialog`）経由の論理削除実行アクション
 
 ---
 
@@ -207,8 +221,6 @@ Flutter/Riverpod において `build()` 内での同期的状態変更による�
 * ➔ **会計モジュール**: 実労働時間を労務原価・稼働率として年間元帳へ投影。
 
 ### 8.2 OSローカル通知仕様 (`AttendanceNotificationHandler`)
-* **退勤打刻漏れ通知 (`Notification ID: 1001`)**:
-  * **発火タイミング**: 出勤打刻後、未退勤のまま12時間が経過した時点。
-  * **通知タイトル**: `【打刻漏れのお知らせ】`
-  * **通知本文**: `昨日の退勤打刻が記録されていません。詳細画面から時間を補完してください。`
-  * **自動キャンセル**: 退勤打刻または時刻クリア実行時に予約通知を即時取り消し。
+* **月末締め・打刻漏れリマインド通知 (`Notification ID: 1001` / `spec_core-v5.md` 第7章準拠)**:
+  * **月末締めリマインド**: 対象年月の月末最終営業日（`BusinessDayHelper.lastBusinessDayOfMonth`）を基準とし、設定画面のルール（初期値：`3` 営業日前）から基準日まで毎日 `08:00` に未締め・打刻漏れがある場合に発火（月次締め確定または対象ゼロで自動停止）。
+  * **退勤打刻漏れ即時チェック**: 出勤打刻後、未退勤のまま12時間が経過した時点でも打刻漏れアラートを発火（`【打刻漏れのお知らせ】昨日の退勤打刻が記録されていません。詳細画面から時間を補完してください。`）し、退勤打刻または時刻クリア実行時に予約通知を即時取り消し。

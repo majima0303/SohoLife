@@ -7,6 +7,8 @@ import 'sales_model.dart';
 import 'sales_repository.dart';
 import 'services/sales_pdf_generator.dart';
 import '../../core/vault/receipt_storage_repository.dart';
+import '../../core/utils/business_day_helper.dart';
+import '../../core/utils/record_helper.dart';
 
 /// 選択中の対象月 Provider（ホームカード月次集計用）
 final selectedSalesMonthProvider = StateProvider<DateTime>((ref) {
@@ -14,13 +16,9 @@ final selectedSalesMonthProvider = StateProvider<DateTime>((ref) {
   return DateTime(now.year, now.month, 1);
 });
 
-/// 運営形態に応じた有効決算月 Provider（個人事業主=12固定 / 法人=設定決算月）
+/// 運営形態に応じた有効決算月 Provider（設定画面の決算月と完全連動）
 final effectiveFiscalEndMonthProvider = Provider<int>((ref) {
-  final settings = ref.watch(settingsProvider);
-  if (settings.businessMode.name == 'soleProprietor') {
-    return 12;
-  }
-  return 3; // 法人デフォルト3月決算
+  return ref.watch(settingsProvider.select((s) => s.effectiveFiscalEndMonth));
 });
 
 /// 詳細画面：選択中の対象年度 Provider
@@ -129,11 +127,17 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
   SalesRecord buildDraftInvoiceFromEstimate(SalesRecord estimate) {
     final now = DateTime.now();
     final monthKey = DateFormat('yyyy-MM').format(now);
-    final count =
-        state.where((r) => r.displayCode.startsWith('INV-')).length + 1;
-    final codeIndex = count.toString().padLeft(2, '0');
-    final displayCode = 'INV-${DateFormat('yyyyMMdd').format(now)}-$codeIndex';
-    final newId = 'SAL-INV-${now.millisecondsSinceEpoch}';
+    final dateStr = DateFormat('yyyyMMdd').format(now);
+    final nextSeq = RecordHelper.getNextSequenceNumber(
+      existingDisplayCodes: state.map((r) => r.displayCode),
+      codeHead: 'INV-$dateStr-',
+    );
+    final displayCode = RecordHelper.generateDailyDisplayCode(
+      prefix: 'INV-',
+      date: now,
+      sequenceNumber: nextSeq,
+    );
+    final newId = RecordHelper.generateRecordId('sal');
 
     return SalesRecord(
       id: newId,
@@ -230,7 +234,13 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
   ) async {
     final record = state.firstWhere((r) => r.id == id);
     final monthKey = DateFormat('yyyy-MM').format(targetInvoiceDate);
-    final expectedPayDate = targetInvoiceDate.add(const Duration(days: 30));
+    // 支払サイト算定後、土日祝に該当する場合は翌営業日へ自動後ろ倒し補正
+    final rawDueDate = DateTime(
+      targetInvoiceDate.year,
+      targetInvoiceDate.month + 2,
+      0,
+    );
+    final expectedPayDate = BusinessDayHelper.adjustForward(rawDueDate);
 
     final auditLog = SalesAuditLog(
       id: 'AUDIT-${DateTime.now().millisecondsSinceEpoch}',

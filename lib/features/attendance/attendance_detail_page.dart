@@ -15,6 +15,7 @@ import 'batch_schedule_dialog.dart';
 import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/widgets/soho_glass_app_bar.dart';
 import '../../core/constants/module_type.dart';
+import '../../core/utils/business_day_helper.dart';
 
 /// 📅 勤怠明細 ＆ 月次集計詳細画面 UI (AttendanceDetailPage)
 ///
@@ -80,7 +81,7 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     double totalExpectedHours = 0.0;
     double totalActualNetHours = 0.0;
     int totalWorkDays = 0;
-    int totalPaidLeaveDays = 0;
+    double totalPaidLeaveDays = 0.0;
     double totalBillableHours = 0.0;
 
     for (int day = 1; day <= daysInMonth; day++) {
@@ -111,12 +112,10 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
           }
         }
 
-        if (record.dayType == AttendanceDayType.paidLeave ||
-            record.dayType == AttendanceDayType.halfPaidLeave) {
-          totalPaidLeaveDays +=
-              (record.dayType == AttendanceDayType.halfPaidLeave)
-              ? 0.5.toInt()
-              : 1;
+        if (record.dayType == AttendanceDayType.paidLeave) {
+          totalPaidLeaveDays += 1.0;
+        } else if (record.dayType == AttendanceDayType.halfPaidLeave) {
+          totalPaidLeaveDays += 0.5;
         }
       }
     }
@@ -384,11 +383,10 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                   roundingUnit: settings.roundingUnit,
                 ) ??
                 0.0;
-            final isWeekend =
-                dateObj.weekday == DateTime.saturday ||
-                dateObj.weekday == DateTime.sunday;
+            final isWeekend = !BusinessDayHelper.isBusinessDay(dateObj);
             final isToday =
                 DateFormat('yyyy-MM-dd').format(DateTime.now()) == dateKey;
+
             final weekdayStr = [
               '月',
               '火',
