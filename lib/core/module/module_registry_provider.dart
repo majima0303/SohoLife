@@ -4,6 +4,7 @@ import '../../features/attendance/attendance_module.dart';
 import '../../features/Expense/Expense_module.dart';
 import '../../features/sales/sales_module.dart';
 import '../../features/Payroll/payroll_module.dart';
+import '../../features/accounting/accounting_module.dart';
 import '../constants/module_type.dart';
 import 'soho_module.dart';
 import '../../features/year_end_tax/year_end_tax_module.dart';
@@ -19,7 +20,7 @@ class ModuleRegistryNotifier
         ModuleType.expense: const ExpenseModule(),
         ModuleType.payroll: PayrollModule(),
         ModuleType.sales: const SalesModule(),
-        // ModuleType.accounting: const AccountingModule(),
+        ModuleType.accounting: const AccountingModule(),
         ModuleType.yearEndTax: YearEndTaxModule(),
         // ModuleType.taxPayment: const TaxPaymentModule(),
       });

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:printing/printing.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/currency_formatter.dart';
@@ -11,6 +11,7 @@ import 'year_end_tax_edit_sheet.dart';
 import 'year_end_tax_model.dart';
 import 'year_end_tax_pdf_generator.dart';
 import 'year_end_tax_provider.dart';
+import '../../core/presentation/soho_document_preview_page.dart';
 
 class YearEndTaxDetailPage extends ConsumerStatefulWidget {
   const YearEndTaxDetailPage({super.key});
@@ -372,13 +373,21 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
                     '源泉徴収票 PDF',
                     style: TextStyle(fontWeight: FontWeight.bold),
                   ),
-                  onPressed: () async {
-                    final bytes =
-                        await YearEndTaxPdfGenerator.generateWithholdingSlipPdf(
-                          record: record,
-                          settings: appSettings,
-                        );
-                    await Printing.layoutPdf(onLayout: (_) async => bytes);
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      CupertinoPageRoute(
+                        builder: (_) => SohoDocumentPreviewPage(
+                          title: '給与所得の源泉徴収票_${state.selectedYear}年分',
+                          pdfFileName: '源泉徴収票_${state.selectedYear}年分.pdf',
+                          buildPdf: (_) =>
+                              YearEndTaxPdfGenerator.generateWithholdingSlipPdf(
+                                record: record,
+                                settings: appSettings,
+                              ),
+                        ),
+                      ),
+                    );
                   },
                 ),
               ),
@@ -398,7 +407,7 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
                     '源泉徴収簿 PDF',
                     style: TextStyle(fontWeight: FontWeight.bold),
                   ),
-                  onPressed: () async {
+                  onPressed: () {
                     final yearlyPayrolls = payrollState.records
                         .where(
                           (p) =>
@@ -407,13 +416,21 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
                               p.scheduledPayDate.year == state.selectedYear,
                         )
                         .toList();
-                    final bytes =
-                        await YearEndTaxPdfGenerator.generateWithholdingLedgerPdf(
-                          record: record,
-                          yearlyPayrolls: yearlyPayrolls,
-                          settings: appSettings,
-                        );
-                    await Printing.layoutPdf(onLayout: (_) async => bytes);
+                    Navigator.push(
+                      context,
+                      CupertinoPageRoute(
+                        builder: (_) => SohoDocumentPreviewPage(
+                          title: '源泉徴収簿_${state.selectedYear}年分',
+                          pdfFileName: '源泉徴収簿_${state.selectedYear}年分.pdf',
+                          buildPdf: (_) =>
+                              YearEndTaxPdfGenerator.generateWithholdingLedgerPdf(
+                                record: record,
+                                yearlyPayrolls: yearlyPayrolls,
+                                settings: appSettings,
+                              ),
+                        ),
+                      ),
+                    );
                   },
                 ),
               ),

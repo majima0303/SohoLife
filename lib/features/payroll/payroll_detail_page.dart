@@ -1,9 +1,10 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:printing/printing.dart';
 
 import '../../core/constants/module_type.dart';
 import '../../core/models/base_record.dart';
@@ -14,11 +15,13 @@ import '../../core/widgets/fiscal_period_selector.dart';
 import '../../core/widgets/soho_common_widgets.dart';
 import '../expense/expense_model.dart';
 import '../expense/expense_provider.dart';
+import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import 'payroll_calculator.dart';
 import 'payroll_edit_sheet.dart';
 import 'payroll_model.dart';
 import 'payroll_provider.dart';
+import '../../core/presentation/soho_document_preview_page.dart';
 
 /// 👔 給与管理・単月明細詳細ビュー (`PayrollDetailPage` - spec_payroll-v5.md 準拠)
 class PayrollDetailPage extends ConsumerStatefulWidget {
@@ -265,7 +268,7 @@ class _PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
                           monthKey: monthKey,
                         );
                         if (context.mounted) {
-                          showModalBottomSheet(
+                          await showModalBottomSheet(
                             context: context,
                             isScrollControlled: true,
                             backgroundColor: Colors.transparent,
@@ -275,6 +278,10 @@ class _PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
                               fiscalEndMonth: fiscalEndMonth,
                             ),
                           );
+                          // 給与確定後に会計集計キャッシュを即時無効化
+                          ref.invalidate(fiscalYearLedgerEntriesProvider);
+                          ref.invalidate(fiscalYearFinancialStatementsProvider);
+                          ref.invalidate(fiscalYearPassbookRowsProvider);
                         }
                       },
                     ),
@@ -558,9 +565,17 @@ class _PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
     required AppSettings appSettings,
     required PayrollRecord record,
   }) async {
-    final font = await PdfGoogleFonts.notoSansJPRegular();
-    final boldFont = await PdfGoogleFonts.notoSansJPBold();
-    final doc = pw.Document();
+    final regularData = await rootBundle.load(
+      'assets/fonts/NotoSansJP-Regular.ttf',
+    );
+    final boldData = await rootBundle.load('assets/fonts/NotoSansJP-Bold.ttf');
+    final font = pw.Font.ttf(regularData);
+    final boldFont = pw.Font.ttf(boldData);
+
+    final doc = pw.Document(
+      title: '給与支払明細書_${record.monthKey}',
+      author: appSettings.companyName,
+    );
 
     pw.Widget rowItem(String label, double val, {bool bold = false}) {
       return pw.Padding(
@@ -629,7 +644,19 @@ class _PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
       ),
     );
 
-    await Printing.layoutPdf(onLayout: (_) async => doc.save());
+    final pdfBytes = await doc.save();
+    if (!context.mounted) return;
+
+    Navigator.push(
+      context,
+      CupertinoPageRoute(
+        builder: (_) => SohoDocumentPreviewPage(
+          title: '給与支払明細書_${record.monthKey}',
+          pdfFileName: '給与支払明細書_${record.monthKey}.pdf',
+          buildPdf: (_) async => pdfBytes,
+        ),
+      ),
+    );
   }
 }
 

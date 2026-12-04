@@ -73,6 +73,7 @@ class FiscalPeriodSelector extends StatefulWidget {
   final int fiscalEndMonth; // 個人事業主=12固定, 法人=1〜12
   final int startMonthIndex; // 0〜11 (初期値 0)
   final int endMonthIndex; // 0〜11 (初期値 11)
+  final bool showMonthRangeBar; // false の場合は年度セレクターのみ表示
   final ValueChanged<int> onFiscalYearChanged;
   final void Function(int startIndex, int endIndex) onRangeChanged;
 
@@ -83,6 +84,7 @@ class FiscalPeriodSelector extends StatefulWidget {
     required this.fiscalEndMonth,
     required this.startMonthIndex,
     required this.endMonthIndex,
+    this.showMonthRangeBar = true,
     required this.onFiscalYearChanged,
     required this.onRangeChanged,
   });
@@ -182,113 +184,116 @@ class _FiscalPeriodSelectorState extends State<FiscalPeriodSelector> {
               ),
             ],
           ),
-          const Divider(height: 14),
 
-          // 2. 期間指定ヘッダー ＆ 全月リセットボタン
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                '■ 期間指定（単月・複数範囲選択）',
-                style: TextStyle(
-                  color: widget.palette.textSecondary,
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              GestureDetector(
-                onTap: () {
-                  _anchorIndex = null;
-                  widget.onRangeChanged(0, 11);
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isFullYear
-                        ? AppColors.flightOrange
-                        : widget.palette.background,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(
-                      color: isFullYear
-                          ? AppColors.flightOrange
-                          : widget.palette.border,
-                    ),
-                  ),
-                  child: Text(
-                    '全月 (年度)',
-                    style: TextStyle(
-                      color: isFullYear
-                          ? Colors.white
-                          : widget.palette.textSecondary,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                    ),
+          if (widget.showMonthRangeBar) ...[
+            const Divider(height: 14),
+
+            // 2. 期間指定ヘッダー ＆ 全月リセットボタン
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  '■ 期間指定（単月・複数範囲選択）',
+                  style: TextStyle(
+                    color: widget.palette.textSecondary,
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-
-          // 3. 12ヶ月タイル（横並び均等割付）
-          Row(
-            children: List.generate(12, (index) {
-              final m = months[index].month;
-              final isSelected =
-                  index >= widget.startMonthIndex &&
-                  index <= widget.endMonthIndex;
-
-              return Expanded(
-                child: GestureDetector(
-                  onTap: () => _handleMonthTap(index),
+                GestureDetector(
+                  onTap: () {
+                    _anchorIndex = null;
+                    widget.onRangeChanged(0, 11);
+                  },
                   child: Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 1.5),
-                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
-                      color: isSelected
+                      color: isFullYear
                           ? AppColors.flightOrange
                           : widget.palette.background,
                       borderRadius: BorderRadius.circular(6),
                       border: Border.all(
-                        color: isSelected
+                        color: isFullYear
                             ? AppColors.flightOrange
                             : widget.palette.border,
-                        width: 0.8,
                       ),
                     ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '$m',
-                          style: TextStyle(
-                            color: isSelected
-                                ? Colors.white
-                                : widget.palette.textPrimary,
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            fontFamily: 'Monospace',
-                          ),
-                        ),
-                        Text(
-                          '月',
-                          style: TextStyle(
-                            color: isSelected
-                                ? Colors.white.withOpacity(0.9)
-                                : widget.palette.textSecondary,
-                            fontSize: 9,
-                          ),
-                        ),
-                      ],
+                    child: Text(
+                      '全月 (年度)',
+                      style: TextStyle(
+                        color: isFullYear
+                            ? Colors.white
+                            : widget.palette.textSecondary,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                 ),
-              );
-            }),
-          ),
+              ],
+            ),
+            const SizedBox(height: 8),
+
+            // 3. 12ヶ月タイル（横並び均等割付）
+            Row(
+              children: List.generate(12, (index) {
+                final m = months[index].month;
+                final isSelected =
+                    index >= widget.startMonthIndex &&
+                    index <= widget.endMonthIndex;
+
+                return Expanded(
+                  child: GestureDetector(
+                    onTap: () => _handleMonthTap(index),
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 1.5),
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? AppColors.flightOrange
+                            : widget.palette.background,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: isSelected
+                              ? AppColors.flightOrange
+                              : widget.palette.border,
+                          width: 0.8,
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '$m',
+                            style: TextStyle(
+                              color: isSelected
+                                  ? Colors.white
+                                  : widget.palette.textPrimary,
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              fontFamily: 'Monospace',
+                            ),
+                          ),
+                          Text(
+                            '月',
+                            style: TextStyle(
+                              color: isSelected
+                                  ? Colors.white.withValues(alpha: 0.9)
+                                  : widget.palette.textSecondary,
+                              fontSize: 9,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }),
+            ),
+          ],
         ],
       ),
     );

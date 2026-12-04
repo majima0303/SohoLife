@@ -1,77 +1,15 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/currency_formatter.dart';
 import '../settings/settings_provider.dart';
+import 'accounting_model.dart';
+import 'accounting_provider.dart';
 
-/// 📒 会計設定モデル (AccountingSettings)
-class AccountingSettings {
-  final int fiscalEndMonth; // 1〜12 (個人事業主は12固定)
-  final double openingBalance; // 期首銀行残高
-  final bool isOpeningBalanceLocked; // 繰越実行による確定ロック
-  final String csvExportFormat; // 'yayoi', 'freee', 'moneyforward', 'generic'
-
-  AccountingSettings({
-    this.fiscalEndMonth = 12,
-    this.openingBalance = 1000000.0,
-    this.isOpeningBalanceLocked = false,
-    this.csvExportFormat = 'freee',
-  });
-
-  AccountingSettings copyWith({
-    int? fiscalEndMonth,
-    double? openingBalance,
-    bool? isOpeningBalanceLocked,
-    String? csvExportFormat,
-  }) {
-    return AccountingSettings(
-      fiscalEndMonth: fiscalEndMonth ?? this.fiscalEndMonth,
-      openingBalance: openingBalance ?? this.openingBalance,
-      isOpeningBalanceLocked:
-          isOpeningBalanceLocked ?? this.isOpeningBalanceLocked,
-      csvExportFormat: csvExportFormat ?? this.csvExportFormat,
-    );
-  }
-}
-
-/// 会計設定 StateNotifier
-class AccountingSettingsNotifier extends StateNotifier<AccountingSettings> {
-  AccountingSettingsNotifier() : super(AccountingSettings());
-
-  void updateFiscalEndMonth(int month) {
-    state = state.copyWith(fiscalEndMonth: month);
-  }
-
-  void updateOpeningBalance(double amount) {
-    if (!state.isOpeningBalanceLocked) {
-      state = state.copyWith(openingBalance: amount);
-    }
-  }
-
-  void updateCsvExportFormat(String format) {
-    state = state.copyWith(csvExportFormat: format);
-  }
-
-  void executeFiscalYearClose() {
-    state = state.copyWith(isOpeningBalanceLocked: true);
-  }
-}
-
-final accountingSettingsProvider =
-    StateNotifierProvider<AccountingSettingsNotifier, AccountingSettings>((ref) {
-  return AccountingSettingsNotifier();
-});
-
-/// 📒 会計・決算 詳細設定UIセクション (AccountingSettingsSection)
-///
-/// `spec_accounting-v3.md` 確定仕様に100%準拠。
-/// - 運営形態別 決算月設定 (1人法人: 1〜12月選択 / 個人事業主: 12月固定ロック)
-/// - 期首銀行残高 (openingBalance: Monospace 入力) ＆ 繰越ロック表示
-/// - 通帳ビュー (AnnualLedgerSheet) 実残高一致検証ガイド
-/// - 外部会計ソフト互換 CSV エクスポートフォーマット選択 (弥生会計/freee/マネーフォワード)
-/// - 年度末繰越実行アクション (確定ロック ＆ 翌期首繰越)
+/// ⚙️ 会計・決算 設定セクション (AccountingSettingsSection)
 class AccountingSettingsSection extends ConsumerStatefulWidget {
   const AccountingSettingsSection({super.key});
 
@@ -82,348 +20,548 @@ class AccountingSettingsSection extends ConsumerStatefulWidget {
 
 class _AccountingSettingsSectionState
     extends ConsumerState<AccountingSettingsSection> {
-  late TextEditingController _openingBalanceController;
+  int? _editingYear;
 
-  @override
-  void initState() {
-    super.initState();
-    final settings = ref.read(accountingSettingsProvider);
-    _openingBalanceController = TextEditingController(
-        text: settings.openingBalance.toStringAsFixed(0));
-  }
+  final _bankCtrl = TextEditingController();
+  final _arCtrl = TextEditingController();
+  final _prepaidTaxCtrl = TextEditingController();
+  final _apCtrl = TextEditingController();
+  final _officerLoanCtrl = TextEditingController();
+  final _unearnedCtrl = TextEditingController();
+  final _depositsCtrl = TextEditingController();
+  final _capitalCtrl = TextEditingController();
 
   @override
   void dispose() {
-    _openingBalanceController.dispose();
+    _bankCtrl.dispose();
+    _arCtrl.dispose();
+    _prepaidTaxCtrl.dispose();
+    _apCtrl.dispose();
+    _officerLoanCtrl.dispose();
+    _unearnedCtrl.dispose();
+    _depositsCtrl.dispose();
+    _capitalCtrl.dispose();
     super.dispose();
   }
 
+  void _syncControllers(FiscalYearOpeningBalance bal) {
+    _editingYear = bal.fiscalYear;
+    _bankCtrl.text = bal.bankOpeningBalance.round().toString();
+    _arCtrl.text = bal.accountsReceivable.round().toString();
+    _prepaidTaxCtrl.text = bal.prepaidTax.round().toString();
+    _apCtrl.text = bal.accountsPayable.round().toString();
+    _officerLoanCtrl.text = bal.officerLoan.round().toString();
+    _unearnedCtrl.text = bal.unearnedRevenue.round().toString();
+    _depositsCtrl.text = bal.depositsReceived.round().toString();
+    _capitalCtrl.text = bal.capitalStock.round().toString();
+  }
+
+  double _parse(TextEditingController c) =>
+      double.tryParse(c.text.trim()) ?? 0.0;
+
   @override
   Widget build(BuildContext context) {
-    final accountingSettings = ref.watch(accountingSettingsProvider);
-    final notifier = ref.read(accountingSettingsProvider.notifier);
-    final settingsState = ref.watch(settingsProvider);
-    final isCorporate = settingsState.businessMode == BusinessMode.corporate;
-    final palette = AppThemePalette.fromMode(settingsState.themeMode);
+    final palette = AppThemePalette.fromMode(
+      ref.watch(settingsProvider.select((s) => s.themeMode)),
+    );
+    final invoiceNumber = ref.watch(
+      settingsProvider.select((s) => s.invoiceNumber),
+    );
+    final fiscalEndMonth = ref.watch(
+      settingsProvider.select((s) => s.effectiveFiscalEndMonth),
+    );
+    final isCorporate = ref.watch(isCorporateBusinessModeProvider);
+    final accSettings = ref.watch(accountingSettingsProvider);
+    final selectedYear = ref.watch(selectedAccountingFiscalYearProvider);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SizedBox(height: 12),
+    final currentOpening = accSettings.getOpeningBalanceForYear(selectedYear);
+    if (_editingYear != selectedYear) {
+      _syncControllers(currentOpening);
+    }
 
-        // セクションタイトル
-        Row(
-          children: [
-            const Icon(Icons.account_balance_rounded,
-                color: AppColors.flightOrange, size: 18),
-            const SizedBox(width: 8),
-            Text(
-              '📒 会計・決算 詳細設定',
-              style: TextStyle(
-                color: palette.textPrimary,
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
-                fontFamily: 'Monospace',
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-
-        // 1. 運営形態別 決算月設定
-        _buildCard(
-          palette: palette,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    final isLockedByRollover = currentOpening.isAutoCarriedOver;
+    final isEffectiveTaxable = accSettings.isEffectiveTaxable(invoiceNumber);
+    final isEffectiveTaxExcluded = accSettings.isEffectiveTaxExcluded(
+      invoiceNumber,
+    );
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: palette.card,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: palette.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // ヘッダー
+          Row(
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '決算月 (事業年度末)',
-                        style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      Text(
-                        isCorporate
-                            ? '定款で定められた決算月を設定'
-                            : '個人事業主は12月固定 (確定申告・暦年基準)',
-                        style: TextStyle(
-                          color: palette.textSecondary,
-                          fontSize: 11,
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (isCorporate)
-                    DropdownButton<int>(
-                      value: accountingSettings.fiscalEndMonth,
-                      dropdownColor: palette.card,
-                      style: const TextStyle(
-                        color: AppColors.flightOrange,
-                        fontFamily: 'Monospace',
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                      ),
-                      items: List.generate(12, (i) => i + 1).map((m) {
-                        return DropdownMenuItem<int>(
-                          value: m,
-                          child: Text('$m月期末'),
-                        );
-                      }).toList(),
-                      onChanged: (val) {
-                        if (val != null) notifier.updateFiscalEndMonth(val);
-                      },
-                    )
-                  else
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: palette.border.withOpacity(0.3),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: const Text(
-                        '12月固定',
-                        style: TextStyle(
-                          color: AppColors.flightOrange,
-                          fontFamily: 'Monospace',
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
-                ],
+              const Icon(
+                Icons.account_balance_rounded,
+                color: AppColors.flightOrange,
+                size: 18,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '会計・決算設定',
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ],
           ),
-        ),
-        const SizedBox(height: 10),
+          const SizedBox(height: 6),
+          Text(
+            isCorporate
+                ? '決算月: 毎年 $fiscalEndMonth月（1人法人モード）'
+                : '決算月: 毎年 12月固定（個人事業主・暦年基準）',
+            style: TextStyle(color: palette.textSecondary, fontSize: 11),
+          ),
+          const Divider(height: 20),
 
-        // 2. 期首銀行残高設定 ＆ 確定ロック
-        _buildCard(
-          palette: palette,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    '期首銀行残高 (起点資金)',
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                    ),
+          // 1. 消費税課税区分 ＆ 税込・税抜経理方式（案A）
+          Text(
+            '1. 消費税課税区分 ＆ 経理方式（インボイス登録連動）',
+            style: TextStyle(
+              color: palette.textPrimary,
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '現在の実効判定: ${isEffectiveTaxable ? "課税事業者" : "免税事業者"} / ${isEffectiveTaxExcluded ? "税抜経理" : "税込経理"}'
+            '（登録番号: ${invoiceNumber.isEmpty ? "未登録" : invoiceNumber}）',
+            style: const TextStyle(
+              color: AppColors.flightOrange,
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<TaxableBusinessType>(
+            key: ValueKey('taxable_${accSettings.taxableType.code}'),
+            initialValue: accSettings.taxableType,
+            decoration: const InputDecoration(
+              labelText: '消費税の課税区分',
+              isDense: true,
+            ),
+            items: TaxableBusinessType.values
+                .map(
+                  (t) => DropdownMenuItem(
+                    value: t,
+                    child: Text(t.label, style: const TextStyle(fontSize: 12)),
                   ),
-                  if (accountingSettings.isOpeningBalanceLocked)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: AppColors.successGreen.withOpacity(0.15),
-                        borderRadius: BorderRadius.circular(4),
+                )
+                .toList(),
+            onChanged: (val) {
+              if (val != null) {
+                ref
+                    .read(accountingSettingsProvider.notifier)
+                    .updateTaxMode(taxableType: val);
+              }
+            },
+          ),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<TaxAccountingMethod>(
+            key: ValueKey('method_${accSettings.taxAccountingMethod.code}'),
+            initialValue: accSettings.taxAccountingMethod,
+            decoration: const InputDecoration(
+              labelText: '消費税の経理方式',
+              isDense: true,
+            ),
+            items: TaxAccountingMethod.values
+                .map(
+                  (m) => DropdownMenuItem(
+                    value: m,
+                    child: Text(m.label, style: const TextStyle(fontSize: 12)),
+                  ),
+                )
+                .toList(),
+            onChanged: (val) {
+              if (val != null) {
+                ref
+                    .read(accountingSettingsProvider.notifier)
+                    .updateTaxMode(taxAccountingMethod: val);
+              }
+            },
+          ),
+          const Divider(height: 24),
+          // 2. 主要BS科目の期首残高設定（2列表示：資産サイド vs 負債・純資産サイド）
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '2. $selectedYear年度 主要BS科目の期首残高',
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              if (isLockedByRollover)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.successGreen.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(
+                        Icons.lock_rounded,
+                        size: 12,
+                        color: AppColors.successGreen,
                       ),
-                      child: const Text(
-                        '🔒 繰越確定済 (ロック)',
+                      SizedBox(width: 4),
+                      Text(
+                        '前期繰越ロック中',
                         style: TextStyle(
                           color: AppColors.successGreen,
                           fontSize: 10,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '12ヶ月通帳ビュー (AnnualLedgerSheet) の起点となる口座残高',
-                style: TextStyle(color: palette.textSecondary, fontSize: 11),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _openingBalanceController,
-                enabled: !accountingSettings.isOpeningBalanceLocked,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                style: TextStyle(
-                  color: accountingSettings.isOpeningBalanceLocked
-                      ? palette.textSecondary
-                      : AppColors.flightOrange,
-                  fontFamily: 'Monospace',
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                ),
-                decoration: InputDecoration(
-                  prefixText: '¥ ',
-                  isDense: true,
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    borderSide: BorderSide(color: palette.border),
+                    ],
                   ),
                 ),
-                onChanged: (val) {
-                  final amt = double.tryParse(val) ?? 0.0;
-                  notifier.updateOpeningBalance(amt);
-                },
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            isLockedByRollover
+                ? '前年度の決算繰越により自動引き継ぎされたため編集ロックされています。修正する場合は前年度のロックを解除して再繰越してください。'
+                : '初年度または未確定年度の期首残高を手動入力できます（純資産の差額は自動バランス計算されます）。',
+            style: TextStyle(color: palette.textSecondary, fontSize: 10),
+          ),
+          const SizedBox(height: 10),
+
+          // 2列グリッド（左：資産の部 ／ 右：負債・純資産の部）
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // 左列：資産の部
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '【資産の部】',
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    _buildBalanceField(
+                      palette,
+                      '普通預金・現金',
+                      _bankCtrl,
+                      enabled: !isLockedByRollover,
+                    ),
+                    _buildBalanceField(
+                      palette,
+                      '売掛金',
+                      _arCtrl,
+                      enabled: !isLockedByRollover,
+                    ),
+                    _buildBalanceField(
+                      palette,
+                      isCorporate ? '仮払税金' : '事業主貸',
+                      _prepaidTaxCtrl,
+                      enabled: !isLockedByRollover,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              // 右列：負債・純資産の部
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '【負債・純資産の部】',
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    _buildBalanceField(
+                      palette,
+                      '未払金',
+                      _apCtrl,
+                      enabled: !isLockedByRollover,
+                    ),
+                    _buildBalanceField(
+                      palette,
+                      isCorporate ? '役員借入金' : '事業主借',
+                      _officerLoanCtrl,
+                      enabled: !isLockedByRollover,
+                    ),
+                    _buildBalanceField(
+                      palette,
+                      '前受金',
+                      _unearnedCtrl,
+                      enabled: !isLockedByRollover,
+                    ),
+                    _buildBalanceField(
+                      palette,
+                      '預り金（社保/税）',
+                      _depositsCtrl,
+                      enabled: !isLockedByRollover,
+                    ),
+                    if (isCorporate)
+                      _buildBalanceField(
+                        palette,
+                        '資本金',
+                        _capitalCtrl,
+                        enabled: !isLockedByRollover,
+                      ),
+                  ],
+                ),
               ),
             ],
           ),
-        ),
-        const SizedBox(height: 10),
 
-        // 3. 会計ソフト互換 CSV エクスポート形式
-        _buildCard(
-          palette: palette,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          const SizedBox(height: 6),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                '仕訳データ CSV 出力フォーマット',
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              Text(
-                '外部会計ソフトの仕訳インポート用フォーマット指定',
+                isCorporate ? '自動算出：繰越利益剰余金' : '自動算出：元入金',
                 style: TextStyle(color: palette.textSecondary, fontSize: 11),
               ),
-              const SizedBox(height: 10),
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(
-                      value: 'freee',
-                      label: Text('freee', style: TextStyle(fontSize: 11))),
-                  ButtonSegment(
-                      value: 'yayoi',
-                      label: Text('弥生会計', style: TextStyle(fontSize: 11))),
-                  ButtonSegment(
-                      value: 'moneyforward',
-                      label: Text('MFクラウド', style: TextStyle(fontSize: 11))),
-                ],
-                selected: {accountingSettings.csvExportFormat},
-                onSelectionChanged: (setVal) {
-                  if (setVal.isNotEmpty) {
-                    notifier.updateCsvExportFormat(setVal.first);
+              Text(
+                CurrencyFormatter.format(
+                  currentOpening.retainedEarningsOrProprietorCapital,
+                ),
+                style: const TextStyle(
+                  color: AppColors.flightOrange,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  fontFamily: 'Monospace',
+                ),
+              ),
+            ],
+          ),
+          if (!isLockedByRollover) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.flightOrange,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () async {
+                  final updated = FiscalYearOpeningBalance(
+                    fiscalYear: selectedYear,
+                    bankOpeningBalance: _parse(_bankCtrl),
+                    accountsReceivable: _parse(_arCtrl),
+                    prepaidTax: _parse(_prepaidTaxCtrl),
+                    accountsPayable: _parse(_apCtrl),
+                    officerLoan: _parse(_officerLoanCtrl),
+                    unearnedRevenue: _parse(_unearnedCtrl),
+                    depositsReceived: _parse(_depositsCtrl),
+                    capitalStock: isCorporate ? _parse(_capitalCtrl) : 0.0,
+                    isAutoCarriedOver: false,
+                  );
+                  await ref
+                      .read(accountingSettingsProvider.notifier)
+                      .saveOpeningBalance(updated);
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('$selectedYear年度の期首残高を保存しました')),
+                    );
                   }
                 },
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-
-        // 4. 年度末繰越実行アクション
-        _buildCard(
-          palette: palette,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '年度末繰越・確定ロック',
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              Text(
-                '当期の全確定トランザクションをロックし、期末残高を翌期首残高へ繰り越します',
-                style: TextStyle(color: palette.textSecondary, fontSize: 11),
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: AppColors.flightOrange),
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                  onPressed: () {
-                    _showFiscalCloseConfirmDialog(context, palette, notifier);
-                  },
-                  icon: const Icon(Icons.lock_clock_rounded,
-                      color: AppColors.flightOrange, size: 18),
-                  label: const Text(
-                    '🔒 当期年度末繰越を実行・確定ロック',
-                    style: TextStyle(
-                      color: AppColors.flightOrange,
-                      fontFamily: 'Monospace',
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                    ),
+                child: Text(
+                  '$selectedYear年度の期首残高を保存',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
               ),
-            ],
+            ),
+          ],
+          const Divider(height: 24),
+          // 3. 確定済み年度ロック管理 ＆ 監査ログ
+          Text(
+            '3. 確定済み年度ロック管理 ＆ 監査ログ',
+            style: TextStyle(
+              color: palette.textPrimary,
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+            ),
           ),
-        ),
-        const SizedBox(height: 16),
-      ],
-    );
-  }
+          const SizedBox(height: 6),
+          if (accSettings.closedFiscalYears.isEmpty)
+            Text(
+              '確定ロック済みの年度はありません。',
+              style: TextStyle(color: palette.textSecondary, fontSize: 11),
+            )
+          else
+            ...accSettings.closedFiscalYears.map((y) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      '🔒 $y年度（確定ロック済）',
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        fontFamily: 'Monospace',
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => _showReopenDialog(y),
+                      child: const Text(
+                        'ロック解除（再オープン）',
+                        style: TextStyle(
+                          color: AppColors.flightOrange,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
 
-  Widget _buildCard(
-      {required AppThemePalette palette, required Widget child}) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: palette.card,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: palette.border),
+          if (accSettings.lockAuditLogs.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              '監査履歴（直近5件）',
+              style: TextStyle(
+                color: palette.textSecondary,
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 4),
+            ...accSettings.lockAuditLogs.reversed.take(5).map((log) {
+              final ts = DateFormat('yyyy/MM/dd HH:mm').format(log.timestamp);
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(
+                  '[$ts] ${log.fiscalYear}年度 ${log.action == "close" ? "繰越確定" : "ロック解除"}: ${log.reason}',
+                  style: TextStyle(
+                    color: palette.textSecondary,
+                    fontSize: 10,
+                    fontFamily: 'Monospace',
+                  ),
+                ),
+              );
+            }),
+          ],
+        ],
       ),
-      child: child,
     );
   }
 
-  void _showFiscalCloseConfirmDialog(BuildContext context,
-      AppThemePalette palette, AccountingSettingsNotifier notifier) {
-    showDialog(
+  Widget _buildBalanceField(
+    AppThemePalette palette,
+    String label,
+    TextEditingController controller, {
+    required bool enabled,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: TextField(
+        controller: controller,
+        enabled: enabled,
+        keyboardType: TextInputType.number,
+        onChanged: (_) => setState(() {}),
+        decoration: InputDecoration(
+          labelText: label,
+          labelStyle: const TextStyle(fontSize: 11),
+          isDense: true,
+          filled: true,
+          fillColor: palette.background,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+        ),
+        style: TextStyle(
+          color: enabled ? palette.textPrimary : palette.textSecondary,
+          fontSize: 12,
+          fontFamily: 'Monospace',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showReopenDialog(int fiscalYear) async {
+    final reasonCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: palette.card,
-        title: const Text('⚠️ 年度末繰越実行の確認',
-            style: TextStyle(color: AppColors.flightOrange, fontSize: 15)),
-        content: Text(
-          '当期の仕訳データおよび残高を確定ロックし、期末残高を翌期の期首残高として引き継ぎます。この操作は実行後に取り消せません。実行しますか？',
-          style: TextStyle(color: palette.textPrimary, fontSize: 13),
+        title: Text('$fiscalYear年度 ロック解除（再オープン）'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              '税理士指摘や決算修正のため確定ロックを解除します。解除理由は監査ログへ不可逆記録されます。',
+              style: TextStyle(fontSize: 11),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: reasonCtrl,
+              decoration: const InputDecoration(
+                labelText: '解除理由（必須）*',
+                hintText: '例: 税理士確認による減価償却費の修正',
+                isDense: true,
+              ),
+              style: const TextStyle(fontSize: 12),
+            ),
+          ],
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text('キャンセル', style: TextStyle(color: palette.textSecondary)),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('キャンセル'),
           ),
           ElevatedButton(
-            style:
-                ElevatedButton.styleFrom(backgroundColor: AppColors.flightOrange),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.flightOrange,
+              foregroundColor: Colors.white,
+            ),
             onPressed: () {
-              notifier.executeFiscalYearClose();
-              Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('当期の年度末繰越および確定ロックを完了しました'),
-                  backgroundColor: AppColors.successGreen,
-                ),
-              );
+              if (reasonCtrl.text.trim().isEmpty) return;
+              Navigator.pop(ctx, true);
             },
-            child: const Text('繰越実行', style: TextStyle(color: Colors.white)),
+            child: const Text('解除を実行'),
           ),
         ],
       ),
     );
+
+    if (ok == true && reasonCtrl.text.trim().isNotEmpty) {
+      await ref
+          .read(accountingSettingsProvider.notifier)
+          .reopenFiscalYear(
+            fiscalYear: fiscalYear,
+            reason: reasonCtrl.text.trim(),
+          );
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$fiscalYear年度のロックを解除しました')));
+      }
+    }
+    reasonCtrl.dispose();
   }
 }
