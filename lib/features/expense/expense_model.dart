@@ -1,4 +1,5 @@
 import 'package:intl/intl.dart';
+
 import '../../core/models/base_record.dart';
 
 /// 4段階精算ステータス (spec_expense-v5.md 準拠)
@@ -76,15 +77,16 @@ class ExpenseAuditLog {
   });
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'timestamp': timestamp.toIso8601String(),
-        'operatorUserId': operatorUserId,
-        'action': action.code,
-        'snapshotBefore': snapshotBefore,
-        'reason': reason,
-      };
+    'id': id,
+    'timestamp': timestamp.toIso8601String(),
+    'operatorUserId': operatorUserId,
+    'action': action.code,
+    'snapshotBefore': snapshotBefore,
+    'reason': reason,
+  };
 
-  factory ExpenseAuditLog.fromJson(Map<String, dynamic> json) => ExpenseAuditLog(
+  factory ExpenseAuditLog.fromJson(Map<String, dynamic> json) =>
+      ExpenseAuditLog(
         id: json['id'] as String? ?? '',
         timestamp: json['timestamp'] != null
             ? DateTime.tryParse(json['timestamp'] as String) ?? DateTime.now()
@@ -174,12 +176,12 @@ class ExpenseRecord implements BaseRecord {
     this.receiptBase64,
     List<ExpenseAuditLog>? auditLogs,
     this.memo,
-  })  : displayCode = displayCode ?? id,
-        createdAt = createdAt ?? DateTime.now(),
-        updatedAt = updatedAt ?? DateTime.now(),
-        taxAmount = taxAmount ?? calculateDefaultTaxAmount(amount, taxRate),
-        receiptIds = receiptIds ?? [],
-        auditLogs = auditLogs ?? [];
+  }) : displayCode = displayCode ?? id,
+       createdAt = createdAt ?? DateTime.now(),
+       updatedAt = updatedAt ?? DateTime.now(),
+       taxAmount = taxAmount ?? calculateDefaultTaxAmount(amount, taxRate),
+       receiptIds = receiptIds ?? [],
+       auditLogs = auditLogs ?? [];
 
   /// 互換性ゲッター: 旧コード参照用
   bool get isSettled => settlementStatus == SettlementStatus.settled;
@@ -221,9 +223,11 @@ class ExpenseRecord implements BaseRecord {
     bool? isReimbursable,
     SettlementStatus? settlementStatus,
     String? settlementId,
+    bool clearSettlementId = false,
     String? settlementMethod,
     DateTime? settlementDate,
     String? linkedSalaryId,
+    bool clearLinkedSalaryId = false,
     String? fixedCostMasterId,
     ExpenseStorageType? storageType,
     List<String>? receiptIds,
@@ -253,10 +257,14 @@ class ExpenseRecord implements BaseRecord {
       taxAmount: taxAmount ?? this.taxAmount,
       isReimbursable: isReimbursable ?? this.isReimbursable,
       settlementStatus: settlementStatus ?? this.settlementStatus,
-      settlementId: settlementId ?? this.settlementId,
+      settlementId: clearSettlementId
+          ? null
+          : (settlementId ?? this.settlementId),
       settlementMethod: settlementMethod ?? this.settlementMethod,
       settlementDate: settlementDate ?? this.settlementDate,
-      linkedSalaryId: linkedSalaryId ?? this.linkedSalaryId,
+      linkedSalaryId: clearLinkedSalaryId
+          ? null
+          : (linkedSalaryId ?? this.linkedSalaryId),
       fixedCostMasterId: fixedCostMasterId ?? this.fixedCostMasterId,
       storageType: storageType ?? this.storageType,
       receiptIds: receiptIds ?? List.from(this.receiptIds),
@@ -267,49 +275,52 @@ class ExpenseRecord implements BaseRecord {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'displayCode': displayCode,
-        'tenantId': tenantId,
-        'userId': userId,
-        'status': status.code,
-        'createdBy': createdBy,
-        'updatedBy': updatedBy,
-        'createdAt': createdAt.toIso8601String(),
-        'updatedAt': updatedAt.toIso8601String(),
-        'version': version,
-        'isDeleted': isDeleted,
-        'date': date.toIso8601String(),
-        'title': title,
-        'amount': amount,
-        'category': category,
-        'vendor': vendor,
-        'invoiceNumber': invoiceNumber,
-        'taxRate': taxRate,
-        'taxAmount': taxAmount,
-        'isReimbursable': isReimbursable,
-        'settlementStatus': settlementStatus.code,
-        'settlementId': settlementId,
-        'settlementMethod': settlementMethod,
-        'settlementDate': settlementDate?.toIso8601String(),
-        'linkedSalaryId': linkedSalaryId,
-        'fixedCostMasterId': fixedCostMasterId,
-        'storageType': storageType.code,
-        'receiptIds': receiptIds,
-        'receiptBase64': receiptBase64,
-        'auditLogs': auditLogs.map((e) => e.toJson()).toList(),
-        'memo': memo,
-      };
+    'id': id,
+    'displayCode': displayCode,
+    'tenantId': tenantId,
+    'userId': userId,
+    'status': status.code,
+    'createdBy': createdBy,
+    'updatedBy': updatedBy,
+    'createdAt': createdAt.toIso8601String(),
+    'updatedAt': updatedAt.toIso8601String(),
+    'version': version,
+    'isDeleted': isDeleted,
+    'date': date.toIso8601String(),
+    'title': title,
+    'amount': amount,
+    'category': category,
+    'vendor': vendor,
+    'invoiceNumber': invoiceNumber,
+    'taxRate': taxRate,
+    'taxAmount': taxAmount,
+    'isReimbursable': isReimbursable,
+    'settlementStatus': settlementStatus.code,
+    'settlementId': settlementId,
+    'settlementMethod': settlementMethod,
+    'settlementDate': settlementDate?.toIso8601String(),
+    'linkedSalaryId': linkedSalaryId,
+    'fixedCostMasterId': fixedCostMasterId,
+    'storageType': storageType.code,
+    'receiptIds': receiptIds,
+    'receiptBase64': receiptBase64,
+    'auditLogs': auditLogs.map((e) => e.toJson()).toList(),
+    'memo': memo,
+  };
 
   factory ExpenseRecord.fromJson(Map<String, dynamic> json) {
     final isSettledOld = json['isSettled'] as bool? ?? false;
     final settlementStatusStr = json['settlementStatus'] as String?;
     final settlementStatus = settlementStatusStr != null
         ? SettlementStatus.fromCode(settlementStatusStr)
-        : (isSettledOld ? SettlementStatus.settled : SettlementStatus.unsettled);
+        : (isSettledOld
+              ? SettlementStatus.settled
+              : SettlementStatus.unsettled);
 
     return ExpenseRecord(
       id: json['id'] as String? ?? '',
-      displayCode: json['displayCode'] as String? ?? json['id'] as String? ?? '',
+      displayCode:
+          json['displayCode'] as String? ?? json['id'] as String? ?? '',
       tenantId: json['tenantId'] as String? ?? 'default-tenant',
       userId: json['userId'] as String? ?? 'owner',
       status: ApprovalStatus.fromCode(json['status'] as String?),
@@ -343,13 +354,19 @@ class ExpenseRecord implements BaseRecord {
       linkedSalaryId: json['linkedSalaryId'] as String?,
       fixedCostMasterId: json['fixedCostMasterId'] as String?,
       storageType: ExpenseStorageType.fromCode(json['storageType'] as String?),
-      receiptIds: (json['receiptIds'] as List<dynamic>?)
+      receiptIds:
+          (json['receiptIds'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??
           [],
       receiptBase64: json['receiptBase64'] as String?,
-      auditLogs: (json['auditLogs'] as List<dynamic>?)
-              ?.map((e) => ExpenseAuditLog.fromJson(Map<String, dynamic>.from(e as Map)))
+      auditLogs:
+          (json['auditLogs'] as List<dynamic>?)
+              ?.map(
+                (e) => ExpenseAuditLog.fromJson(
+                  Map<String, dynamic>.from(e as Map),
+                ),
+              )
               .toList() ??
           [],
       memo: json['memo'] as String?,
@@ -417,10 +434,12 @@ class FixedCostRecord implements BaseRecord {
     this.isMonthEnd = false,
     this.defaultIsReimbursable = false,
     this.memo,
-  })  : displayCode = displayCode ?? id,
-        createdAt = createdAt ?? DateTime.now(),
-        updatedAt = updatedAt ?? DateTime.now(),
-        taxAmount = taxAmount ?? ExpenseRecord.calculateDefaultTaxAmount(amount, taxRate);
+  }) : displayCode = displayCode ?? id,
+       createdAt = createdAt ?? DateTime.now(),
+       updatedAt = updatedAt ?? DateTime.now(),
+       taxAmount =
+           taxAmount ??
+           ExpenseRecord.calculateDefaultTaxAmount(amount, taxRate);
 
   FixedCostRecord copyWith({
     String? id,
@@ -465,41 +484,44 @@ class FixedCostRecord implements BaseRecord {
       invoiceNumber: invoiceNumber ?? this.invoiceNumber,
       taxRate: taxRate ?? this.taxRate,
       taxAmount: taxAmount ?? this.taxAmount,
-      payDay:  (isMonthEnd ?? this.isMonthEnd) ? 1 : (payDay ?? this.payDay),
+      payDay: (isMonthEnd ?? this.isMonthEnd) ? 1 : (payDay ?? this.payDay),
       isMonthEnd: isMonthEnd ?? this.isMonthEnd,
-      defaultIsReimbursable: defaultIsReimbursable ?? this.defaultIsReimbursable,
+      defaultIsReimbursable:
+          defaultIsReimbursable ?? this.defaultIsReimbursable,
       memo: memo ?? this.memo,
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'displayCode': displayCode,
-        'tenantId': tenantId,
-        'userId': userId,
-        'status': status.code,
-        'createdBy': createdBy,
-        'updatedBy': updatedBy,
-        'createdAt': createdAt.toIso8601String(),
-        'updatedAt': updatedAt.toIso8601String(),
-        'version': version,
-        'isDeleted': isDeleted,
-        'title': title,
-        'amount': amount,
-        'category': category,
-        'vendor': vendor,
-        'invoiceNumber': invoiceNumber,
-        'taxRate': taxRate,
-        'taxAmount': taxAmount,
-        'payDay': payDay,
-        'isMonthEnd': isMonthEnd,
-        'defaultIsReimbursable': defaultIsReimbursable,
-        'memo': memo,
-      };
+    'id': id,
+    'displayCode': displayCode,
+    'tenantId': tenantId,
+    'userId': userId,
+    'status': status.code,
+    'createdBy': createdBy,
+    'updatedBy': updatedBy,
+    'createdAt': createdAt.toIso8601String(),
+    'updatedAt': updatedAt.toIso8601String(),
+    'version': version,
+    'isDeleted': isDeleted,
+    'title': title,
+    'amount': amount,
+    'category': category,
+    'vendor': vendor,
+    'invoiceNumber': invoiceNumber,
+    'taxRate': taxRate,
+    'taxAmount': taxAmount,
+    'payDay': payDay,
+    'isMonthEnd': isMonthEnd,
+    'defaultIsReimbursable': defaultIsReimbursable,
+    'memo': memo,
+  };
 
-  factory FixedCostRecord.fromJson(Map<String, dynamic> json) => FixedCostRecord(
+  factory FixedCostRecord.fromJson(Map<String, dynamic> json) =>
+      FixedCostRecord(
         id: json['id'] as String? ?? '',
-        displayCode: json['displayCode'] as String? ?? json['id'] as String? ?? '',
+        displayCode:
+            json['displayCode'] as String? ?? json['id'] as String? ?? '',
         tenantId: json['tenantId'] as String? ?? 'default-tenant',
         userId: json['userId'] as String? ?? 'owner',
         status: ApprovalStatus.fromCode(json['status'] as String?),
@@ -541,18 +563,10 @@ class ExpenseSettings {
     List<String>? categories,
     List<String>? hiddenCategoryIds,
     this.lastRollInMonth,
-  })  : categories = categories ??
-            [
-              '旅費交通費',
-              '通信費',
-              '地代家賃',
-              '会議費',
-              '消耗品費',
-              '新聞図書費',
-              '支払手数料',
-              '雑費',
-            ],
-        hiddenCategoryIds = hiddenCategoryIds ?? [];
+  }) : categories =
+           categories ??
+           ['旅費交通費', '通信費', '地代家賃', '会議費', '消耗品費', '新聞図書費', '支払手数料', '雑費'],
+       hiddenCategoryIds = hiddenCategoryIds ?? [];
 
   ExpenseSettings copyWith({
     String? autoPrefix,
@@ -572,31 +586,23 @@ class ExpenseSettings {
   }
 
   Map<String, dynamic> toJson() => {
-        'autoPrefix': autoPrefix,
-        'preferredSettlementMode': preferredSettlementMode,
-        'categories': categories,
-        'hiddenCategoryIds': hiddenCategoryIds,
-        'lastRollInMonth': lastRollInMonth?.toIso8601String(),
-      };
+    'autoPrefix': autoPrefix,
+    'preferredSettlementMode': preferredSettlementMode,
+    'categories': categories,
+    'hiddenCategoryIds': hiddenCategoryIds,
+    'lastRollInMonth': lastRollInMonth?.toIso8601String(),
+  };
 
-  factory ExpenseSettings.fromJson(Map<String, dynamic> json) => ExpenseSettings(
+  factory ExpenseSettings.fromJson(Map<String, dynamic> json) =>
+      ExpenseSettings(
         autoPrefix: json['autoPrefix'] as String? ?? 'EXP-',
         preferredSettlementMode:
             json['preferredSettlementMode'] as String? ?? 'payroll',
-        categories: (json['categories'] as List?)
-                ?.map((e) => e.toString())
-                .toList() ??
-            [
-              '旅費交通費',
-              '通信費',
-              '地代家賃',
-              '会議費',
-              '消耗品費',
-              '新聞図書費',
-              '支払手数料',
-              '雑費',
-            ],
-        hiddenCategoryIds: (json['hiddenCategoryIds'] as List?)
+        categories:
+            (json['categories'] as List?)?.map((e) => e.toString()).toList() ??
+            ['旅費交通費', '通信費', '地代家賃', '会議費', '消耗品費', '新聞図書費', '支払手数料', '雑費'],
+        hiddenCategoryIds:
+            (json['hiddenCategoryIds'] as List?)
                 ?.map((e) => e.toString())
                 .toList() ??
             [],

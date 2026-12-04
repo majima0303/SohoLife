@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+
+import '../../core/models/base_record.dart';
 import 'expense_model.dart';
 import 'expense_repository.dart';
 
@@ -29,11 +31,19 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
   }
 
   /// 経費レコードの論理削除
-  Future<void> deleteExpense(String id, {String operatorUserId = 'owner', String? reason}) async {
+  Future<void> deleteExpense(
+    String id, {
+    String operatorUserId = 'owner',
+    String? reason,
+  }) async {
     final newState = Map<String, ExpenseRecord>.from(state);
     newState.remove(id);
     state = newState;
-    await _repository.deleteRecord(id, operatorUserId: operatorUserId, reason: reason);
+    await _repository.deleteRecord(
+      id,
+      operatorUserId: operatorUserId,
+      reason: reason,
+    );
   }
 
   /// 重複登録のチェック (同一日付・同一金額・同一支払先または件名)
@@ -61,7 +71,9 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
   }) async {
     final now = settlementDate ?? DateTime.now();
     final isFuture = now.isAfter(DateTime.now());
-    final targetStatus = isFuture ? SettlementStatus.scheduled : SettlementStatus.settled;
+    final targetStatus = isFuture
+        ? SettlementStatus.scheduled
+        : SettlementStatus.settled;
 
     final Map<String, ExpenseRecord> updatedMap = Map.from(state);
     bool updated = false;
@@ -70,7 +82,8 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
       final rec = entry.value;
       if (targetIds != null && !targetIds.contains(rec.id)) continue;
 
-      if (rec.isReimbursable && rec.settlementStatus != SettlementStatus.settled) {
+      if (rec.isReimbursable &&
+          rec.settlementStatus != SettlementStatus.settled) {
         final auditLog = ExpenseAuditLog(
           id: 'AUDIT-${DateTime.now().millisecondsSinceEpoch}',
           timestamp: DateTime.now(),
@@ -80,7 +93,8 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
           reason: '一括精算処理実行 (${targetStatus.label})',
         );
 
-        final updatedLogs = List<ExpenseAuditLog>.from(rec.auditLogs)..add(auditLog);
+        final updatedLogs = List<ExpenseAuditLog>.from(rec.auditLogs)
+          ..add(auditLog);
 
         updatedMap[entry.key] = rec.copyWith(
           settlementStatus: targetStatus,
@@ -113,7 +127,6 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
       if (rec.settlementStatus == SettlementStatus.scheduled &&
           rec.settlementDate != null &&
           !rec.settlementDate!.isAfter(now)) {
-        
         final auditLog = ExpenseAuditLog(
           id: 'AUDIT-${DateTime.now().millisecondsSinceEpoch}',
           timestamp: now,
@@ -123,7 +136,8 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
           reason: '支払日到来による自動精算確定',
         );
 
-        final updatedLogs = List<ExpenseAuditLog>.from(rec.auditLogs)..add(auditLog);
+        final updatedLogs = List<ExpenseAuditLog>.from(rec.auditLogs)
+          ..add(auditLog);
 
         updatedMap[entry.key] = rec.copyWith(
           settlementStatus: SettlementStatus.settled,
@@ -153,14 +167,164 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
     }
     return false;
   }
+
+  /// ① 給与明細への立替経費双方向紐づけ実行 (ケース2・ケース3共通)
+  Future<void> linkExpensesToPayroll({
+    required List<String> expenseIds,
+    required String payrollId,
+    required bool autoApprove,
+    String operatorUserId = 'owner',
+  }) async {
+    final targetSet = expenseIds.toSet();
+    final updatedMap = Map<String, ExpenseRecord>.from(state);
+    bool changed = false;
+
+    for (final entry in state.entries) {
+      final rec = entry.value;
+      if (!targetSet.contains(rec.id) || rec.isDeleted) continue;
+
+      final auditLog = ExpenseAuditLog(
+        id: 'AUDIT-${DateTime.now().microsecondsSinceEpoch}',
+        timestamp: DateTime.now(),
+        operatorUserId: operatorUserId,
+        action: AuditActionType.update,
+        snapshotBefore: rec.toJson(),
+        reason: autoApprove ? '給与明細へ立替経費を紐づけ（即承認）' : '給与明細へ立替経費を精算申請',
+      );
+
+      updatedMap[entry.key] = rec.copyWith(
+        updatedBy: operatorUserId,
+        linkedSalaryId: payrollId,
+        settlementStatus: SettlementStatus.payrollLinked,
+        settlementMethod: 'payroll',
+        status: autoApprove ? ApprovalStatus.approved : ApprovalStatus.pending,
+        auditLogs: [...rec.auditLogs, auditLog],
+      );
+      changed = true;
+    }
+
+    if (changed) {
+      state = updatedMap;
+      await _repository.saveExpensesMap(updatedMap);
+    }
+  }
+
+  /// ② 給与明細からの立替経費紐づけ解除（または担当者差し戻し）
+  Future<void> unlinkExpenseFromPayroll({
+    required String expenseId,
+    bool isRejected = false,
+    String operatorUserId = 'owner',
+  }) async {
+    final rec = state[expenseId];
+    if (rec == null || rec.isDeleted) return;
+
+    final auditLog = ExpenseAuditLog(
+      id: 'AUDIT-${DateTime.now().microsecondsSinceEpoch}',
+      timestamp: DateTime.now(),
+      operatorUserId: operatorUserId,
+      action: AuditActionType.update,
+      snapshotBefore: rec.toJson(),
+      reason: isRejected ? '担当者による立替経費差し戻し' : '給与明細からの立替経費紐づけ解除',
+    );
+
+    final updated = rec.copyWith(
+      updatedBy: operatorUserId,
+      clearLinkedSalaryId: true,
+      clearSettlementId: true,
+      settlementStatus: SettlementStatus.unsettled,
+      status: isRejected ? ApprovalStatus.rejected : ApprovalStatus.approved,
+      auditLogs: [...rec.auditLogs, auditLog],
+    );
+
+    final updatedMap = {...state, expenseId: updated};
+    state = updatedMap;
+    await _repository.saveExpensesMap(updatedMap);
+  }
+
+  /// ③ 給与「支払完了 (paid)」確定時の立替経費一斉消込 (`settled`)
+  Future<void> completePayrollExpenseSettlement({
+    required String payrollId,
+    required String settlementId,
+    required DateTime paidDate,
+    String operatorUserId = 'owner',
+  }) async {
+    final updatedMap = Map<String, ExpenseRecord>.from(state);
+    bool changed = false;
+
+    for (final entry in state.entries) {
+      final rec = entry.value;
+      if (!rec.isDeleted &&
+          rec.linkedSalaryId == payrollId &&
+          rec.status == ApprovalStatus.approved) {
+        final auditLog = ExpenseAuditLog(
+          id: 'AUDIT-${DateTime.now().microsecondsSinceEpoch}',
+          timestamp: DateTime.now(),
+          operatorUserId: operatorUserId,
+          action: AuditActionType.update,
+          snapshotBefore: rec.toJson(),
+          reason: '給与支払完了に伴う立替経費の一斉消込確定',
+        );
+
+        updatedMap[entry.key] = rec.copyWith(
+          updatedBy: operatorUserId,
+          settlementStatus: SettlementStatus.settled,
+          settlementId: settlementId,
+          settlementDate: paidDate,
+          auditLogs: [...rec.auditLogs, auditLog],
+        );
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      state = updatedMap;
+      await _repository.saveExpensesMap(updatedMap);
+    }
+  }
+
+  /// ④ 給与確定解除（管理者ロールバック）時の立替経費消込ロールバック
+  Future<void> revertPayrollExpenseSettlement({
+    required String payrollId,
+    String operatorUserId = 'owner',
+  }) async {
+    final updatedMap = Map<String, ExpenseRecord>.from(state);
+    bool changed = false;
+
+    for (final entry in state.entries) {
+      final rec = entry.value;
+      if (!rec.isDeleted && rec.linkedSalaryId == payrollId) {
+        final auditLog = ExpenseAuditLog(
+          id: 'AUDIT-${DateTime.now().microsecondsSinceEpoch}',
+          timestamp: DateTime.now(),
+          operatorUserId: operatorUserId,
+          action: AuditActionType.update,
+          snapshotBefore: rec.toJson(),
+          reason: '給与支払確定解除に伴う立替経費の消込ロールバック',
+        );
+
+        updatedMap[entry.key] = rec.copyWith(
+          updatedBy: operatorUserId,
+          settlementStatus: SettlementStatus.payrollLinked,
+          clearSettlementId: true,
+          auditLogs: [...rec.auditLogs, auditLog],
+        );
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      state = updatedMap;
+      await _repository.saveExpensesMap(updatedMap);
+    }
+  }
 }
 
 /// 経費データ Riverpod プロバイダ
 final expenseProvider =
     StateNotifierProvider<ExpenseNotifier, Map<String, ExpenseRecord>>((ref) {
-  final repo = ref.watch(expenseRepositoryProvider);
-  return ExpenseNotifier(repo);
-});
+      final repo = ref.watch(expenseRepositoryProvider);
+      return ExpenseNotifier(repo);
+    });
 
 /// 🏢 定額固定費マスタ状態管理 Notifier
 class FixedCostsNotifier extends StateNotifier<Map<String, FixedCostRecord>> {
@@ -198,11 +362,12 @@ class FixedCostsNotifier extends StateNotifier<Map<String, FixedCostRecord>> {
 
 /// 固定費マスタ Riverpod プロバイダ
 final fixedCostsProvider =
-    StateNotifierProvider<FixedCostsNotifier, Map<String, FixedCostRecord>>(
-        (ref) {
-  final repo = ref.watch(expenseRepositoryProvider);
-  return FixedCostsNotifier(repo);
-});
+    StateNotifierProvider<FixedCostsNotifier, Map<String, FixedCostRecord>>((
+      ref,
+    ) {
+      final repo = ref.watch(expenseRepositoryProvider);
+      return FixedCostsNotifier(repo);
+    });
 
 /// ⚙️ 経費設定状態管理 Notifier
 class ExpenseSettingsNotifier extends StateNotifier<ExpenseSettings> {
@@ -210,7 +375,7 @@ class ExpenseSettingsNotifier extends StateNotifier<ExpenseSettings> {
   final Ref _ref;
 
   ExpenseSettingsNotifier(this._repository, this._ref)
-      : super(ExpenseSettings()) {
+    : super(ExpenseSettings()) {
     loadSettings();
   }
 
@@ -256,14 +421,15 @@ class ExpenseSettingsNotifier extends StateNotifier<ExpenseSettings> {
   /// 勘定科目マスタ選択肢の削除 (使用中チェック)
   Future<bool> removeCategory(String category) async {
     final expenses = _ref.read(expenseProvider);
-    final isUsed = expenses.values.any((e) => e.category == category && !e.isDeleted);
+    final isUsed = expenses.values.any(
+      (e) => e.category == category && !e.isDeleted,
+    );
     if (isUsed) {
       // 使用中の科目は物理削除ロック (非活性/非表示化を推奨)
       return false;
     }
 
-    final updatedList =
-        state.categories.where((c) => c != category).toList();
+    final updatedList = state.categories.where((c) => c != category).toList();
     final updated = state.copyWith(categories: updatedList);
     state = updated;
     await _repository.saveSettings(updated);
@@ -292,7 +458,7 @@ class ExpenseSettingsNotifier extends StateNotifier<ExpenseSettings> {
     final currentMonth = DateTime(now.year, now.month, 1);
 
     final lastRollIn = state.lastRollInMonth ?? currentMonth;
-    
+
     List<DateTime> targetMonths = [];
     DateTime pointer = DateTime(lastRollIn.year, lastRollIn.month, 1);
 
@@ -302,8 +468,13 @@ class ExpenseSettingsNotifier extends StateNotifier<ExpenseSettings> {
       while (pointer.isBefore(currentMonth) ||
           pointer.isAtSameMomentAs(currentMonth)) {
         if (state.lastRollInMonth == null ||
-            pointer.isAfter(DateTime(state.lastRollInMonth!.year,
-                state.lastRollInMonth!.month, 1))) {
+            pointer.isAfter(
+              DateTime(
+                state.lastRollInMonth!.year,
+                state.lastRollInMonth!.month,
+                1,
+              ),
+            )) {
           targetMonths.add(pointer);
         }
         pointer = DateTime(pointer.year, pointer.month + 1, 1);
@@ -323,8 +494,11 @@ class ExpenseSettingsNotifier extends StateNotifier<ExpenseSettings> {
     final expenseNotifier = _ref.read(expenseProvider.notifier);
 
     for (final targetMonth in targetMonths) {
-      final daysInMonth =
-          DateTime(targetMonth.year, targetMonth.month + 1, 0).day;
+      final daysInMonth = DateTime(
+        targetMonth.year,
+        targetMonth.month + 1,
+        0,
+      ).day;
 
       for (final fixedCost in fixedCostsMap.values) {
         // ログイン中ユーザー自身の固定費マスタのみを自動起票
@@ -333,8 +507,11 @@ class ExpenseSettingsNotifier extends StateNotifier<ExpenseSettings> {
         int targetDay = fixedCost.isMonthEnd ? daysInMonth : fixedCost.payDay;
         if (targetDay > daysInMonth) targetDay = daysInMonth;
 
-        DateTime targetDate =
-            DateTime(targetMonth.year, targetMonth.month, targetDay);
+        DateTime targetDate = DateTime(
+          targetMonth.year,
+          targetMonth.month,
+          targetDay,
+        );
 
         // 休日後倒し補正 (土曜日/日曜日 -> 翌月曜日)
         while (targetDate.weekday == DateTime.saturday ||
@@ -361,7 +538,9 @@ class ExpenseSettingsNotifier extends StateNotifier<ExpenseSettings> {
           invoiceNumber: fixedCost.invoiceNumber,
           taxRate: fixedCost.taxRate,
           taxAmount: fixedCost.taxAmount,
-          isReimbursable: isCorporateMode ? fixedCost.defaultIsReimbursable : false,
+          isReimbursable: isCorporateMode
+              ? fixedCost.defaultIsReimbursable
+              : false,
           settlementStatus: SettlementStatus.unsettled,
           settlementMethod: 'payroll',
           fixedCostMasterId: fixedCost.id,
@@ -384,6 +563,6 @@ class ExpenseSettingsNotifier extends StateNotifier<ExpenseSettings> {
 /// 経費設定 Riverpod プロバイダ
 final expenseSettingsProvider =
     StateNotifierProvider<ExpenseSettingsNotifier, ExpenseSettings>((ref) {
-  final repo = ref.watch(expenseRepositoryProvider);
-  return ExpenseSettingsNotifier(repo, ref);
-});
+      final repo = ref.watch(expenseRepositoryProvider);
+      return ExpenseSettingsNotifier(repo, ref);
+    });

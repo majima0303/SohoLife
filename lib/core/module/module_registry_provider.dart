@@ -1,24 +1,27 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../features/attendance/attendance_module.dart';
 import '../../features/Expense/Expense_module.dart';
 import '../../features/sales/sales_module.dart';
+import '../../features/Payroll/payroll_module.dart';
 import '../constants/module_type.dart';
 import 'soho_module.dart';
 
 /// 🔌 プラグインモジュール レジストリ Notifier
-/// 
+///
 /// アプリ起動時に実装済みモジュール (AttendanceModule 等) を初期レジストリとして登録。
-class ModuleRegistryNotifier extends StateNotifier<Map<ModuleType, SohoModule>> {
+class ModuleRegistryNotifier
+    extends StateNotifier<Map<ModuleType, SohoModule>> {
   ModuleRegistryNotifier()
-      : super({
-          ModuleType.attendance: const AttendanceModule(),
-          ModuleType.expense: const ExpenseModule(),
-          // ModuleType.payroll: const PayrollModule(),
-          ModuleType.sales: const SalesModule(),
-          // ModuleType.accounting: const AccountingModule(),
-          // ModuleType.yearEndTax: const YearEndTaxModule(),
-          // ModuleType.taxPayment: const TaxPaymentModule(),
-        });
+    : super({
+        ModuleType.attendance: const AttendanceModule(),
+        ModuleType.expense: const ExpenseModule(),
+        ModuleType.payroll: PayrollModule(),
+        ModuleType.sales: const SalesModule(),
+        // ModuleType.accounting: const AccountingModule(),
+        // ModuleType.yearEndTax: const YearEndTaxModule(),
+        // ModuleType.taxPayment: const TaxPaymentModule(),
+      });
 
   /// モジュールの動的登録
   void registerModule(SohoModule module) {
@@ -35,7 +38,8 @@ class ModuleRegistryNotifier extends StateNotifier<Map<ModuleType, SohoModule>> 
 
 /// モジュールレジストリ Riverpod プロバイダ
 final moduleRegistryProvider =
-    StateNotifierProvider<ModuleRegistryNotifier, Map<ModuleType, SohoModule>>(
-        (ref) {
-  return ModuleRegistryNotifier();
-});
+    StateNotifierProvider<ModuleRegistryNotifier, Map<ModuleType, SohoModule>>((
+      ref,
+    ) {
+      return ModuleRegistryNotifier();
+    });

@@ -49,6 +49,10 @@ class AppSettings {
   final String bankAccountInfo; // 振込先口座情報テキスト
   final String? companySealId; // 印影透過PNG参照ID (null時は帳票PDF印影枠非表示)
 
+  // --- ユーザー共通労務・税務属性 (給与・年末調整・源泉徴収票共通参照) ---
+  final String employeeName; // 氏名 (給与支払明細書・源泉徴収票印字用)
+  final int dependentsCount; // 税法上の扶養親族等の数 (電算機計算の特例・年末調整共通)
+
   const AppSettings({
     required this.companyName,
     required this.tenantId,
@@ -64,6 +68,8 @@ class AppSettings {
     this.invoiceNumber = '',
     this.bankAccountInfo = '',
     this.companySealId,
+    this.employeeName = '',
+    this.dependentsCount = 0,
   });
 
   /// 初期設定 (初期状態: モジュールトグルはすべてOFF)
@@ -115,6 +121,8 @@ class AppSettings {
     String? bankAccountInfo,
     String? companySealId,
     bool clearCompanySeal = false,
+    String? employeeName,
+    int? dependentsCount,
   }) {
     return AppSettings(
       companyName: companyName ?? this.companyName,
@@ -133,6 +141,8 @@ class AppSettings {
       companySealId: clearCompanySeal
           ? null
           : (companySealId ?? this.companySealId),
+      employeeName: employeeName ?? this.employeeName,
+      dependentsCount: dependentsCount ?? this.dependentsCount,
     );
   }
 
@@ -152,6 +162,8 @@ class AppSettings {
       'invoiceNumber': invoiceNumber,
       'bankAccountInfo': bankAccountInfo,
       'companySealId': companySealId,
+      'employeeName': employeeName,
+      'dependentsCount': dependentsCount,
     };
   }
 
@@ -204,6 +216,8 @@ class AppSettings {
       invoiceNumber: json['invoiceNumber'] as String? ?? '',
       bankAccountInfo: json['bankAccountInfo'] as String? ?? '',
       companySealId: json['companySealId'] as String?,
+      employeeName: json['employeeName'] as String? ?? '',
+      dependentsCount: (json['dependentsCount'] as num?)?.toInt() ?? 0,
     );
   }
 }
@@ -243,6 +257,21 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
   /// 事業者名 / 会社名の更新
   Future<void> updateCompanyName(String name) async {
     state = state.copyWith(companyName: name);
+    await _saveToVault();
+  }
+
+  /// ユーザー共通労務・税務属性（氏名・税法上の扶養親族等の数）の更新
+  /// ※給与設定画面・年末調整画面のどちらからでも呼び出し可能
+  Future<void> updateEmployeeTaxProfile({
+    String? employeeName,
+    int? dependentsCount,
+  }) async {
+    state = state.copyWith(
+      employeeName: employeeName ?? state.employeeName,
+      dependentsCount: dependentsCount != null
+          ? dependentsCount.clamp(0, 20)
+          : state.dependentsCount,
+    );
     await _saveToVault();
   }
 

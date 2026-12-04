@@ -1,0 +1,269 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+
+import '../../core/constants/module_type.dart';
+import '../../core/models/base_record.dart';
+import '../../core/theme/app_colors.dart';
+import '../../core/utils/currency_formatter.dart';
+import '../../core/widgets/cockpit_module_card.dart';
+import '../../core/widgets/soho_common_widgets.dart';
+import '../expense/expense_provider.dart';
+import '../settings/settings_provider.dart';
+import 'payroll_calculator.dart';
+import 'payroll_detail_page.dart';
+import 'payroll_edit_sheet.dart';
+import 'payroll_model.dart';
+import 'payroll_provider.dart';
+
+/// 👔 給与管理 コックピットホームカード (`PayrollHomeCard` - spec_payroll-v5.md 準拠)
+class PayrollHomeCard extends ConsumerWidget {
+  const PayrollHomeCard({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final appSettings = ref.watch(settingsProvider);
+    if (appSettings.businessMode != BusinessMode.corporate) {
+      return const SizedBox.shrink();
+    }
+
+    final payrollState = ref.watch(payrollProvider);
+    final palette = AppThemePalette.of(context, appSettings.themeMode);
+    final now = DateTime.now();
+    final currentMonthKey =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}';
+
+    // 当月の給与明細（未生成時は null）
+    final currentRecord = payrollState.findRecord(
+      appSettings.userId,
+      currentMonthKey,
+    );
+
+    // 表示用の差引手取額・支払予定日・ステータス
+    final double displayNetPay;
+    final DateTime displayPayDate;
+    final PayrollStatus displayStatus;
+
+    if (currentRecord != null) {
+      displayNetPay = currentRecord.netPay;
+      displayPayDate = currentRecord.scheduledPayDate;
+      displayStatus = currentRecord.payrollStatus;
+    } else {
+      final master = payrollState.getMasterOrDefault(
+        appSettings.userId,
+        appSettings.tenantId,
+      );
+      final gross = master.defaultBaseSalary + master.defaultAllowances;
+      final tax = master.useAutoIncomeTax
+          ? PayrollCalculator.calculateWithholdingIncomeTax(
+              monthKey: currentMonthKey,
+              grossPay: gross,
+              socialInsuranceTotal: master.totalSocialInsurance,
+              dependentsCount: appSettings.dependentsCount,
+            )
+          : master.defaultIncomeTax;
+      displayNetPay =
+          gross -
+          master.totalSocialInsurance -
+          tax -
+          master.getResidentTaxForMonth(now.month);
+      displayPayDate = PayrollCalculator.calculateScheduledPayDate(
+        monthKey: currentMonthKey,
+        settings: payrollState.settings,
+      );
+      displayStatus = PayrollStatus.planned;
+    }
+
+    // 未完了タスク判定（7営業日前リマインド到来 / 支払日到来未確定 / 承認待ち立替経費あり）
+    final remindTime = PayrollCalculator.calculateExpenseRemindDateTime(
+      displayPayDate,
+    );
+    final isPastRemind =
+        displayStatus == PayrollStatus.planned && !now.isBefore(remindTime);
+    final isPastPayDate =
+        displayStatus != PayrollStatus.paid && !now.isBefore(displayPayDate);
+
+    int pendingExpenseCount = 0;
+    if (appSettings.isModuleEnabled(ModuleType.expense) &&
+        currentRecord != null) {
+      final expenses = ref.watch(expenseProvider);
+      pendingExpenseCount = expenses.values
+          .where(
+            (e) =>
+                !e.isDeleted &&
+                e.linkedSalaryId == currentRecord.id &&
+                e.status == ApprovalStatus.pending,
+          )
+          .length;
+    }
+
+    final hasPendingTask =
+        isPastRemind || isPastPayDate || pendingExpenseCount > 0;
+    final canEdit =
+        appSettings.userRole == UserRole.admin ||
+        appSettings.userRole == UserRole.accountant;
+
+    return CockpitModuleCard(
+      title: '給与管理 // 今月の手取支給額',
+      mainSummary: CurrencyFormatter.format(displayNetPay),
+      icon: Container(
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          color: AppColors.flightOrange.withOpacity(0.2),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: const Icon(
+          Icons.account_balance_wallet_rounded,
+          color: AppColors.flightOrange,
+          size: 18,
+        ),
+      ),
+      hasPendingTask: hasPendingTask,
+      pendingTaskMessage: hasPendingTask
+          ? (pendingExpenseCount > 0
+                ? '承認待ちの立替経費精算（$pendingExpenseCount件）があります。'
+                : '今月の給与確定・振込手続の期限が近づいています。')
+          : null,
+      onDetailTap: () {
+        Navigator.push(
+          context,
+          CupertinoPageRoute(builder: (context) => const PayrollDetailPage()),
+        );
+      },
+      accordionContent: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.event_available_rounded,
+                    size: 14,
+                    color: AppColors.flightOrange,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '支給予定日: ${DateFormat('yyyy/MM/dd (E)', 'ja_JP').format(displayPayDate)}',
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      fontFamily: 'Monospace',
+                    ),
+                  ),
+                ],
+              ),
+              _buildStatusBadge(displayStatus, palette),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: palette.background.withOpacity(0.5),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: palette.border),
+            ),
+            child: Column(
+              children: [
+                SohoKeyValueRow(
+                  palette: palette,
+                  label: '課税総支給額',
+                  amount:
+                      currentRecord?.grossPay ??
+                      (payrollState
+                              .getMasterOrDefault(
+                                appSettings.userId,
+                                appSettings.tenantId,
+                              )
+                              .defaultBaseSalary +
+                          payrollState
+                              .getMasterOrDefault(
+                                appSettings.userId,
+                                appSettings.tenantId,
+                              )
+                              .defaultAllowances),
+                ),
+                SohoKeyValueRow(
+                  palette: palette,
+                  label: '社保・税金控除計',
+                  amount: -(currentRecord?.totalDeductions ?? 0),
+                ),
+                SohoKeyValueRow(
+                  palette: palette,
+                  label: '立替経費精算（非課税）',
+                  amount: currentRecord?.reimbursedExpenseTotal ?? 0,
+                  showPlusSign: true,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      alwaysActions: [
+        Expanded(
+          child: ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.flightOrange,
+              foregroundColor: Colors.white,
+              elevation: 2,
+              padding: const EdgeInsets.symmetric(vertical: 11),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            onPressed: () async {
+              if (canEdit) {
+                final rec = await ref
+                    .read(payrollProvider.notifier)
+                    .ensureRecordForMonth(
+                      targetUserId: appSettings.userId,
+                      monthKey: currentMonthKey,
+                    );
+                if (context.mounted) {
+                  showModalBottomSheet(
+                    context: context,
+                    isScrollControlled: true,
+                    backgroundColor: Colors.transparent,
+                    builder: (_) => PayrollEditSheet(recordId: rec.id),
+                  );
+                }
+              } else {
+                Navigator.push(
+                  context,
+                  CupertinoPageRoute(builder: (_) => const PayrollDetailPage()),
+                );
+              }
+            },
+            icon: Icon(
+              canEdit ? Icons.edit_note_rounded : Icons.receipt_rounded,
+              size: 19,
+            ),
+            label: Text(
+              canEdit ? '今月の給与入力・確定' : '今月の給与明細を見る',
+              style: const TextStyle(
+                fontFamily: 'Monospace',
+                fontWeight: FontWeight.bold,
+                fontSize: 13,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStatusBadge(PayrollStatus status, AppThemePalette palette) {
+    switch (status) {
+      case PayrollStatus.paid:
+        return SohoStatusBadge.success(status.label);
+      case PayrollStatus.reserved:
+        return SohoStatusBadge.warning(status.label);
+      case PayrollStatus.planned:
+        return SohoStatusBadge.neutral(status.label, palette);
+    }
+  }
+}
