@@ -1,0 +1,336 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/models/base_record.dart';
+import '../../core/services/notification_service.dart';
+import '../../core/utils/business_day_helper.dart';
+import '../payroll/payroll_model.dart';
+import '../payroll/payroll_provider.dart';
+import '../settings/settings_provider.dart';
+import 'year_end_tax_calculator.dart';
+import 'year_end_tax_model.dart';
+import 'year_end_tax_repository.dart';
+
+class YearEndTaxState {
+  final List<YearEndTaxRecord> records;
+  final int selectedYear;
+  final String selectedUserId;
+
+  const YearEndTaxState({
+    required this.records,
+    required this.selectedYear,
+    required this.selectedUserId,
+  });
+
+  YearEndTaxRecord? get activeRecord {
+    final key = selectedYear.toString();
+    for (final r in records) {
+      if (r.yearKey == key && r.userId == selectedUserId) {
+        return r;
+      }
+    }
+    return null;
+  }
+
+  YearEndTaxState copyWith({
+    List<YearEndTaxRecord>? records,
+    int? selectedYear,
+    String? selectedUserId,
+  }) {
+    return YearEndTaxState(
+      records: records ?? this.records,
+      selectedYear: selectedYear ?? this.selectedYear,
+      selectedUserId: selectedUserId ?? this.selectedUserId,
+    );
+  }
+}
+
+class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
+  final YearEndTaxRepository _repo;
+  final Ref _ref;
+
+  YearEndTaxNotifier(this._repo, this._ref)
+    : super(
+        YearEndTaxState(
+          records: const [],
+          selectedYear: DateTime.now().year,
+          selectedUserId: 'owner',
+        ),
+      ) {
+    _initLoad();
+  }
+
+  Future<void> _initLoad() async {
+    final loaded = await _repo.loadAllRecords();
+    state = state.copyWith(records: loaded);
+    await syncCurrentYearWithPayroll();
+  }
+
+  void selectYear(int year) {
+    state = state.copyWith(selectedYear: year);
+    syncCurrentYearWithPayroll();
+  }
+
+  void selectUser(String userId) {
+    state = state.copyWith(selectedUserId: userId);
+    syncCurrentYearWithPayroll();
+  }
+
+  /// 該当年の給与実績（vault_payroll）と設定（AppSettings）を自動集計・再計算
+  Future<void> syncCurrentYearWithPayroll() async {
+    final year = state.selectedYear;
+    final userId = state.selectedUserId;
+    final yearKey = year.toString();
+    final settings = _ref.read(settingsProvider);
+    final payrollState = _ref.read(payrollProvider);
+
+    // 給与明細の抽出条件（対象年月 monthKey と支払日 scheduledPayDate の両対応、かつ userId 差異も吸収）
+    final yearlyPayrolls = _getYearlyPayrolls(
+      year,
+      userId,
+      payrollState.records,
+    );
+
+    final grossSum = yearlyPayrolls.fold<double>(0.0, (s, p) => s + p.grossPay);
+    final socialSum = yearlyPayrolls.fold<double>(
+      0.0,
+      (s, p) => s + p.totalSocialInsurance,
+    );
+
+    final taxSum = yearlyPayrolls.fold<double>(0.0, (s, p) => s + p.incomeTax);
+
+    final existing = state.activeRecord;
+    if (existing != null && existing.isCompleted) {
+      return;
+    }
+
+    final baseRecord =
+        existing ??
+        YearEndTaxRecord(
+          yearKey: yearKey,
+          userId: userId,
+          employeeName: settings.employeeName,
+          generalDependentsCount: settings.dependentsCount,
+        );
+
+    final updated = YearEndTaxCalculator.calculate(
+      baseRecord.copyWith(
+        employeeName: baseRecord.employeeName.isNotEmpty
+            ? baseRecord.employeeName
+            : settings.employeeName,
+        totalGrossIncome: grossSum,
+        totalSocialInsurance: socialSum,
+        totalWithheldTax: taxSum,
+        updatedAt: DateTime.now(),
+      ),
+    );
+
+    await _upsertRecord(updated);
+    await _syncNotificationsForRecord(updated, yearlyPayrolls);
+  }
+
+  /// ① 下書き保存（入力中）
+  Future<void> saveDraft(YearEndTaxRecord draftInput) async {
+    final calculated = YearEndTaxCalculator.calculate(
+      draftInput.copyWith(
+        workflowStatus: YearEndTaxStatus.draft,
+        status: ApprovalStatus.draft,
+        clearRejectionReason: true,
+        updatedAt: DateTime.now(),
+        version: draftInput.version + 1,
+      ),
+    );
+    await _upsertRecord(calculated);
+  }
+
+  /// ② 入力完了・提出（pendingApproval へ遷移し担当者へ通知）
+  Future<void> submitForApproval(YearEndTaxRecord input) async {
+    final calculated = YearEndTaxCalculator.calculate(
+      input.copyWith(
+        workflowStatus: YearEndTaxStatus.pendingApproval,
+        status: ApprovalStatus.pending,
+        clearRejectionReason: true,
+        updatedAt: DateTime.now(),
+        version: input.version + 1,
+      ),
+    );
+    await _upsertRecord(calculated);
+    final payrolls = _getYearlyPayrolls(
+      int.parse(calculated.yearKey),
+      calculated.userId,
+    );
+    await _syncNotificationsForRecord(calculated, payrolls);
+  }
+
+  /// ③ 承認して完了 ＆ 12月または翌年1月給与の源泉徴収還付へ自動反映
+  Future<void> approveAndReflectToPayroll(
+    YearEndTaxRecord input, {
+    String approverUserId = 'owner',
+  }) async {
+    final year = int.parse(input.yearKey);
+    final payrollState = _ref.read(payrollProvider);
+    final payrollNotifier = _ref.read(payrollProvider.notifier);
+
+    final decemberPayDate = _resolveDecemberPayDate(
+      year,
+      input.userId,
+      payrollState.records,
+    );
+    final cutoffDate = BusinessDayHelper.subtractBusinessDays(
+      decemberPayDate,
+      5,
+    );
+    final now = DateTime.now();
+
+    final decPayroll = _findPayrollByMonthKey(
+      payrollState.records,
+      '$year-12',
+      input.userId,
+    );
+    final isWithinDecemberDeadline =
+        !now.isAfter(cutoffDate) &&
+        (decPayroll == null ||
+            decPayroll.payrollStatus == PayrollStatus.planned) &&
+        input.alreadyReflectedAmount == 0.0;
+
+    final targetMonthKey = isWithinDecemberDeadline
+        ? '$year-12'
+        : '${year + 1}-01';
+    final targetMonth = isWithinDecemberDeadline
+        ? TaxAdjustmentTargetMonth.decemberPayroll
+        : TaxAdjustmentTargetMonth.nextJanuaryPayroll;
+
+    final calculated = YearEndTaxCalculator.calculate(input);
+    final deltaToReflect = calculated.pendingReflectionDelta;
+
+    await payrollNotifier.applyYearEndTaxAdjustment(
+      targetUserId: input.userId,
+      monthKey: targetMonthKey,
+      adjustmentDelta: deltaToReflect,
+    );
+
+    final completed = calculated.copyWith(
+      workflowStatus: YearEndTaxStatus.completed,
+      status: ApprovalStatus.approved,
+      alreadyReflectedAmount: calculated.adjustmentAmount,
+      targetMonth: targetMonth,
+      approvedByUserId: approverUserId,
+      approvedAt: now,
+      updatedAt: now,
+      version: calculated.version + 1,
+    );
+    await _upsertRecord(completed);
+    await _syncNotificationsForRecord(completed, []);
+  }
+
+  /// ④ 差し戻し（理由を添えて本人の入力中へ戻す）
+  Future<void> rejectRecord(YearEndTaxRecord input, String reason) async {
+    final rejected = input.copyWith(
+      workflowStatus: YearEndTaxStatus.rejected,
+      status: ApprovalStatus.rejected,
+      rejectionReason: reason,
+      updatedAt: DateTime.now(),
+      version: input.version + 1,
+    );
+    await _upsertRecord(rejected);
+  }
+
+  /// ⑤ ロック解除・再年調（翌年1月31日まで）
+  Future<void> unlockForReAdjustment(YearEndTaxRecord completedRecord) async {
+    final unlocked = completedRecord.copyWith(
+      workflowStatus: YearEndTaxStatus.draft,
+      status: ApprovalStatus.draft,
+      targetMonth: TaxAdjustmentTargetMonth.nextJanuaryPayroll,
+      updatedAt: DateTime.now(),
+      version: completedRecord.version + 1,
+    );
+    await _upsertRecord(unlocked);
+  }
+
+  List<PayrollRecord> _getYearlyPayrolls(
+    int year,
+    String userId, [
+    List<PayrollRecord>? overrideRecords,
+  ]) {
+    final source = overrideRecords ?? _ref.read(payrollProvider).records;
+    return source
+        .where(
+          (p) =>
+              !p.isDeleted &&
+              (p.userId == userId || userId == 'owner') &&
+              (p.monthKey.startsWith('$year-') ||
+                  p.scheduledPayDate.year == year),
+        )
+        .toList();
+  }
+
+  PayrollRecord? _findPayrollByMonthKey(
+    List<PayrollRecord> list,
+    String monthKey,
+    String userId,
+  ) {
+    for (final p in list) {
+      if (!p.isDeleted && p.userId == userId && p.monthKey == monthKey) {
+        return p;
+      }
+    }
+    return null;
+  }
+
+  DateTime _resolveDecemberPayDate(
+    int year,
+    String userId,
+    List<PayrollRecord> list,
+  ) {
+    final dec = _findPayrollByMonthKey(list, '$year-12', userId);
+    if (dec != null) return dec.scheduledPayDate;
+    return BusinessDayHelper.adjustBackward(DateTime(year, 12, 25));
+  }
+
+  Future<void> _syncNotificationsForRecord(
+    YearEndTaxRecord record,
+    List<PayrollRecord> yearlyPayrolls,
+  ) async {
+    try {
+      final year = int.tryParse(record.yearKey) ?? DateTime.now().year;
+      final decPayDate = _resolveDecemberPayDate(
+        year,
+        record.userId,
+        yearlyPayrolls,
+      );
+      await YearEndTaxNotificationHandler.syncNotifications(
+        notificationService: _ref.read(notificationServiceProvider),
+        record: record,
+        decemberPayDate: decPayDate,
+      );
+    } catch (_) {
+      // Windowsデスクトップ実行時やローカル通知未初期化時は例外を吸収して処理を継続
+    }
+  }
+
+  Future<void> _upsertRecord(YearEndTaxRecord record) async {
+    final current = [...state.records];
+    final idx = current.indexWhere((r) => r.id == record.id);
+    if (idx >= 0) {
+      current[idx] = record;
+    } else {
+      current.add(record);
+    }
+    state = state.copyWith(records: current);
+    await _repo.saveAllRecords(current);
+  }
+}
+
+final yearEndTaxProvider =
+    StateNotifierProvider<YearEndTaxNotifier, YearEndTaxState>((ref) {
+      final notifier = YearEndTaxNotifier(
+        ref.watch(yearEndTaxRepositoryProvider),
+        ref,
+      );
+      // 給与明細（vault_payroll）の非同期ロード完了や金額更新を検知して自動再集計
+      ref.listen<PayrollState>(payrollProvider, (prev, next) {
+        if (prev?.records != next.records) {
+          notifier.syncCurrentYearWithPayroll();
+        }
+      });
+      return notifier;
+    });

@@ -428,6 +428,26 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
       scheduledPayDate: scheduledPayDate,
     );
   }
+
+  /// 年末調整モジュールからの源泉徴収過不足額（+還付 / -徴収）を自動反映する
+  Future<void> applyYearEndTaxAdjustment({
+    required String targetUserId,
+    required String monthKey,
+    required double adjustmentDelta,
+  }) async {
+    final record = await ensureRecordForMonth(
+      targetUserId: targetUserId,
+      monthKey: monthKey,
+    );
+    if (record.payrollStatus != PayrollStatus.planned) return;
+
+    final appSettings = _ref.read(settingsProvider);
+    final updated = record.copyWith(
+      updatedBy: appSettings.userId,
+      yearEndTaxAdjustment: record.yearEndTaxAdjustment + adjustmentDelta,
+    );
+    await saveRecord(updated);
+  }
 }
 
 /// 👔 給与モジュール Riverpod プロバイダ

@@ -6,6 +6,7 @@ import '../../features/sales/sales_module.dart';
 import '../../features/Payroll/payroll_module.dart';
 import '../constants/module_type.dart';
 import 'soho_module.dart';
+import '../../features/year_end_tax/year_end_tax_module.dart';
 
 /// 🔌 プラグインモジュール レジストリ Notifier
 ///
@@ -19,7 +20,7 @@ class ModuleRegistryNotifier
         ModuleType.payroll: PayrollModule(),
         ModuleType.sales: const SalesModule(),
         // ModuleType.accounting: const AccountingModule(),
-        // ModuleType.yearEndTax: const YearEndTaxModule(),
+        ModuleType.yearEndTax: YearEndTaxModule(),
         // ModuleType.taxPayment: const TaxPaymentModule(),
       });
 

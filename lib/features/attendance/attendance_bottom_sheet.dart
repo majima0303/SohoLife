@@ -1,29 +1,42 @@
 import 'dart:ui';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
+import '../sales/sales_model.dart';
+import '../sales/sales_provider.dart';
+import '../../core/constants/module_type.dart';
 import '../settings/settings_provider.dart';
 import 'attendance_model.dart';
 import 'attendance_provider.dart';
 
+/// 工数配分候補アイテム（売上モジュール明細 / プリセット統合用）
+class _SelectableTaskItem {
+  final String id;
+  final String name;
+  final String subLabel;
+  final bool isBillable;
+
+  const _SelectableTaskItem({
+    required this.id,
+    required this.name,
+    required this.subLabel,
+    required this.isBillable,
+  });
+}
+
 /// 📱 打刻・予実詳細調整モーダルボトムシート (AttendanceBottomSheet)
-///
-/// `spec_attendance-v6.md` 及び `spec_core-v3.md` に完全準拠。
-/// - 動的UIテーマガバナンス (AppThemePalette) 適用
-/// - 出勤切り上げ (Ceil)・退勤切り捨て (Floor) 端数丸め完全即応
-/// - 時刻クリアボタン [×] (clearClockIn / clearClockOut 対応)
-/// - 勤務区分 (AttendanceDayType) 切替 ＆ 予定工数ステッパー/クイックチップ
-/// - 案件別工数配分 ＆ [ ⚡ 100% ] 全時間配分アシスト
-/// - 論理削除 (deleteRecord) 連携
 class AttendanceBottomSheet extends ConsumerStatefulWidget {
   final String? dateKey;
   const AttendanceBottomSheet({super.key, this.dateKey});
 
   @override
-  ConsumerState<AttendanceBottomSheet> createState() => _AttendanceBottomSheetState();
+  ConsumerState<AttendanceBottomSheet> createState() =>
+      _AttendanceBottomSheetState();
 }
 
 class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
@@ -34,7 +47,7 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
   DateTime? _clockOut;
   double _breakHours = 1.0;
   bool _isOvernight = false;
-  Map<String, double> _taskAllocations = {};
+  final Map<String, double> _taskAllocations = {};
   String? _memo;
 
   @override
@@ -46,8 +59,8 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
 
   void _loadInitialData() {
     final map = ref.read(attendanceProvider);
-    final rec = map[_targetDateKey] ?? AttendanceRecord(dateKey: _targetDateKey);
-    final settings = ref.read(attendanceSettingsProvider);
+    final rec =
+        map[_targetDateKey] ?? AttendanceRecord(dateKey: _targetDateKey);
 
     _dayType = rec.dayType;
     _expectedHours = rec.expectedHours;
@@ -57,20 +70,82 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
     _isOvernight = rec.isOvernight;
     _memo = rec.memo;
 
-    for (final preset in settings.taskPresets) {
-      final alloc = rec.allocations.firstWhere(
-        (a) => a.taskPresetId == preset.id,
-        orElse: () => TaskAllocation(taskPresetId: preset.id, hours: 0.0),
-      );
-      _taskAllocations[preset.id] = alloc.hours;
+    for (final alloc in rec.allocations) {
+      _taskAllocations[alloc.taskPresetId] = alloc.hours;
     }
+  }
+
+  List<_SelectableTaskItem> _buildTaskCandidates({
+    required bool isSalesEnabled,
+    required AttendanceSettings attSettings,
+    required List<SalesRecord> salesRecords,
+  }) {
+    if (!isSalesEnabled) {
+      return attSettings.taskPresets
+          .map(
+            (p) => _SelectableTaskItem(
+              id: p.id,
+              name: p.name,
+              subLabel: p.isBillable ? '💰 売上対象' : '🏢 社内非課金',
+              isBillable: p.isBillable,
+            ),
+          )
+          .toList();
+    }
+
+    final candidates = <_SelectableTaskItem>[];
+
+    // 1. 売上モジュールの有効案件（取消・貸倒・論理削除以外、または既に工数割当済みの案件）
+    final activeSales = salesRecords.where((r) {
+      if (r.isDeleted) return false;
+      if (_taskAllocations.containsKey(r.id)) return true;
+      return r.salesStatus != SalesStatus.cancelled &&
+          r.salesStatus != SalesStatus.badDebt;
+    });
+
+    for (final s in activeSales) {
+      final client = s.clientSnapshot.clientName;
+      final title = client.isNotEmpty ? '$client / ${s.title}' : s.title;
+      candidates.add(
+        _SelectableTaskItem(
+          id: s.id,
+          name: title,
+          subLabel: '💰 売上案件 (${s.displayCode}・${s.displayStatusLabel})',
+          isBillable: true,
+        ),
+      );
+    }
+
+    // 2. 設定画面の非課金プリセット（社内業務・打合せ等）
+    for (final p in attSettings.taskPresets.where((p) => !p.isBillable)) {
+      candidates.add(
+        _SelectableTaskItem(
+          id: p.id,
+          name: p.name,
+          subLabel: '🏢 社内非課金',
+          isBillable: false,
+        ),
+      );
+    }
+
+    return candidates;
   }
 
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(attendanceSettingsProvider);
-    final appThemeMode = ref.watch(settingsProvider.select((s) => s.themeMode));
-    final palette = AppThemePalette.fromMode(appThemeMode);
+    final appSettings = ref.watch(settingsProvider);
+    final palette = AppThemePalette.fromMode(appSettings.themeMode);
+    final isSalesEnabled = appSettings.isModuleEnabled(ModuleType.sales);
+    final salesRecords = isSalesEnabled
+        ? ref.watch(salesRecordListProvider)
+        : const <SalesRecord>[];
+
+    final taskCandidates = _buildTaskCandidates(
+      isSalesEnabled: isSalesEnabled,
+      attSettings: settings,
+      salesRecords: salesRecords,
+    );
 
     final currentNet = AttendanceRecord.calculateHours(
       clockIn: _clockIn,
@@ -81,10 +156,12 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
     );
 
     final totalAllocated = _taskAllocations.values.fold(0.0, (a, b) => a + b);
-    final isAllocationMismatch = (currentNet > 0) && (totalAllocated != currentNet);
+    final isAllocationMismatch =
+        (currentNet > 0) && (totalAllocated != currentNet);
 
     final map = ref.watch(attendanceProvider);
-    final rec = map[_targetDateKey] ?? AttendanceRecord(dateKey: _targetDateKey);
+    final rec =
+        map[_targetDateKey] ?? AttendanceRecord(dateKey: _targetDateKey);
     final displayCode = rec.displayCode.isNotEmpty
         ? rec.displayCode
         : '${settings.autoPrefix}${_targetDateKey.replaceAll('-', '')}';
@@ -92,14 +169,22 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
     // 切り上げ・切り捨て後の見込打刻時刻プレビューテキスト
     String roundedInStr = '';
     if (_clockIn != null) {
-      final rIn = AttendanceRecord.roundClockIn(_clockIn!, settings.roundingUnit);
+      final rIn = AttendanceRecord.roundClockIn(
+        _clockIn!,
+        settings.roundingUnit,
+      );
       roundedInStr = DateFormat('HH:mm').format(rIn);
     }
 
     String roundedOutStr = '';
     if (_clockOut != null) {
-      final rOut = AttendanceRecord.roundClockOut(_clockOut!, settings.roundingUnit, isOvernight: _isOvernight);
-      roundedOutStr = '${_isOvernight ? "翌" : ""}${DateFormat('HH:mm').format(rOut)}';
+      final rOut = AttendanceRecord.roundClockOut(
+        _clockOut!,
+        settings.roundingUnit,
+        isOvernight: _isOvernight,
+      );
+      roundedOutStr =
+          '${_isOvernight ? "翌" : ""}${DateFormat('HH:mm').format(rOut)}';
     }
 
     return ClipRRect(
@@ -107,7 +192,7 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
         child: Container(
-          color: palette.card.withOpacity(0.95),
+          color: palette.card.withValues(alpha: 0.95),
           padding: EdgeInsets.only(
             left: 20,
             right: 20,
@@ -151,11 +236,20 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                               ),
                               const SizedBox(width: 8),
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
                                 decoration: BoxDecoration(
-                                  color: AppColors.flightOrange.withOpacity(0.15),
+                                  color: AppColors.flightOrange.withValues(
+                                    alpha: 0.15,
+                                  ),
                                   borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: AppColors.flightOrange.withOpacity(0.4)),
+                                  border: Border.all(
+                                    color: AppColors.flightOrange.withValues(
+                                      alpha: 0.4,
+                                    ),
+                                  ),
                                 ),
                                 child: Text(
                                   displayCode,
@@ -182,25 +276,29 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.delete_outline_rounded, color: AppColors.errorRed),
+                      icon: const Icon(
+                        Icons.delete_outline_rounded,
+                        color: AppColors.errorRed,
+                      ),
                       tooltip: '論理削除',
                       onPressed: () => _confirmDelete(context, palette),
                     ),
                     IconButton(
-                      icon: Icon(Icons.close_rounded, color: palette.textSecondary),
+                      icon: Icon(
+                        Icons.close_rounded,
+                        color: palette.textSecondary,
+                      ),
                       onPressed: () => Navigator.pop(context),
                     ),
                   ],
                 ),
                 Divider(color: palette.border, height: 20),
 
-                // -------------------------------------------------------------
                 // カード①：勤務区分 ＆ 予定工数設定
-                // -------------------------------------------------------------
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: palette.background.withOpacity(0.6),
+                    color: palette.background.withValues(alpha: 0.6),
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: palette.border),
                   ),
@@ -218,7 +316,6 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                       ),
                       const SizedBox(height: 8),
 
-                      // 勤務区分 (AttendanceDayType) チップ選択
                       SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         child: Row(
@@ -232,7 +329,9 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                   style: TextStyle(
                                     fontFamily: 'Monospace',
                                     fontSize: 12,
-                                    color: selected ? Colors.white : palette.textPrimary,
+                                    color: selected
+                                        ? Colors.white
+                                        : palette.textPrimary,
                                   ),
                                 ),
                                 selected: selected,
@@ -242,10 +341,12 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                   if (val) {
                                     setState(() {
                                       _dayType = type;
-                                      if (type == AttendanceDayType.legalHoliday ||
+                                      if (type ==
+                                              AttendanceDayType.legalHoliday ||
                                           type == AttendanceDayType.absent) {
                                         _expectedHours = 0.0;
-                                      } else if (type == AttendanceDayType.halfPaidLeave) {
+                                      } else if (type ==
+                                          AttendanceDayType.halfPaidLeave) {
                                         _expectedHours = 4.0;
                                       } else {
                                         _expectedHours = type.defaultHours;
@@ -260,18 +361,28 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                       ),
                       const SizedBox(height: 12),
 
-                      // 予定工数調整ステッパー ＆ クイックチップ
                       Row(
                         children: [
                           Text(
                             '予定工数:',
-                            style: TextStyle(color: palette.textSecondary, fontSize: 12, fontFamily: 'Monospace'),
+                            style: TextStyle(
+                              color: palette.textSecondary,
+                              fontSize: 12,
+                              fontFamily: 'Monospace',
+                            ),
                           ),
                           const SizedBox(width: 8),
                           IconButton(
-                            icon: const Icon(Icons.remove_circle_outline, color: AppColors.flightOrange, size: 22),
+                            icon: const Icon(
+                              Icons.remove_circle_outline,
+                              color: AppColors.flightOrange,
+                              size: 22,
+                            ),
                             onPressed: _expectedHours > 0.0
-                                ? () => setState(() => _expectedHours = (_expectedHours - 0.5).clamp(0.0, 24.0))
+                                ? () => setState(
+                                    () => _expectedHours =
+                                        (_expectedHours - 0.5).clamp(0.0, 24.0),
+                                  )
                                 : null,
                           ),
                           Text(
@@ -284,9 +395,16 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                             ),
                           ),
                           IconButton(
-                            icon: const Icon(Icons.add_circle_outline, color: AppColors.flightOrange, size: 22),
+                            icon: const Icon(
+                              Icons.add_circle_outline,
+                              color: AppColors.flightOrange,
+                              size: 22,
+                            ),
                             onPressed: _expectedHours < 24.0
-                                ? () => setState(() => _expectedHours = (_expectedHours + 0.5).clamp(0.0, 24.0))
+                                ? () => setState(
+                                    () => _expectedHours =
+                                        (_expectedHours + 0.5).clamp(0.0, 24.0),
+                                  )
                                 : null,
                           ),
                           const Spacer(),
@@ -300,11 +418,16 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                   style: TextStyle(
                                     fontFamily: 'Monospace',
                                     fontSize: 11,
-                                    color: sel ? Colors.white : palette.textPrimary,
+                                    color: sel
+                                        ? Colors.white
+                                        : palette.textPrimary,
                                   ),
                                 ),
-                                backgroundColor: sel ? AppColors.flightOrange : palette.card,
-                                onPressed: () => setState(() => _expectedHours = h),
+                                backgroundColor: sel
+                                    ? AppColors.flightOrange
+                                    : palette.card,
+                                onPressed: () =>
+                                    setState(() => _expectedHours = h),
                               ),
                             );
                           }),
@@ -314,14 +437,11 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                   ),
                 ),
                 const SizedBox(height: 12),
-
-                // -------------------------------------------------------------
                 // カード②：実績打刻時刻・端数丸め ＆ 休憩スライダー
-                // -------------------------------------------------------------
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: palette.background.withOpacity(0.6),
+                    color: palette.background.withValues(alpha: 0.6),
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: palette.border),
                   ),
@@ -352,15 +472,19 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                       ),
                       const SizedBox(height: 10),
 
-                      // 出勤・退勤入力列
                       Row(
                         children: [
-                          // 出勤時刻セレクター
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text('出勤時刻 (切り上げ)', style: TextStyle(color: palette.textSecondary, fontSize: 11)),
+                                Text(
+                                  '出勤時刻 (切り上げ)',
+                                  style: TextStyle(
+                                    color: palette.textSecondary,
+                                    fontSize: 11,
+                                  ),
+                                ),
                                 const SizedBox(height: 4),
                                 Row(
                                   children: [
@@ -368,38 +492,58 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                       child: OutlinedButton(
                                         style: OutlinedButton.styleFrom(
                                           side: BorderSide(
-                                            color: _clockIn != null ? AppColors.flightOrange : palette.border,
+                                            color: _clockIn != null
+                                                ? AppColors.flightOrange
+                                                : palette.border,
                                           ),
-                                          padding: const EdgeInsets.symmetric(vertical: 10),
+                                          padding: const EdgeInsets.symmetric(
+                                            vertical: 10,
+                                          ),
                                         ),
                                         onPressed: () {
-                                          _showTimePicker(context, _clockIn ?? DateTime.now(), (dt) {
-                                            setState(() => _clockIn = dt);
-                                          }, palette);
+                                          _showTimePicker(
+                                            context,
+                                            _clockIn ?? DateTime.now(),
+                                            (dt) {
+                                              setState(() => _clockIn = dt);
+                                            },
+                                            palette,
+                                          );
                                         },
                                         child: Text(
                                           _clockIn != null
-                                              ? DateFormat('HH:mm').format(_clockIn!)
+                                              ? DateFormat('HH:mm')
+                                                    .format(_clockIn!)
                                               : '--:--',
                                           style: TextStyle(
                                             fontFamily: 'Monospace',
                                             fontWeight: FontWeight.bold,
-                                            color: _clockIn != null ? palette.textPrimary : palette.textSecondary,
+                                            color: _clockIn != null
+                                                ? palette.textPrimary
+                                                : palette.textSecondary,
                                           ),
                                         ),
                                       ),
                                     ),
                                     if (_clockIn != null)
                                       IconButton(
-                                        icon: const Icon(Icons.close_rounded, size: 18, color: AppColors.errorRed),
+                                        icon: const Icon(
+                                          Icons.close_rounded,
+                                          size: 18,
+                                          color: AppColors.errorRed,
+                                        ),
                                         tooltip: '出勤クリア',
-                                        onPressed: () => setState(() => _clockIn = null),
+                                        onPressed: () =>
+                                            setState(() => _clockIn = null),
                                       ),
                                   ],
                                 ),
                                 if (roundedInStr.isNotEmpty)
                                   Padding(
-                                    padding: const EdgeInsets.only(top: 2, left: 2),
+                                    padding: const EdgeInsets.only(
+                                      top: 2,
+                                      left: 2,
+                                    ),
                                     child: Text(
                                       '➔ 判定: $roundedInStr',
                                       style: const TextStyle(
@@ -414,12 +558,17 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                           ),
                           const SizedBox(width: 10),
 
-                          // 退勤時刻セレクター
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text('退勤時刻 (切り捨て)', style: TextStyle(color: palette.textSecondary, fontSize: 11)),
+                                Text(
+                                  '退勤時刻 (切り捨て)',
+                                  style: TextStyle(
+                                    color: palette.textSecondary,
+                                    fontSize: 11,
+                                  ),
+                                ),
                                 const SizedBox(height: 4),
                                 Row(
                                   children: [
@@ -427,14 +576,23 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                       child: OutlinedButton(
                                         style: OutlinedButton.styleFrom(
                                           side: BorderSide(
-                                            color: _clockOut != null ? AppColors.successGreen : palette.border,
+                                            color: _clockOut != null
+                                                ? AppColors.successGreen
+                                                : palette.border,
                                           ),
-                                          padding: const EdgeInsets.symmetric(vertical: 10),
+                                          padding: const EdgeInsets.symmetric(
+                                            vertical: 10,
+                                          ),
                                         ),
                                         onPressed: () {
-                                          _showTimePicker(context, _clockOut ?? DateTime.now(), (dt) {
-                                            setState(() => _clockOut = dt);
-                                          }, palette);
+                                          _showTimePicker(
+                                            context,
+                                            _clockOut ?? DateTime.now(),
+                                            (dt) {
+                                              setState(() => _clockOut = dt);
+                                            },
+                                            palette,
+                                          );
                                         },
                                         child: Text(
                                           _clockOut != null
@@ -443,22 +601,32 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                           style: TextStyle(
                                             fontFamily: 'Monospace',
                                             fontWeight: FontWeight.bold,
-                                            color: _clockOut != null ? palette.textPrimary : palette.textSecondary,
+                                            color: _clockOut != null
+                                                ? palette.textPrimary
+                                                : palette.textSecondary,
                                           ),
                                         ),
                                       ),
                                     ),
                                     if (_clockOut != null)
                                       IconButton(
-                                        icon: const Icon(Icons.close_rounded, size: 18, color: AppColors.errorRed),
+                                        icon: const Icon(
+                                          Icons.close_rounded,
+                                          size: 18,
+                                          color: AppColors.errorRed,
+                                        ),
                                         tooltip: '退勤クリア',
-                                        onPressed: () => setState(() => _clockOut = null),
+                                        onPressed: () =>
+                                            setState(() => _clockOut = null),
                                       ),
                                   ],
                                 ),
                                 if (roundedOutStr.isNotEmpty)
                                   Padding(
-                                    padding: const EdgeInsets.only(top: 2, left: 2),
+                                    padding: const EdgeInsets.only(
+                                      top: 2,
+                                      left: 2,
+                                    ),
                                     child: Text(
                                       '➔ 判定: $roundedOutStr',
                                       style: const TextStyle(
@@ -474,32 +642,45 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                         ],
                       ),
                       const SizedBox(height: 10),
-
-                      // 日跨ぎ CupertinoSwitch
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
                             '日跨ぎ勤務 (翌日退勤)',
-                            style: TextStyle(fontSize: 12, fontFamily: 'Monospace', color: palette.textPrimary),
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontFamily: 'Monospace',
+                              color: palette.textPrimary,
+                            ),
                           ),
                           CupertinoSwitch(
                             value: _isOvernight,
-                            activeColor: AppColors.flightOrange,
-                            onChanged: (val) => setState(() => _isOvernight = val),
+                            activeTrackColor: AppColors.flightOrange,
+                            onChanged: (val) =>
+                                setState(() => _isOvernight = val),
                           ),
                         ],
                       ),
                       const SizedBox(height: 8),
 
-                      // 休憩時間 CupertinoSlider
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text('休憩時間:', style: TextStyle(color: palette.textSecondary, fontSize: 12, fontFamily: 'Monospace')),
+                          Text(
+                            '休憩時間:',
+                            style: TextStyle(
+                              color: palette.textSecondary,
+                              fontSize: 12,
+                              fontFamily: 'Monospace',
+                            ),
+                          ),
                           Text(
                             '${_breakHours.toStringAsFixed(2)}h',
-                            style: TextStyle(fontFamily: 'Monospace', fontWeight: FontWeight.bold, color: palette.textPrimary),
+                            style: TextStyle(
+                              fontFamily: 'Monospace',
+                              fontWeight: FontWeight.bold,
+                              color: palette.textPrimary,
+                            ),
                           ),
                         ],
                       ),
@@ -513,20 +694,27 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                       ),
                       const SizedBox(height: 8),
 
-                      // 計算純労働時間表示
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: AppColors.flightOrange.withOpacity(0.12),
+                          color: AppColors.flightOrange.withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: AppColors.flightOrange.withOpacity(0.3)),
+                          border: Border.all(
+                            color: AppColors.flightOrange.withValues(
+                              alpha: 0.3,
+                            ),
+                          ),
                         ),
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Text(
                               '計算純労働時間 (端数丸め後)',
-                              style: TextStyle(fontFamily: 'Monospace', fontSize: 12, color: palette.textPrimary),
+                              style: TextStyle(
+                                fontFamily: 'Monospace',
+                                fontSize: 12,
+                                color: palette.textPrimary,
+                              ),
                             ),
                             Text(
                               '${currentNet.toStringAsFixed(1)}h',
@@ -545,13 +733,11 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                 ),
                 const SizedBox(height: 12),
 
-                // -------------------------------------------------------------
-                // カード③：案件別工数配分 (Task Allocations)
-                // -------------------------------------------------------------
+                // カード③：案件別工数配分 (売上モジュール連動対応)
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: palette.background.withOpacity(0.6),
+                    color: palette.background.withValues(alpha: 0.6),
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: palette.border),
                   ),
@@ -562,7 +748,9 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            '案件別工数配分 (Task Allocations)',
+                            isSalesEnabled
+                                ? '案件別工数配分 (売上案件連動)'
+                                : '案件別工数配分 (プリセット)',
                             style: TextStyle(
                               color: palette.textSecondary,
                               fontSize: 12,
@@ -573,7 +761,9 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                           Text(
                             '合計: ${totalAllocated.toStringAsFixed(1)}h / ${currentNet.toStringAsFixed(1)}h',
                             style: TextStyle(
-                              color: isAllocationMismatch ? AppColors.warningOrange : AppColors.successGreen,
+                              color: isAllocationMismatch
+                                  ? AppColors.warningOrange
+                                  : AppColors.successGreen,
                               fontSize: 11,
                               fontFamily: 'Monospace',
                               fontWeight: FontWeight.bold,
@@ -583,25 +773,44 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                       ),
                       const SizedBox(height: 10),
 
-                      ...settings.taskPresets.map((preset) {
-                        final hrs = _taskAllocations[preset.id] ?? 0.0;
+                      if (taskCandidates.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Text(
+                            '選択可能な案件がありません。売上明細または非課金プリセットを登録してください。',
+                            style: TextStyle(
+                              color: palette.textSecondary,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ),
+
+                      ...taskCandidates.map((item) {
+                        final hrs = _taskAllocations[item.id] ?? 0.0;
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 8),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
                             decoration: BoxDecoration(
                               color: palette.card,
                               borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: palette.border, width: 0.8),
+                              border: Border.all(
+                                color: palette.border,
+                                width: 0.8,
+                              ),
                             ),
                             child: Row(
                               children: [
                                 Expanded(
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        preset.name,
+                                        item.name,
                                         style: TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.bold,
@@ -609,21 +818,28 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                         ),
                                       ),
                                       Text(
-                                        preset.isBillable ? '💰 売上対象' : '🏢 社内非課金',
+                                        item.subLabel,
                                         style: TextStyle(
                                           fontSize: 10,
-                                          color: preset.isBillable ? AppColors.flightOrange : palette.textSecondary,
+                                          color: item.isBillable
+                                              ? AppColors.flightOrange
+                                              : palette.textSecondary,
                                         ),
                                       ),
                                     ],
                                   ),
                                 ),
-
-                                // マイナスボタン
                                 IconButton(
-                                  icon: Icon(Icons.remove_circle_outline, size: 20, color: palette.textSecondary),
+                                  icon: Icon(
+                                    Icons.remove_circle_outline,
+                                    size: 20,
+                                    color: palette.textSecondary,
+                                  ),
                                   onPressed: hrs > 0
-                                      ? () => setState(() => _taskAllocations[preset.id] = (hrs - 0.5).clamp(0.0, 24.0))
+                                      ? () => setState(
+                                          () => _taskAllocations[item.id] =
+                                              (hrs - 0.5).clamp(0.0, 24.0),
+                                        )
                                       : null,
                                 ),
                                 Text(
@@ -634,26 +850,33 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                     color: palette.textPrimary,
                                   ),
                                 ),
-
-                                // プラスボタン
                                 IconButton(
-                                  icon: const Icon(Icons.add_circle_outline, size: 20, color: AppColors.flightOrange),
-                                  onPressed: () =>
-                                      setState(() => _taskAllocations[preset.id] = (hrs + 0.5).clamp(0.0, 24.0)),
+                                  icon: const Icon(
+                                    Icons.add_circle_outline,
+                                    size: 20,
+                                    color: AppColors.flightOrange,
+                                  ),
+                                  onPressed: () => setState(
+                                    () => _taskAllocations[item.id] =
+                                        (hrs + 0.5).clamp(0.0, 24.0),
+                                  ),
                                 ),
-
-                                // ⚡ 100% 全時間一括セットアシストボタン
                                 TextButton(
                                   style: TextButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 4,
+                                    ),
                                     minimumSize: Size.zero,
-                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
                                   ),
                                   onPressed: currentNet > 0
                                       ? () {
                                           setState(() {
                                             _taskAllocations.clear();
-                                            _taskAllocations[preset.id] = currentNet;
+                                            _taskAllocations[item.id] =
+                                                currentNet;
                                           });
                                         }
                                       : null,
@@ -671,26 +894,38 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                             ),
                           ),
                         );
-                      }).toList(),
-
+                      }),
                       // 工数不一致警告バナー
                       if (isAllocationMismatch)
                         Container(
                           padding: const EdgeInsets.all(8),
                           margin: const EdgeInsets.only(top: 6),
                           decoration: BoxDecoration(
-                            color: AppColors.warningOrange.withOpacity(0.15),
+                            color: AppColors.warningOrange.withValues(
+                              alpha: 0.15,
+                            ),
                             borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: AppColors.warningOrange.withOpacity(0.4)),
+                            border: Border.all(
+                              color: AppColors.warningOrange.withValues(
+                                alpha: 0.4,
+                              ),
+                            ),
                           ),
                           child: Row(
                             children: [
-                              const Icon(Icons.warning_amber_rounded, color: AppColors.warningOrange, size: 16),
+                              const Icon(
+                                Icons.warning_amber_rounded,
+                                color: AppColors.warningOrange,
+                                size: 16,
+                              ),
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
                                   '配分合計 (${totalAllocated.toStringAsFixed(1)}h) が計算労働時間 (${currentNet.toStringAsFixed(1)}h) と一致していません。',
-                                  style: const TextStyle(color: AppColors.warningOrange, fontSize: 11),
+                                  style: const TextStyle(
+                                    color: AppColors.warningOrange,
+                                    fontSize: 11,
+                                  ),
                                 ),
                               ),
                             ],
@@ -707,10 +942,15 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                     backgroundColor: AppColors.flightOrange,
                     foregroundColor: Colors.white,
                     minimumSize: const Size.fromHeight(48),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
                   onPressed: () => _saveRecord(context),
-                  icon: const Icon(Icons.check_circle_outline_rounded, size: 20),
+                  icon: const Icon(
+                    Icons.check_circle_outline_rounded,
+                    size: 20,
+                  ),
                   label: const Text(
                     '保存して反映する',
                     style: TextStyle(
@@ -735,7 +975,8 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
         .toList();
 
     final map = ref.read(attendanceProvider);
-    final existing = map[_targetDateKey] ?? AttendanceRecord(dateKey: _targetDateKey);
+    final existing =
+        map[_targetDateKey] ?? AttendanceRecord(dateKey: _targetDateKey);
 
     final updated = existing.copyWith(
       dayType: _dayType,
@@ -763,7 +1004,11 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
         backgroundColor: palette.card,
         title: Text(
           '🗑️ レコード論理削除',
-          style: TextStyle(color: palette.textPrimary, fontSize: 16, fontWeight: FontWeight.bold),
+          style: TextStyle(
+            color: palette.textPrimary,
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+          ),
         ),
         content: Text(
           '$_targetDateKey の勤怠レコードを論理削除しますか？（ゴミ箱管理画面から復元可能です）',
@@ -772,15 +1017,22 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: Text('キャンセル', style: TextStyle(color: palette.textSecondary)),
+            child: Text(
+              'キャンセル',
+              style: TextStyle(color: palette.textSecondary),
+            ),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.errorRed),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.errorRed,
+            ),
             onPressed: () async {
-              await ref.read(attendanceProvider.notifier).deleteRecord(_targetDateKey);
+              await ref
+                  .read(attendanceProvider.notifier)
+                  .deleteRecord(_targetDateKey);
               if (mounted) {
-                Navigator.pop(ctx); // ダイアログ閉じる
-                Navigator.pop(context); // ボトムシート閉じる
+                Navigator.pop(ctx);
+                Navigator.pop(context);
               }
             },
             child: const Text('削除する', style: TextStyle(color: Colors.white)),
@@ -809,10 +1061,19 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text('時刻選択', style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold)),
+                  Text(
+                    '時刻選択',
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                   CupertinoButton(
                     padding: EdgeInsets.zero,
-                    child: const Text('完了', style: TextStyle(color: AppColors.flightOrange)),
+                    child: const Text(
+                      '完了',
+                      style: TextStyle(color: AppColors.flightOrange),
+                    ),
                     onPressed: () => Navigator.pop(context),
                   ),
                 ],
