@@ -1,20 +1,31 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
-import '../../core/vault/vault_storage.dart';
+import '../../core/utils/business_day_helper.dart';
+import '../../core/vault/receipt_storage_repository.dart';
+import '../accounting/accounting_provider.dart';
+import '../settings/settings_provider.dart';
 import 'attendance_model.dart';
 import 'attendance_repository.dart';
-import '../../core/utils/business_day_helper.dart';
-import '../../core/utils/record_helper.dart';
-import '../../core/vault/receipt_storage_repository.dart';
 import 'services/attendance_pdf_generator.dart';
 
-/// 📅 勤怠データ状態管理 Notifier
+/// 📅 勤怠データ状態管理 Notifier (`spec_core-v5.md` 過年度ロック準拠)
 class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
   final AttendanceRepository _repository;
+  final Ref _ref;
 
-  AttendanceNotifier(this._repository) : super({}) {
+  AttendanceNotifier(this._repository, this._ref) : super({}) {
     loadAttendance();
+  }
+
+  bool _isDateLocked(DateTime date) {
+    final appSettings = _ref.read(settingsProvider);
+    final accSettings = _ref.read(accountingSettingsProvider);
+    return BusinessDayHelper.isClosedFiscalYear(
+      targetDate: date,
+      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
+      closedFiscalYears: accSettings.closedFiscalYears,
+    );
   }
 
   /// Vaultから全勤怠レコードを読み込み (論理削除除外)
@@ -31,7 +42,9 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
   static String todayKey() => DateFormat('yyyy-MM-dd').format(DateTime.now());
 
   /// 当月全日のカレンダー枠レコードが存在しない場合、事前に0.0h（未設定）で一括補完生成
-  void ensureMonthRecordsExist(DateTime month) {
+  Future<void> ensureMonthRecordsExist(DateTime month) async {
+    if (_isDateLocked(DateTime(month.year, month.month, 15))) return;
+
     final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
     bool needsUpdate = false;
     final Map<String, AttendanceRecord> updatedMap = Map.from(state);
@@ -45,20 +58,21 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
         needsUpdate = true;
         final isHolidayOrWeekend = !BusinessDayHelper.isBusinessDay(dateObj);
 
-        updatedMap[dateKey] = AttendanceRecord(
+        final rec = AttendanceRecord(
           dateKey: dateKey,
           dayType: isHolidayOrWeekend
               ? AttendanceDayType.legalHoliday
               : AttendanceDayType.work,
-          expectedHours: 0.0, // 未選択・未一括適用状態は0.0h
+          expectedHours: 0.0,
           breakHours: 1.0,
         );
+        updatedMap[dateKey] = rec;
+        await _repository.saveRecord(rec);
       }
     }
 
     if (needsUpdate) {
       state = updatedMap;
-      _repository.saveRecord(updatedMap.values.first);
     }
   }
 
@@ -68,13 +82,16 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
     required double weekdayHours,
     required bool overwriteExisting,
   }) async {
+    if (_isDateLocked(DateTime(targetMonth.year, targetMonth.month, 15))) {
+      return;
+    }
+
     final daysInMonth = DateTime(
       targetMonth.year,
       targetMonth.month + 1,
       0,
     ).day;
     final Map<String, AttendanceRecord> updatedMap = Map.from(state);
-
     for (int day = 1; day <= daysInMonth; day++) {
       final dateObj = DateTime(targetMonth.year, targetMonth.month, day);
       final dateKey =
@@ -115,13 +132,15 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
 
   /// 出刻処理（リアルタイム / 時刻指定）
   Future<void> clockIn({DateTime? customTime}) async {
-    final key = todayKey();
     final now = customTime ?? DateTime.now();
+    if (_isDateLocked(now)) return;
+
+    final key = todayKey();
     final existing = state[key] ?? AttendanceRecord(dateKey: key);
 
     final updated = existing.copyWith(
       clockIn: now,
-      clearClockOut: true, // 出勤再押下時は退勤リセット
+      clearClockOut: true,
       updatedAt: DateTime.now(),
     );
 
@@ -132,8 +151,10 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
 
   /// 退勤処理（リアルタイム / 時刻指定）
   Future<void> clockOut({DateTime? customTime}) async {
-    final key = todayKey();
     final now = customTime ?? DateTime.now();
+    if (_isDateLocked(now)) return;
+
+    final key = todayKey();
     final existing = state[key] ?? AttendanceRecord(dateKey: key);
 
     final clockInTime =
@@ -152,6 +173,9 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
 
   /// 勤怠レコードの直接更新・保存
   Future<void> updateRecord(AttendanceRecord record) async {
+    final targetDate = DateTime.tryParse(record.dateKey) ?? DateTime.now();
+    if (_isDateLocked(targetDate)) return;
+
     final updated = record.copyWith(
       updatedAt: DateTime.now(),
       version: record.version + 1,
@@ -163,6 +187,9 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
 
   /// 指定日付のレコード論理削除
   Future<void> deleteRecord(String dateKey) async {
+    final targetDate = DateTime.tryParse(dateKey) ?? DateTime.now();
+    if (_isDateLocked(targetDate)) return;
+
     final newState = Map<String, AttendanceRecord>.from(state);
     newState.remove(dateKey);
     state = newState;
@@ -193,7 +220,7 @@ final attendanceProvider =
       ref,
     ) {
       final repo = ref.watch(attendanceRepositoryProvider);
-      return AttendanceNotifier(repo);
+      return AttendanceNotifier(repo, ref);
     });
 
 /// 今日の勤怠レコードを提供するセレクトプロバイダ

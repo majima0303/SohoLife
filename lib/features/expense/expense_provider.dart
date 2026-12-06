@@ -4,15 +4,28 @@ import 'package:intl/intl.dart';
 import '../../core/models/base_record.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/record_helper.dart';
+import '../accounting/accounting_provider.dart';
+import '../settings/settings_provider.dart';
 import 'expense_model.dart';
 import 'expense_repository.dart';
 
-/// 📸 経費データ状態管理 Notifier (spec_expense-v5.md 準拠)
+/// 📸 経費データ状態管理 Notifier (spec_expense-v6.md 準拠)
 class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
   final ExpenseRepository _repository;
+  final Ref _ref;
 
-  ExpenseNotifier(this._repository) : super({}) {
+  ExpenseNotifier(this._repository, this._ref) : super({}) {
     loadExpenses();
+  }
+
+  bool _isClosedDate(DateTime date) {
+    final appSettings = _ref.read(settingsProvider);
+    final accSettings = _ref.read(accountingSettingsProvider);
+    return BusinessDayHelper.isClosedFiscalYear(
+      targetDate: date,
+      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
+      closedFiscalYears: accSettings.closedFiscalYears,
+    );
   }
 
   /// Vaultから有効な(isDeleted == false)全経費レコードを読み込み
@@ -25,19 +38,50 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
     }
   }
 
-  /// 経費レコードの追加・更新 (upsert)
+  /// 経費レコードの追加・更新 (upsert / 過年度ロック＆編集保護ガード付き)
   Future<void> saveExpense(ExpenseRecord record) async {
-    final newState = {...state, record.id: record};
+    if (_isClosedDate(record.date)) return;
+    final existing = state[record.id];
+    if (existing != null) {
+      if (_isClosedDate(existing.date)) return;
+      if (existing.isReimbursable &&
+          existing.settlementStatus != SettlementStatus.unsettled) {
+        return;
+      }
+    }
+
+    final appSettings = _ref.read(settingsProvider);
+    final isCorporate = appSettings.businessMode == BusinessMode.corporate;
+    final isReimb = isCorporate ? record.isReimbursable : false;
+    final nextStatus = isReimb
+        ? record.settlementStatus
+        : SettlementStatus.settled;
+
+    final normalized = record.copyWith(
+      isReimbursable: isReimb,
+      settlementStatus: nextStatus,
+    );
+
+    final newState = {...state, normalized.id: normalized};
     state = newState;
-    await _repository.saveRecord(record);
+    await _repository.saveRecord(normalized);
   }
 
-  /// 経費レコードの論理削除
+  /// 経費レコードの論理削除 (過年度ロック＆編集保護ガード付き)
   Future<void> deleteExpense(
     String id, {
     String operatorUserId = 'owner',
     String? reason,
   }) async {
+    final existing = state[id];
+    if (existing != null) {
+      if (_isClosedDate(existing.date)) return;
+      if (existing.isReimbursable &&
+          existing.settlementStatus != SettlementStatus.unsettled) {
+        return;
+      }
+    }
+
     final newState = Map<String, ExpenseRecord>.from(state);
     newState.remove(id);
     state = newState;
@@ -72,10 +116,16 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
     List<String>? targetIds,
   }) async {
     final now = settlementDate ?? DateTime.now();
-    final isFuture = now.isAfter(DateTime.now());
+    if (_isClosedDate(now)) return;
+
+    final today = DateTime.now();
+    final todayDateOnly = DateTime(today.year, today.month, today.day);
+    final payDateOnly = DateTime(now.year, now.month, now.day);
+    final isFuture = payDateOnly.isAfter(todayDateOnly);
     final targetStatus = isFuture
         ? SettlementStatus.scheduled
         : SettlementStatus.settled;
+    final batchId = RecordHelper.generateRecordId('stl');
 
     final Map<String, ExpenseRecord> updatedMap = Map.from(state);
     bool updated = false;
@@ -83,15 +133,17 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
     for (final entry in state.entries) {
       final rec = entry.value;
       if (targetIds != null && !targetIds.contains(rec.id)) continue;
+      if (_isClosedDate(rec.date)) continue;
 
       if (rec.isReimbursable &&
-          rec.settlementStatus != SettlementStatus.settled) {
+          rec.settlementStatus == SettlementStatus.unsettled) {
+        final beforeSnap = rec.toJson()..['auditLogs'] = [];
         final auditLog = ExpenseAuditLog(
-          id: 'AUDIT-${DateTime.now().millisecondsSinceEpoch}',
+          id: RecordHelper.generateRecordId('aud'),
           timestamp: DateTime.now(),
           operatorUserId: rec.userId,
           action: AuditActionType.update,
-          snapshotBefore: rec.toJson(),
+          snapshotBefore: beforeSnap,
           reason: '一括精算処理実行 (${targetStatus.label})',
         );
 
@@ -100,6 +152,7 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
 
         updatedMap[entry.key] = rec.copyWith(
           settlementStatus: targetStatus,
+          settlementId: batchId,
           settlementMethod: settlementMethod,
           settlementDate: now,
           linkedSalaryId: linkedSalaryId ?? rec.linkedSalaryId,
@@ -118,6 +171,7 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
   /// 支払日到来時の自動精算消込・確定処理 (autoSettleOnArrival - マルチユーザー書き込みガード)
   Future<void> autoSettleOnArrival({String currentUserId = 'owner'}) async {
     final now = DateTime.now();
+    final todayOnly = DateTime(now.year, now.month, now.day);
     final Map<String, ExpenseRecord> updatedMap = Map.from(state);
     bool updated = false;
 
@@ -127,25 +181,32 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
       if (rec.userId != currentUserId) continue;
 
       if (rec.settlementStatus == SettlementStatus.scheduled &&
-          rec.settlementDate != null &&
-          !rec.settlementDate!.isAfter(now)) {
-        final auditLog = ExpenseAuditLog(
-          id: 'AUDIT-${DateTime.now().millisecondsSinceEpoch}',
-          timestamp: now,
-          operatorUserId: currentUserId,
-          action: AuditActionType.update,
-          snapshotBefore: rec.toJson(),
-          reason: '支払日到来による自動精算確定',
+          rec.settlementDate != null) {
+        final sDate = DateTime(
+          rec.settlementDate!.year,
+          rec.settlementDate!.month,
+          rec.settlementDate!.day,
         );
+        if (!sDate.isAfter(todayOnly) && !_isClosedDate(sDate)) {
+          final beforeSnap = rec.toJson()..['auditLogs'] = [];
+          final auditLog = ExpenseAuditLog(
+            id: RecordHelper.generateRecordId('aud'),
+            timestamp: now,
+            operatorUserId: currentUserId,
+            action: AuditActionType.update,
+            snapshotBefore: beforeSnap,
+            reason: '支払日到来による自動精算確定',
+          );
 
-        final updatedLogs = List<ExpenseAuditLog>.from(rec.auditLogs)
-          ..add(auditLog);
+          final updatedLogs = List<ExpenseAuditLog>.from(rec.auditLogs)
+            ..add(auditLog);
 
-        updatedMap[entry.key] = rec.copyWith(
-          settlementStatus: SettlementStatus.settled,
-          auditLogs: updatedLogs,
-        );
-        updated = true;
+          updatedMap[entry.key] = rec.copyWith(
+            settlementStatus: SettlementStatus.settled,
+            auditLogs: updatedLogs,
+          );
+          updated = true;
+        }
       }
     }
 
@@ -158,6 +219,7 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
   /// 未完了タスク存在判定 (未精算の個人立替経費あり、または T番号形式不備あり)
   bool hasPendingTask({bool isCorporateMode = true}) {
     for (final rec in state.values) {
+      if (rec.isDeleted) continue;
       if (isCorporateMode &&
           rec.isReimbursable &&
           rec.settlementStatus == SettlementStatus.unsettled) {
@@ -185,12 +247,13 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
       final rec = entry.value;
       if (!targetSet.contains(rec.id) || rec.isDeleted) continue;
 
+      final beforeSnap = rec.toJson()..['auditLogs'] = [];
       final auditLog = ExpenseAuditLog(
-        id: 'AUDIT-${DateTime.now().microsecondsSinceEpoch}',
+        id: RecordHelper.generateRecordId('aud'),
         timestamp: DateTime.now(),
         operatorUserId: operatorUserId,
         action: AuditActionType.update,
-        snapshotBefore: rec.toJson(),
+        snapshotBefore: beforeSnap,
         reason: autoApprove ? '給与明細へ立替経費を紐づけ（即承認）' : '給与明細へ立替経費を精算申請',
       );
 
@@ -220,12 +283,13 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
     final rec = state[expenseId];
     if (rec == null || rec.isDeleted) return;
 
+    final beforeSnap = rec.toJson()..['auditLogs'] = [];
     final auditLog = ExpenseAuditLog(
-      id: 'AUDIT-${DateTime.now().microsecondsSinceEpoch}',
+      id: RecordHelper.generateRecordId('aud'),
       timestamp: DateTime.now(),
       operatorUserId: operatorUserId,
       action: AuditActionType.update,
-      snapshotBefore: rec.toJson(),
+      snapshotBefore: beforeSnap,
       reason: isRejected ? '担当者による立替経費差し戻し' : '給与明細からの立替経費紐づけ解除',
     );
 
@@ -258,12 +322,13 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
       if (!rec.isDeleted &&
           rec.linkedSalaryId == payrollId &&
           rec.status == ApprovalStatus.approved) {
+        final beforeSnap = rec.toJson()..['auditLogs'] = [];
         final auditLog = ExpenseAuditLog(
-          id: 'AUDIT-${DateTime.now().microsecondsSinceEpoch}',
+          id: RecordHelper.generateRecordId('aud'),
           timestamp: DateTime.now(),
           operatorUserId: operatorUserId,
           action: AuditActionType.update,
-          snapshotBefore: rec.toJson(),
+          snapshotBefore: beforeSnap,
           reason: '給与支払完了に伴う立替経費の一斉消込確定',
         );
 
@@ -295,12 +360,13 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
     for (final entry in state.entries) {
       final rec = entry.value;
       if (!rec.isDeleted && rec.linkedSalaryId == payrollId) {
+        final beforeSnap = rec.toJson()..['auditLogs'] = [];
         final auditLog = ExpenseAuditLog(
-          id: 'AUDIT-${DateTime.now().microsecondsSinceEpoch}',
+          id: RecordHelper.generateRecordId('aud'),
           timestamp: DateTime.now(),
           operatorUserId: operatorUserId,
           action: AuditActionType.update,
-          snapshotBefore: rec.toJson(),
+          snapshotBefore: beforeSnap,
           reason: '給与支払確定解除に伴う立替経費の消込ロールバック',
         );
 
@@ -325,7 +391,7 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
 final expenseProvider =
     StateNotifierProvider<ExpenseNotifier, Map<String, ExpenseRecord>>((ref) {
       final repo = ref.watch(expenseRepositoryProvider);
-      return ExpenseNotifier(repo);
+      return ExpenseNotifier(repo, ref);
     });
 
 /// 🏢 定額固定費マスタ状態管理 Notifier
@@ -427,7 +493,6 @@ class ExpenseSettingsNotifier extends StateNotifier<ExpenseSettings> {
       (e) => e.category == category && !e.isDeleted,
     );
     if (isUsed) {
-      // 使用中の科目は物理削除ロック (非活性/非表示化を推奨)
       return false;
     }
 
@@ -458,10 +523,9 @@ class ExpenseSettingsNotifier extends StateNotifier<ExpenseSettings> {
   }) async {
     final now = DateTime.now();
     final currentMonth = DateTime(now.year, now.month, 1);
-
     final lastRollIn = state.lastRollInMonth ?? currentMonth;
 
-    List<DateTime> targetMonths = [];
+    final List<DateTime> targetMonths = [];
     DateTime pointer = DateTime(lastRollIn.year, lastRollIn.month, 1);
 
     if (state.lastRollInMonth == null) {
@@ -469,14 +533,13 @@ class ExpenseSettingsNotifier extends StateNotifier<ExpenseSettings> {
     } else {
       while (pointer.isBefore(currentMonth) ||
           pointer.isAtSameMomentAs(currentMonth)) {
-        if (state.lastRollInMonth == null ||
-            pointer.isAfter(
-              DateTime(
-                state.lastRollInMonth!.year,
-                state.lastRollInMonth!.month,
-                1,
-              ),
-            )) {
+        if (pointer.isAfter(
+          DateTime(
+            state.lastRollInMonth!.year,
+            state.lastRollInMonth!.month,
+            1,
+          ),
+        )) {
           targetMonths.add(pointer);
         }
         pointer = DateTime(pointer.year, pointer.month + 1, 1);
@@ -493,6 +556,8 @@ class ExpenseSettingsNotifier extends StateNotifier<ExpenseSettings> {
       return;
     }
 
+    final appSettings = _ref.read(settingsProvider);
+    final accSettings = _ref.read(accountingSettingsProvider);
     final expenseNotifier = _ref.read(expenseProvider.notifier);
 
     for (final targetMonth in targetMonths) {
@@ -503,8 +568,7 @@ class ExpenseSettingsNotifier extends StateNotifier<ExpenseSettings> {
       ).day;
 
       for (final fixedCost in fixedCostsMap.values) {
-        // ログイン中ユーザー自身の固定費マスタのみを自動起票
-        if (fixedCost.userId != currentUserId) continue;
+        if (fixedCost.isDeleted || fixedCost.userId != currentUserId) continue;
 
         int targetDay = fixedCost.isMonthEnd ? daysInMonth : fixedCost.payDay;
         if (targetDay > daysInMonth) targetDay = daysInMonth;
@@ -518,18 +582,38 @@ class ExpenseSettingsNotifier extends StateNotifier<ExpenseSettings> {
         // 土日祝の翌営業日へ後ろ倒し補正 (BusinessDayHelper 共通基盤利用)
         targetDate = BusinessDayHelper.adjustForward(targetDate);
 
+        // 過年度ロック判定
+        if (BusinessDayHelper.isClosedFiscalYear(
+          targetDate: targetDate,
+          fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
+          closedFiscalYears: accSettings.closedFiscalYears,
+        )) {
+          continue;
+        }
+
         final dateKey = DateFormat('yyyyMMdd').format(targetDate);
         final expenseId = 'EXP-FIX-${fixedCost.id}-$dateKey';
 
         final currentExpenses = _ref.read(expenseProvider);
         if (currentExpenses.containsKey(expenseId)) continue;
 
+        final seq = RecordHelper.getNextSequenceNumber(
+          codeHead: 'FIX-$dateKey-',
+          existingDisplayCodes: currentExpenses.values.map(
+            (e) => e.displayCode,
+          ),
+        );
+
+        final isReimb = isCorporateMode
+            ? fixedCost.defaultIsReimbursable
+            : false;
+
         final newExpense = ExpenseRecord(
           id: expenseId,
           displayCode: RecordHelper.generateDailyDisplayCode(
             prefix: 'FIX-',
             date: targetDate,
-            sequenceNumber: 1,
+            sequenceNumber: seq,
           ),
           tenantId: fixedCost.tenantId,
           userId: currentUserId,
@@ -541,12 +625,13 @@ class ExpenseSettingsNotifier extends StateNotifier<ExpenseSettings> {
           invoiceNumber: fixedCost.invoiceNumber,
           taxRate: fixedCost.taxRate,
           taxAmount: fixedCost.taxAmount,
-          isReimbursable: isCorporateMode
-              ? fixedCost.defaultIsReimbursable
-              : false,
-          settlementStatus: SettlementStatus.unsettled,
+          isReimbursable: isReimb,
+          settlementStatus: isReimb
+              ? SettlementStatus.unsettled
+              : SettlementStatus.settled,
           settlementMethod: 'payroll',
           fixedCostMasterId: fixedCost.id,
+          storageType: ExpenseStorageType.electronic,
           memo: fixedCost.memo != null ? '【自動起票】 ${fixedCost.memo}' : '【自動起票】',
         );
 

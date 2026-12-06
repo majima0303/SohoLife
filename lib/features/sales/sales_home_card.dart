@@ -1,15 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
+
 import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_theme.dart';
+import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/cockpit_module_card.dart';
 import '../settings/settings_provider.dart';
 import 'sales_detail_page.dart';
 import 'sales_model.dart';
 import 'sales_provider.dart';
 import 'sales_quick_sheet.dart';
-import '../../core/utils/currency_formatter.dart';
 
 /// 💰 販売・売上管理 コックピットホームカード UI (SalesHomeCard)
 class SalesHomeCard extends ConsumerWidget {
@@ -17,13 +16,13 @@ class SalesHomeCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final appThemeMode =
-        ref.watch(settingsProvider.select((s) => s.themeMode));
+    final appThemeMode = ref.watch(settingsProvider.select((s) => s.themeMode));
     final palette = AppThemePalette.fromMode(appThemeMode);
 
     final currentMonthRecords = ref.watch(currentMonthSalesProvider);
-    final totalConfirmedSales =
-        ref.watch(currentMonthConfirmedSalesTotalProvider);
+    final totalConfirmedSales = ref.watch(
+      currentMonthConfirmedSalesTotalProvider,
+    );
     final hasWarning = ref.watch(salesPendingTaskWarningProvider);
 
     int billedCount = 0;
@@ -43,7 +42,7 @@ class SalesHomeCard extends ConsumerWidget {
       icon: Container(
         padding: const EdgeInsets.all(6),
         decoration: BoxDecoration(
-          color: AppColors.flightOrange.withOpacity(0.2),
+          color: AppColors.flightOrange.withValues(alpha: 0.2),
           borderRadius: BorderRadius.circular(8),
         ),
         child: const Icon(
@@ -53,33 +52,38 @@ class SalesHomeCard extends ConsumerWidget {
         ),
       ),
       hasPendingTask: hasWarning,
-      pendingTaskMessage: hasWarning
-          ? '入金期限超過の売掛金、または未請求の受注案件が存在します。'
-          : null,
+      pendingTaskMessage: hasWarning ? '入金期限超過の売掛金、または未請求の受注案件が存在します。' : null,
       onDetailTap: () {
         Navigator.push(
           context,
-          MaterialPageRoute(
-            builder: (context) => const SalesDetailPage(),
-          ),
+          MaterialPageRoute(builder: (context) => const SalesDetailPage()),
         );
       },
       accordionContent: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 1. バッジサマリー行
           Row(
             children: [
-              _buildBadge(palette, '請求済: ${billedCount}件', AppColors.flightOrange),
+              _buildBadge(
+                palette,
+                '請求済: $billedCount件',
+                AppColors.flightOrange,
+              ),
               const SizedBox(width: 6),
-              _buildBadge(palette, '未請求: ${orderedCount}件', palette.textSecondary),
+              _buildBadge(
+                palette,
+                '未請求: $orderedCount件',
+                palette.textSecondary,
+              ),
               const SizedBox(width: 6),
-              _buildBadge(palette, '入金完了: ${receivedCount}件', AppColors.successGreen),
+              _buildBadge(
+                palette,
+                '入金完了: $receivedCount件',
+                AppColors.successGreen,
+              ),
             ],
           ),
           const SizedBox(height: 10),
-
-          // 2. 直近の販売明細リスト (最大3件)
           if (currentMonthRecords.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
@@ -99,50 +103,66 @@ class SalesHomeCard extends ConsumerWidget {
                   statusColor = AppColors.successGreen;
                 }
 
-                final claimFormatted =
-                    CurrencyFormatter.format(record.totalClaimAmount);
+                final claimFormatted = CurrencyFormatter.format(
+                  record.totalClaimAmount,
+                );
 
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 6),
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: palette.background.withOpacity(0.5),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: palette.border, width: 0.8),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              record.title,
-                              style: TextStyle(
+                return InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () {
+                    showModalBottomSheet(
+                      context: context,
+                      isScrollControlled: true,
+                      backgroundColor: Colors.transparent,
+                      builder: (context) => SalesQuickSheet(editRecord: record),
+                    );
+                  },
+                  child: Container(
+                    margin: const EdgeInsets.only(bottom: 6),
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: palette.background.withValues(alpha: 0.5),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: palette.border, width: 0.8),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                record.title,
+                                style: TextStyle(
                                   color: palette.textPrimary,
                                   fontSize: 12,
-                                  fontWeight: FontWeight.bold),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            Text(
-                              '${record.clientSnapshot.clientName} (${record.displayStatusLabel})',
-                              style: TextStyle(color: statusColor, fontSize: 10),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
+                                  fontWeight: FontWeight.bold,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              Text(
+                                '${record.clientSnapshot.clientName} (${record.displayStatusLabel})',
+                                style: TextStyle(
+                                  color: statusColor,
+                                  fontSize: 10,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      Text(
-                        claimFormatted,
-                        style: const TextStyle(
-                          color: AppColors.flightOrange,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          fontFamily: 'Monospace',
+                        Text(
+                          claimFormatted,
+                          style: const TextStyle(
+                            color: AppColors.flightOrange,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            fontFamily: 'Monospace',
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 );
               }).toList(),
@@ -188,14 +208,17 @@ class SalesHomeCard extends ConsumerWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.15),
+        color: color.withValues(alpha: 0.15),
         borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: color.withOpacity(0.4), width: 0.8),
+        border: Border.all(color: color.withValues(alpha: 0.4), width: 0.8),
       ),
       child: Text(
         label,
-        style:
-            TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.bold),
+        style: TextStyle(
+          color: color,
+          fontSize: 10,
+          fontWeight: FontWeight.bold,
+        ),
       ),
     );
   }

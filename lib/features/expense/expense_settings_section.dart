@@ -2,18 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_theme.dart';
 import '../../core/utils/record_helper.dart';
+import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../settings/settings_provider.dart';
 import 'expense_model.dart';
 import 'expense_provider.dart';
 
-/// ⚙️ 経費モジュール専用設定セクション (ExpenseSettingsSection - spec_expense-v5.md 準拠)
-///
-/// - 自動採番キープレフィックス (autoPrefix: 初期値 EXP-)
-/// - 定額固定費マスタ管理（当月末日スイッチ ON 時 payDay 即時クリア、削除時確認ダイアログ付き論理削除）
-/// - 優先精算モード設定 ('payroll': 給与同時 / 'individual': 個別)
-/// - 勘定科目マスタ管理 (使用済み科目の物理削除ロック・個人別非表示切り替え hiddenCategoryIds)
+/// ⚙️ 経費モジュール専用設定セクション (ExpenseSettingsSection - spec_expense-v6.md 準拠)
 class ExpenseSettingsSection extends ConsumerStatefulWidget {
   const ExpenseSettingsSection({super.key});
 
@@ -47,6 +42,7 @@ class _ExpenseSettingsSectionState
     final settingsNotifier = ref.read(expenseSettingsProvider.notifier);
     final fixedCostsMap = ref.watch(fixedCostsProvider);
     final fixedCostsNotifier = ref.read(fixedCostsProvider.notifier);
+    final expensesMap = ref.watch(expenseProvider);
     final appSettings = ref.watch(settingsProvider);
     final isCorporate = appSettings.businessMode == BusinessMode.corporate;
     final palette = AppThemePalette.fromMode(appSettings.themeMode);
@@ -221,7 +217,7 @@ class _ExpenseSettingsSectionState
                       margin: const EdgeInsets.only(bottom: 8),
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: palette.background.withOpacity(0.5),
+                        color: palette.background.withValues(alpha: 0.5),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: palette.border),
                       ),
@@ -283,13 +279,12 @@ class _ExpenseSettingsSectionState
                         ],
                       ),
                     );
-                  }).toList(),
+                  }),
               ],
             ),
           ),
         ),
         const SizedBox(height: 14),
-
         // 3. 勘定科目マスタ管理
         Card(
           color: palette.card,
@@ -321,8 +316,11 @@ class _ExpenseSettingsSectionState
                     final isHidden = expenseSettings.hiddenCategoryIds.contains(
                       cat,
                     );
+                    final isUsed = expensesMap.values.any(
+                      (e) => !e.isDeleted && e.category == cat,
+                    );
 
-                    return FilterChip(
+                    return InputChip(
                       label: Text(
                         cat,
                         style: TextStyle(
@@ -336,7 +334,9 @@ class _ExpenseSettingsSectionState
                         ),
                       ),
                       selected: !isHidden,
-                      selectedColor: AppColors.flightOrange.withOpacity(0.2),
+                      selectedColor: AppColors.flightOrange.withValues(
+                        alpha: 0.2,
+                      ),
                       backgroundColor: palette.background,
                       onSelected: (_) {
                         settingsNotifier.toggleCategoryVisibility(cat);
@@ -348,11 +348,33 @@ class _ExpenseSettingsSectionState
                               size: 14,
                               color: AppColors.flightOrange,
                             ),
+                      onDeleted: isUsed
+                          ? null
+                          : () async {
+                              final ok = await SohoConfirmDeleteDialog.show(
+                                context,
+                                title: '勘定科目の削除',
+                                itemName: cat,
+                                message: '未使用の勘定科目「$cat」をマスタから削除しますか？',
+                              );
+                              if (!ok) return;
+                              await settingsNotifier.removeCategory(cat);
+                            },
+                      deleteIcon: isUsed
+                          ? const Icon(
+                              Icons.lock_outline_rounded,
+                              size: 13,
+                              color: Colors.grey,
+                            )
+                          : const Icon(
+                              Icons.close_rounded,
+                              size: 14,
+                              color: AppColors.errorRed,
+                            ),
                     );
                   }).toList(),
                 ),
                 const SizedBox(height: 12),
-
                 // 新規勘定科目追加
                 Row(
                   children: [
@@ -427,7 +449,6 @@ class _ExpenseSettingsSectionState
     final expenseSettings = ref.read(expenseSettingsProvider);
     final fixedCostsNotifier = ref.read(fixedCostsProvider.notifier);
     final appSettings = ref.read(settingsProvider);
-
     showDialog(
       context: context,
       builder: (ctx) {
@@ -467,7 +488,8 @@ class _ExpenseSettingsSectionState
                       ),
                     ),
                     DropdownButtonFormField<String>(
-                      value: expenseSettings.categories.contains(category)
+                      initialValue:
+                          expenseSettings.categories.contains(category)
                           ? category
                           : (expenseSettings.categories.isNotEmpty
                                 ? expenseSettings.categories.first
@@ -500,8 +522,6 @@ class _ExpenseSettingsSectionState
                       ),
                     ),
                     const SizedBox(height: 10),
-
-                    // 当月末日 ＆ 引落日設定 (isMonthEnd ON 時に payDay クリア・非活性)
                     Row(
                       children: [
                         Expanded(
@@ -552,7 +572,7 @@ class _ExpenseSettingsSectionState
                           style: TextStyle(fontSize: 12),
                         ),
                         value: defaultReimbursable,
-                        activeColor: AppColors.flightOrange,
+                        activeTrackColor: AppColors.flightOrange,
                         onChanged: (val) {
                           setDialogState(() => defaultReimbursable = val);
                         },
@@ -629,37 +649,22 @@ class _ExpenseSettingsSectionState
     );
   }
 
-  void _showFixedCostDeleteDialog(
+  Future<void> _showFixedCostDeleteDialog(
     BuildContext context,
     FixedCostRecord fc,
     FixedCostsNotifier notifier,
-  ) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('⚠️ 定額固定費マスタの削除'),
-        content: Text(
-          '固定費マスタ「${fc.title} (${fc.displayCode})」を削除しますか？\n※来月以降の自動起票が停止し、過去の起票済み明細は保持されます。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('キャンセル'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.errorRed,
-            ),
-            onPressed: () {
-              notifier.deleteFixedCost(fc.id);
-              Navigator.pop(ctx);
-              ScaffoldMessenger.of(context)
-                  .showSnackBar(const SnackBar(content: Text('固定費マスタを削除しました')));
-            },
-            child: const Text('削除実行', style: TextStyle(color: Colors.white)),
-          ),
-        ],
-      ),
+  ) async {
+    final ok = await SohoConfirmDeleteDialog.show(
+      context,
+      title: '定額固定費マスタの削除',
+      itemName: '${fc.title} (${fc.displayCode})',
+      message: 'この固定費マスタを論理削除しますか？\n※来月以降の自動起票が停止し、過去の起票済み明細は保持されます。',
     );
+    if (!ok) return;
+    await notifier.deleteFixedCost(fc.id);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('固定費マスタを削除しました')));
+    }
   }
 }

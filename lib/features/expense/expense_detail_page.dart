@@ -1,26 +1,21 @@
-import 'dart:ui';
-
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/constants/module_type.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_theme.dart';
+import '../../core/utils/business_day_helper.dart';
+import '../../core/widgets/soho_common_widgets.dart';
+import '../../core/widgets/soho_confirm_delete_dialog.dart';
+import '../../core/widgets/soho_glass_app_bar.dart';
+import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import 'expense_model.dart';
 import 'expense_provider.dart';
 import 'expense_quick_sheet.dart';
-import '../../core/widgets/soho_glass_app_bar.dart';
-import '../../core/constants/module_type.dart';
 
-/// 📸 経費詳細 ＆ 複合検索 ＆ 精算管理画面 (ExpenseDetailPage - spec_expense-v5.md 準拠)
-///
-/// - ナビゲーションバー: すりガラスブラー (BackdropFilter), 右上に [ ＋ 経費登録 ]
-/// - 月度切替 ＆ 今月KPIサマリーカード: 経費合計・未精算立替・10%/8%消費税内訳
-/// - 電帳法対応 複合検索バー: キーワード検索、日付範囲、金額範囲、4段階精算ステータスフィルタ
-/// - 個人立替一括選択 ＆ 個別精算消込ダイアログ (支払日設定・自動通知予約)
-/// - 日別経費明細リスト: 管理コード(displayCode), 科目バッジ, 支払先, 税込金額 (Monospace), 電帳法バッジ, 不備バッジ
+/// 📸 経費詳細 ＆ 複合検索 ＆ 精算管理画面 (ExpenseDetailPage - spec_expense-v6.md 準拠)
 class ExpenseDetailPage extends ConsumerStatefulWidget {
   const ExpenseDetailPage({super.key});
 
@@ -62,18 +57,23 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
   Widget build(BuildContext context) {
     final expenseMap = ref.watch(expenseProvider);
     final settingsState = ref.watch(settingsProvider);
+    final accSettings = ref.watch(accountingSettingsProvider);
     final isCorporate = settingsState.businessMode == BusinessMode.corporate;
     final palette = AppThemePalette.fromMode(settingsState.themeMode);
     final notifier = ref.read(expenseProvider.notifier);
 
     final year = _selectedMonth.year;
     final month = _selectedMonth.month;
+    final isMonthClosed = BusinessDayHelper.isClosedFiscalYear(
+      targetDate: _selectedMonth,
+      fiscalEndMonth: settingsState.effectiveFiscalEndMonth,
+      closedFiscalYears: accSettings.closedFiscalYears,
+    );
 
     // 1. 月度フィルター & 有効データ抽出 (isDeleted == false)
     final monthlyExpenses = expenseMap.values.where((e) {
       return !e.isDeleted && e.date.year == year && e.date.month == month;
     }).toList();
-
     // 2. 電帳法 複合検索フィルタリング
     final keyword = _searchController.text.trim().toLowerCase();
     final minAmt = double.tryParse(_minAmountController.text);
@@ -110,6 +110,7 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     final unsettledExpenses = monthlyExpenses
         .where(
           (e) =>
+              !isMonthClosed &&
               isCorporate &&
               e.isReimbursable &&
               e.settlementStatus == SettlementStatus.unsettled,
@@ -204,6 +205,12 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                 ),
               ],
             ),
+            if (isMonthClosed) ...[
+              const SizedBox(height: 8),
+              const SohoLockBanner(
+                message: '年度末繰越済みの確定年度のため、精算・編集・削除操作はロックされています。',
+              ),
+            ],
             const SizedBox(height: 12),
 
             // 月次KPIカード
@@ -272,7 +279,7 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    const Text(
                       '🔍 電帳法 複合条件検索',
                       style: TextStyle(
                         fontFamily: 'Monospace',
@@ -293,7 +300,7 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                       decoration: InputDecoration(
                         hintText: '支払先、件名、メモ、管理コードで絞り込み',
                         hintStyle: TextStyle(
-                          color: palette.textSecondary.withOpacity(0.6),
+                          color: palette.textSecondary.withValues(alpha: 0.6),
                           fontSize: 12,
                         ),
                         isDense: true,
@@ -399,7 +406,7 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
             ],
 
             // 1人法人モード時: 選択中の立替経費 一括精算消込ボタン
-            if (isCorporate && _selectedIds.isNotEmpty) ...[
+            if (!isMonthClosed && isCorporate && _selectedIds.isNotEmpty) ...[
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton.icon(
@@ -433,7 +440,6 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
               ),
               const SizedBox(height: 14),
             ],
-
             // 日別経費明細一覧
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -447,7 +453,9 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                     fontSize: 14,
                   ),
                 ),
-                if (isCorporate && unsettledExpenses.isNotEmpty)
+                if (!isMonthClosed &&
+                    isCorporate &&
+                    unsettledExpenses.isNotEmpty)
                   TextButton(
                     onPressed: () {
                       setState(() {
@@ -509,12 +517,25 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                 ).format(rec.date);
                 final isInvalidInvoice = !rec.isValidInvoiceNumber;
                 final isSelected = _selectedIds.contains(rec.id);
-
+                final isRecClosed = BusinessDayHelper.isClosedFiscalYear(
+                  targetDate: rec.date,
+                  fiscalEndMonth: settingsState.effectiveFiscalEndMonth,
+                  closedFiscalYears: accSettings.closedFiscalYears,
+                );
+                final canSelectForSettle =
+                    !isRecClosed &&
+                    isCorporate &&
+                    rec.isReimbursable &&
+                    rec.settlementStatus == SettlementStatus.unsettled;
+                final canDelete =
+                    !isRecClosed &&
+                    (!rec.isReimbursable ||
+                        rec.settlementStatus == SettlementStatus.unsettled);
                 return Container(
                   margin: const EdgeInsets.only(bottom: 8),
                   decoration: BoxDecoration(
                     color: isSelected
-                        ? AppColors.flightOrange.withOpacity(0.08)
+                        ? AppColors.flightOrange.withValues(alpha: 0.08)
                         : palette.card,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
@@ -531,10 +552,7 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                       horizontal: 10,
                       vertical: 4,
                     ),
-                    leading:
-                        isCorporate &&
-                            rec.isReimbursable &&
-                            rec.settlementStatus == SettlementStatus.unsettled
+                    leading: canSelectForSettle
                         ? Checkbox(
                             value: isSelected,
                             activeColor: AppColors.flightOrange,
@@ -549,8 +567,8 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                             },
                           )
                         : CircleAvatar(
-                            backgroundColor: AppColors.flightOrange.withOpacity(
-                              0.15,
+                            backgroundColor: AppColors.flightOrange.withValues(
+                              alpha: 0.15,
                             ),
                             radius: 18,
                             child: const Icon(
@@ -580,7 +598,9 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                                 vertical: 2,
                               ),
                               decoration: BoxDecoration(
-                                color: AppColors.flightOrange.withOpacity(0.15),
+                                color: AppColors.flightOrange.withValues(
+                                  alpha: 0.15,
+                                ),
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               child: Text(
@@ -623,7 +643,6 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                           ),
                           Row(
                             children: [
-                              // 電帳法 保存区分バッジ
                               Container(
                                 margin: const EdgeInsets.only(right: 4),
                                 padding: const EdgeInsets.symmetric(
@@ -663,8 +682,8 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                                     vertical: 1,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: AppColors.flightOrange.withOpacity(
-                                      0.2,
+                                    color: AppColors.flightOrange.withValues(
+                                      alpha: 0.2,
                                     ),
                                     borderRadius: BorderRadius.circular(3),
                                   ),
@@ -685,12 +704,12 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                                   decoration: BoxDecoration(
                                     color: _statusBadgeColor(
                                       rec.settlementStatus,
-                                    ).withOpacity(0.2),
+                                    ).withValues(alpha: 0.2),
                                     borderRadius: BorderRadius.circular(3),
                                     border: Border.all(
                                       color: _statusBadgeColor(
                                         rec.settlementStatus,
-                                      ).withOpacity(0.5),
+                                      ).withValues(alpha: 0.5),
                                       width: 0.6,
                                     ),
                                   ),
@@ -713,7 +732,7 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (rec.settlementStatus == SettlementStatus.unsettled)
+                        if (canDelete)
                           IconButton(
                             icon: const Icon(
                               Icons.delete_outline_rounded,
@@ -724,6 +743,7 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                               context,
                               rec,
                               notifier,
+                              settingsState.userId,
                             ),
                           )
                         else
@@ -737,7 +757,6 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                           ),
                       ],
                     ),
-
                     onTap: () {
                       showModalBottomSheet(
                         context: context,
@@ -749,7 +768,7 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                     },
                   ),
                 );
-              }).toList(),
+              }),
           ],
         ),
       ),
@@ -808,38 +827,28 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     );
   }
 
-  void _showDeleteConfirmDialog(
+  Future<void> _showDeleteConfirmDialog(
     BuildContext context,
     ExpenseRecord record,
     ExpenseNotifier notifier,
-  ) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('⚠️ 経費明細の論理削除'),
-        content: Text(
-          '経費明細「${record.title} (${record.displayCode})」を論理削除しますか？ 電帳法規約に基づき監査ログが不逆記録されます。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('キャンセル'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.errorRed,
-            ),
-            onPressed: () {
-              notifier.deleteExpense(record.id, reason: '画面手動削除');
-              Navigator.pop(ctx);
-              ScaffoldMessenger.of(context)
-                  .showSnackBar(const SnackBar(content: Text('明細を論理削除しました')));
-            },
-            child: const Text('削除実行', style: TextStyle(color: Colors.white)),
-          ),
-        ],
-      ),
+    String operatorUserId,
+  ) async {
+    final ok = await SohoConfirmDeleteDialog.show(
+      context,
+      title: '経費明細の論理削除',
+      itemName: '${record.displayCode} (${record.title})',
+      message: 'この経費明細を論理削除しますか？ 電帳法規約に基づき監査ログが記録されます。',
     );
+    if (!ok) return;
+    await notifier.deleteExpense(
+      record.id,
+      operatorUserId: operatorUserId,
+      reason: '画面手動削除',
+    );
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('明細を論理削除しました')));
+    }
   }
 
   Color _statusBadgeColor(SettlementStatus status) {
@@ -917,8 +926,6 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                     ),
                   ),
                   const SizedBox(height: 14),
-
-                  // 支払予定日ピッカー
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [

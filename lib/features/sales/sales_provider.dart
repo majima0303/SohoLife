@@ -1,14 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/utils/business_day_helper.dart';
+import '../../core/utils/record_helper.dart';
+import '../../core/vault/receipt_storage_repository.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
+import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import 'sales_model.dart';
 import 'sales_repository.dart';
 import 'services/sales_pdf_generator.dart';
-import '../../core/vault/receipt_storage_repository.dart';
-import '../../core/utils/business_day_helper.dart';
-import '../../core/utils/record_helper.dart';
 
 /// 選択中の対象月 Provider（ホームカード月次集計用）
 final selectedSalesMonthProvider = StateProvider<DateTime>((ref) {
@@ -37,12 +38,28 @@ final selectedSalesMonthRangeProvider = StateProvider<({int start, int end})>((
   return (start: 0, end: 11);
 });
 
-/// 販売レコードリスト StateNotifier
+/// 販売レコードリスト StateNotifier (spec_core-v5.md 過年度ロックガード準拠)
 class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
   final SalesRepository _repository;
+  final Ref _ref;
 
-  SalesRecordListNotifier(this._repository) : super([]) {
+  SalesRecordListNotifier(this._repository, this._ref) : super([]) {
     loadRecords();
+  }
+
+  bool _isClosedDate(DateTime? targetDate) {
+    if (targetDate == null) return false;
+    final appSettings = _ref.read(settingsProvider);
+    final accSettings = _ref.read(accountingSettingsProvider);
+    return BusinessDayHelper.isClosedFiscalYear(
+      targetDate: targetDate,
+      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
+      closedFiscalYears: accSettings.closedFiscalYears,
+    );
+  }
+
+  DateTime _resolveRecordBaseDate(SalesRecord r) {
+    return r.invoiceDate ?? r.estimateDate ?? r.createdAt;
   }
 
   Future<void> loadRecords() async {
@@ -50,18 +67,21 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
     state = list;
   }
 
-  /// 販売レコードの追加・更新（訂正理由 auditReason 対応）
+  /// 販売レコードの追加・更新（過年度ロックガード ＆ 訂正理由 auditReason 対応）
   Future<void> saveRecord(SalesRecord record, {String? auditReason}) async {
+    if (_isClosedDate(_resolveRecordBaseDate(record))) return;
+
     final isNew = !state.any((r) => r.id == record.id);
     SalesRecord recordToSave = record;
 
     if (!isNew) {
       final existing = state.firstWhere((r) => r.id == record.id);
+      if (_isClosedDate(_resolveRecordBaseDate(existing))) return;
+
       if (existing.salesStatus.hasAccountingEntry) {
-        // snapshotBefore には多重ネストを防ぐため auditLogs を空にして保存
         final cleanSnapshot = existing.copyWith(auditLogs: const []).toJson();
         final auditLog = SalesAuditLog(
-          id: 'AUDIT-${DateTime.now().millisecondsSinceEpoch}',
+          id: RecordHelper.generateRecordId('aud'),
           timestamp: DateTime.now(),
           operatorUserId: record.userId,
           action: 'update',
@@ -84,11 +104,17 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
   Future<SalesRecord> createInvoiceFromEstimate(SalesRecord estimate) async {
     final now = DateTime.now();
     final monthKey = DateFormat('yyyy-MM').format(now);
-    final count =
-        state.where((r) => r.displayCode.startsWith('INV-')).length + 1;
-    final codeIndex = count.toString().padLeft(2, '0');
-    final displayCode = 'INV-${DateFormat('yyyyMMdd').format(now)}-$codeIndex';
-    final newId = 'SAL-INV-${now.millisecondsSinceEpoch}';
+    final dateStr = DateFormat('yyyyMMdd').format(now);
+    final nextSeq = RecordHelper.getNextSequenceNumber(
+      existingDisplayCodes: state.map((r) => r.displayCode),
+      codeHead: 'INV-$dateStr-',
+    );
+    final displayCode = RecordHelper.generateDailyDisplayCode(
+      prefix: 'INV-',
+      date: now,
+      sequenceNumber: nextSeq,
+    );
+    final newId = RecordHelper.generateRecordId('sal');
 
     final invoiceRecord = SalesRecord(
       id: newId,
@@ -176,12 +202,17 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
     final now = DateTime.now();
     final monthKey = DateFormat('yyyy-MM').format(now);
     final prefix = isEstimateCopy ? 'EST-' : 'INV-';
-    final count =
-        state.where((r) => r.displayCode.startsWith(prefix)).length + 1;
-    final codeIndex = count.toString().padLeft(2, '0');
-    final displayCode =
-        '$prefix${DateFormat('yyyyMMdd').format(now)}-$codeIndex';
-    final newId = 'SAL-DUP-${now.millisecondsSinceEpoch}';
+    final dateStr = DateFormat('yyyyMMdd').format(now);
+    final nextSeq = RecordHelper.getNextSequenceNumber(
+      existingDisplayCodes: state.map((r) => r.displayCode),
+      codeHead: '$prefix$dateStr-',
+    );
+    final displayCode = RecordHelper.generateDailyDisplayCode(
+      prefix: prefix,
+      date: now,
+      sequenceNumber: nextSeq,
+    );
+    final newId = RecordHelper.generateRecordId('sal');
 
     DateTime? nextContractStart;
     DateTime? nextContractEnd;
@@ -232,9 +263,11 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
     DateTime targetInvoiceDate,
     SalesSettings settings,
   ) async {
+    if (_isClosedDate(targetInvoiceDate)) return;
     final record = state.firstWhere((r) => r.id == id);
+    if (_isClosedDate(_resolveRecordBaseDate(record))) return;
+
     final monthKey = DateFormat('yyyy-MM').format(targetInvoiceDate);
-    // 支払サイト算定後、土日祝に該当する場合は翌営業日へ自動後ろ倒し補正
     final rawDueDate = DateTime(
       targetInvoiceDate.year,
       targetInvoiceDate.month + 2,
@@ -242,12 +275,13 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
     );
     final expectedPayDate = BusinessDayHelper.adjustForward(rawDueDate);
 
+    final cleanSnap = record.copyWith(auditLogs: const []).toJson();
     final auditLog = SalesAuditLog(
-      id: 'AUDIT-${DateTime.now().millisecondsSinceEpoch}',
+      id: RecordHelper.generateRecordId('aud'),
       timestamp: DateTime.now(),
       operatorUserId: record.userId,
       action: 'confirmBill',
-      snapshotBefore: record.toJson(),
+      snapshotBefore: cleanSnap,
       reason: '請求確定',
     );
     final updatedAuditLogs = List<SalesAuditLog>.from(record.auditLogs)
@@ -273,23 +307,27 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
     SalesPaymentEntry entry,
     bool markAsReceived,
   ) async {
+    if (_isClosedDate(entry.paidDate)) return;
     final record = state.firstWhere((r) => r.id == id);
+    if (_isClosedDate(_resolveRecordBaseDate(record))) return;
+
     final updatedHistory = List<SalesPaymentEntry>.from(record.paymentHistory)
       ..add(entry);
 
-    double newReceivedTotal =
+    final double newReceivedTotal =
         record.actualReceivedAmount + entry.receivedAmount;
-    double newTransferFeeTotal = record.transferFee + entry.transferFee;
-    SalesStatus newStatus = markAsReceived
+    final double newTransferFeeTotal = record.transferFee + entry.transferFee;
+    final SalesStatus newStatus = markAsReceived
         ? SalesStatus.received
         : SalesStatus.billed;
 
+    final cleanSnap = record.copyWith(auditLogs: const []).toJson();
     final auditLog = SalesAuditLog(
-      id: 'AUDIT-${DateTime.now().millisecondsSinceEpoch}',
+      id: RecordHelper.generateRecordId('aud'),
       timestamp: DateTime.now(),
       operatorUserId: record.userId,
       action: markAsReceived ? 'statusChange' : 'paymentEntry',
-      snapshotBefore: record.toJson(),
+      snapshotBefore: cleanSnap,
       reason: '着金消込処理 (${entry.receivedAmount.toInt()}円)',
     );
 
@@ -316,13 +354,17 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
     String reason,
     DateTime cancelledAt,
   ) async {
+    if (_isClosedDate(cancelledAt)) return;
     final record = state.firstWhere((r) => r.id == id);
+    if (_isClosedDate(_resolveRecordBaseDate(record))) return;
+
+    final cleanSnap = record.copyWith(auditLogs: const []).toJson();
     final auditLog = SalesAuditLog(
-      id: 'AUDIT-${DateTime.now().millisecondsSinceEpoch}',
+      id: RecordHelper.generateRecordId('aud'),
       timestamp: DateTime.now(),
       operatorUserId: record.userId,
       action: 'cancel',
-      snapshotBefore: record.toJson(),
+      snapshotBefore: cleanSnap,
       reason: reason,
     );
 
@@ -343,12 +385,15 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
   /// 貸倒処理 (markBadDebt)
   Future<void> markBadDebt(String id, String reason) async {
     final record = state.firstWhere((r) => r.id == id);
+    if (_isClosedDate(_resolveRecordBaseDate(record))) return;
+
+    final cleanSnap = record.copyWith(auditLogs: const []).toJson();
     final auditLog = SalesAuditLog(
-      id: 'AUDIT-${DateTime.now().millisecondsSinceEpoch}',
+      id: RecordHelper.generateRecordId('aud'),
       timestamp: DateTime.now(),
       operatorUserId: record.userId,
       action: 'badDebt',
-      snapshotBefore: record.toJson(),
+      snapshotBefore: cleanSnap,
       reason: reason,
     );
 
@@ -368,6 +413,8 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
 
   /// 論理削除 (deleteRecord)
   Future<void> deleteRecord(String id) async {
+    final idx = state.indexWhere((r) => r.id == id);
+    if (idx != -1 && _isClosedDate(_resolveRecordBaseDate(state[idx]))) return;
     await _repository.deleteSalesRecord(id);
     await loadRecords();
   }
@@ -377,7 +424,7 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
 final salesRecordListProvider =
     StateNotifierProvider<SalesRecordListNotifier, List<SalesRecord>>((ref) {
       final repo = ref.watch(salesRepositoryProvider);
-      return SalesRecordListNotifier(repo);
+      return SalesRecordListNotifier(repo, ref);
     });
 
 /// 指定期間 (start〜end) にレコードが該当するかを判定する共通関数
@@ -387,7 +434,6 @@ bool _matchesPeriodRange(SalesRecord r, DateTime start, DateTime end) {
     return !dt.isBefore(start) && !dt.isAfter(end);
   }
 
-  // 1. 請求日・見積日・入金予定日・実着金日のいずれかが範囲内
   if (inRange(r.invoiceDate) ||
       inRange(r.estimateDate) ||
       inRange(r.expectedPayDate) ||
@@ -395,7 +441,6 @@ bool _matchesPeriodRange(SalesRecord r, DateTime start, DateTime end) {
     return true;
   }
 
-  // 2. 契約期間が選択期間と重なっている
   if (r.contractStartDate != null) {
     final cStart = r.contractStartDate!;
     final cEnd = r.contractEndDate ?? cStart;
@@ -404,7 +449,6 @@ bool _matchesPeriodRange(SalesRecord r, DateTime start, DateTime end) {
     }
   }
 
-  // 3. 計上対象月 (billingMonth) が範囲内
   if (r.billingMonth.length == 7) {
     final parsed = DateTime.tryParse('${r.billingMonth}-01');
     if (parsed != null) {

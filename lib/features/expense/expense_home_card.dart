@@ -1,26 +1,17 @@
-import 'dart:ui';
-
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_theme.dart';
-import '../settings/settings_provider.dart';
 import '../../core/widgets/cockpit_module_card.dart';
+import '../settings/settings_provider.dart';
 import 'expense_detail_page.dart';
 import 'expense_model.dart';
 import 'expense_provider.dart';
 import 'expense_quick_sheet.dart';
 
-/// 📸 経費管理 コックピットホームカード (ExpenseHomeCard - spec_expense-v5.md 準拠)
-///
-/// - スタート画面（HomePage）用アコーディオンモジュールカード
-/// - メイン数値: 今月の確定経費合計額（等幅 Monospace）
-/// - 未精算個人立替経費 / T番号不備件数の自動検知 ＆ 枠線フライトオレンジ強調・自動強制展開
-/// - 直近の経費明細プレビューリスト (今月分・最大3件)
-/// - 常時アクションバー: [ ＋ 経費登録 ] クイックシート起動
+/// 📸 経費管理 コックピットホームカード (ExpenseHomeCard - spec_expense-v6.md 準拠)
 class ExpenseHomeCard extends ConsumerWidget {
   const ExpenseHomeCard({super.key});
 
@@ -31,7 +22,7 @@ class ExpenseHomeCard extends ConsumerWidget {
     final isCorporate = settingsState.businessMode == BusinessMode.corporate;
     final palette = AppThemePalette.fromMode(settingsState.themeMode);
 
-    // 描画完了後に定額固定費の自動起票 ＆ 支払日到来分の自動消込を安全に実行
+    // 描画完了後に定額固定費の自動起票 ＆ 支払日到来分の自動消込を実行
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref
           .read(expenseSettingsProvider.notifier)
@@ -80,7 +71,7 @@ class ExpenseHomeCard extends ConsumerWidget {
       icon: Container(
         padding: const EdgeInsets.all(6),
         decoration: BoxDecoration(
-          color: AppColors.flightOrange.withOpacity(0.2),
+          color: AppColors.flightOrange.withValues(alpha: 0.2),
           borderRadius: BorderRadius.circular(8),
         ),
         child: const Icon(
@@ -91,7 +82,7 @@ class ExpenseHomeCard extends ConsumerWidget {
       ),
       hasPendingTask: hasPendingTask,
       pendingTaskMessage: hasPendingTask
-          ? '未精算の個人立替分 (${unsettledCount}件) または インボイス番号不備 (${invalidInvoiceCount}件) が存在します。'
+          ? '未精算の個人立替分 ($unsettledCount件) または インボイス番号不備 ($invalidInvoiceCount件) が存在します。'
           : null,
       onDetailTap: () {
         Navigator.push(
@@ -141,7 +132,7 @@ class ExpenseHomeCard extends ConsumerWidget {
               width: double.infinity,
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: palette.background.withOpacity(0.5),
+                color: palette.background.withValues(alpha: 0.5),
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: palette.border),
               ),
@@ -153,102 +144,117 @@ class ExpenseHomeCard extends ConsumerWidget {
             )
           else
             ...monthlyExpenses.take(3).map((rec) {
-              return Container(
-                margin: const EdgeInsets.only(bottom: 6),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: palette.background.withOpacity(0.5),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: !rec.isValidInvoiceNumber
-                        ? AppColors.flightOrange
-                        : palette.border,
+              return InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () {
+                  showModalBottomSheet(
+                    context: context,
+                    isScrollControlled: true,
+                    backgroundColor: Colors.transparent,
+                    builder: (context) => ExpenseQuickSheet(initialRecord: rec),
+                  );
+                },
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
                   ),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Row(
+                  decoration: BoxDecoration(
+                    color: palette.background.withValues(alpha: 0.5),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: !rec.isValidInvoiceNumber
+                          ? AppColors.flightOrange
+                          : palette.border,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.flightOrange.withValues(
+                                  alpha: 0.15,
+                                ),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                rec.category,
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  color: AppColors.flightOrange,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                rec.title,
+                                style: TextStyle(
+                                  color: palette.textPrimary,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Row(
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.flightOrange.withOpacity(0.15),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              rec.category,
-                              style: const TextStyle(
-                                fontSize: 10,
-                                color: AppColors.flightOrange,
-                                fontWeight: FontWeight.bold,
+                          if (isCorporate &&
+                              rec.isReimbursable &&
+                              rec.settlementStatus ==
+                                  SettlementStatus.unsettled)
+                            Container(
+                              margin: const EdgeInsets.only(right: 6),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.warningOrange.withValues(
+                                  alpha: 0.2,
+                                ),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: const Text(
+                                '要精算',
+                                style: TextStyle(
+                                  fontSize: 9,
+                                  color: AppColors.warningOrange,
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              rec.title,
-                              style: TextStyle(
-                                color: palette.textPrimary,
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                              ),
-                              overflow: TextOverflow.ellipsis,
+                          Text(
+                            '¥${NumberFormat('#,###').format(rec.amount)}',
+                            style: TextStyle(
+                              fontFamily: 'Monospace',
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                              color: palette.textPrimary,
                             ),
                           ),
                         ],
                       ),
-                    ),
-                    Row(
-                      children: [
-                        if (isCorporate &&
-                            rec.isReimbursable &&
-                            rec.settlementStatus == SettlementStatus.unsettled)
-                          Container(
-                            margin: const EdgeInsets.only(right: 6),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.warningOrange.withOpacity(0.2),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: const Text(
-                              '要精算',
-                              style: TextStyle(
-                                fontSize: 9,
-                                color: AppColors.warningOrange,
-                              ),
-                            ),
-                          ),
-                        Text(
-                          '¥${NumberFormat('#,###').format(rec.amount)}',
-                          style: TextStyle(
-                            fontFamily: 'Monospace',
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                            color: palette.textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               );
-            }).toList(),
+            }),
         ],
       ),
       alwaysActions: [
-        // ＋ 経費登録 ボタン
         Expanded(
           child: ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
@@ -295,8 +301,8 @@ class ExpenseHomeCard extends ConsumerWidget {
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
           color: isWarning
-              ? AppColors.flightOrange.withOpacity(0.12)
-              : palette.background.withOpacity(0.5),
+              ? AppColors.flightOrange.withValues(alpha: 0.12)
+              : palette.background.withValues(alpha: 0.5),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: isWarning ? AppColors.flightOrange : palette.border,

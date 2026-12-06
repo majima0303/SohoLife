@@ -2,13 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_theme.dart';
+import '../../core/utils/record_helper.dart';
+import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../settings/settings_provider.dart';
 import 'sales_model.dart';
 import 'sales_provider.dart';
 
-/// ⚙️ 販売・売上管理 専用設定セクション UI (SalesSettingsSection)
-/// 自社発行者情報・印影は共通基盤設定（グループA: IssuerSealSection）へ一本化済。
+/// ⚙️ 販売・売上入金管理 専用設定セクション UI (SalesSettingsSection)
 class SalesSettingsSection extends ConsumerStatefulWidget {
   const SalesSettingsSection({super.key});
 
@@ -75,7 +75,6 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
     );
     bool withholding = editPreset?.defaultWithholdingTax ?? true;
     bool withholdingBaseInc = editPreset?.isWithholdingTaxIncludedBase ?? false;
-
     showDialog(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -250,9 +249,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                 onPressed: () async {
                   if (nameCtrl.text.trim().isEmpty) return;
                   final newPreset = ClientPreset(
-                    id:
-                        editPreset?.id ??
-                        'CLI-${DateTime.now().millisecondsSinceEpoch}',
+                    id: editPreset?.id ?? RecordHelper.generateRecordId('cli'),
                     name: nameCtrl.text.trim(),
                     departmentName: deptCtrl.text.trim(),
                     contactPerson: contactCtrl.text.trim(),
@@ -287,52 +284,18 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
     );
   }
 
-  void _showDeleteClientConfirmDialog(ClientPreset preset) {
-    final palette = AppThemePalette.fromMode(
-      ref.read(settingsProvider.select((s) => s.themeMode)),
+  Future<void> _showDeleteClientConfirmDialog(ClientPreset preset) async {
+    final confirmed = await SohoConfirmDeleteDialog.show(
+      context,
+      title: '取引先マスタ削除の確認',
+      itemName: preset.name,
+      message: 'この取引先マスタを削除してもよろしいですか？（過去の伝票スナップショットには影響しません）',
     );
-
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: palette.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(
-          '取引先マスタ削除の確認',
-          style: TextStyle(
-            color: palette.textPrimary,
-            fontWeight: FontWeight.bold,
-            fontSize: 14,
-          ),
-        ),
-        content: Text(
-          '取引先「${preset.name}」を削除してもよろしいですか？',
-          style: TextStyle(color: palette.textSecondary, fontSize: 12),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(
-              'キャンセル',
-              style: TextStyle(color: palette.textSecondary),
-            ),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () async {
-              Navigator.pop(context);
-              await ref
-                  .read(salesSettingsProvider.notifier)
-                  .deleteClientPreset(preset.id);
-            },
-            child: const Text('削除する'),
-          ),
-        ],
-      ),
-    );
+    if (confirmed) {
+      await ref
+          .read(salesSettingsProvider.notifier)
+          .deleteClientPreset(preset.id);
+    }
   }
 
   @override
@@ -418,7 +381,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
         ),
         const SizedBox(height: 12),
 
-        // 2. 取引先マスタ管理（自社発行者情報・印影はグループA共通設定へ統合済）
+        // 2. 取引先マスタ管理
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
@@ -456,7 +419,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                   margin: const EdgeInsets.only(bottom: 6),
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: palette.background.withOpacity(0.5),
+                    color: palette.background.withValues(alpha: 0.5),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(color: palette.border),
                   ),

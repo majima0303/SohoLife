@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/utils/business_day_helper.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
 import '../expense/expense_provider.dart';
 import '../payroll/payroll_provider.dart';
@@ -7,8 +8,8 @@ import '../sales/sales_provider.dart';
 import '../settings/settings_provider.dart';
 import 'accounting_model.dart';
 import 'accounting_repository.dart';
+import 'services/accounting_pdf_service.dart';
 import 'services/ledger_synthesis_service.dart';
-import 'services/accounting_pdf_service.dart'; // ← ファイル先頭の import に追加
 
 /// 📒 仕訳合成サービス Provider
 final ledgerSynthesisServiceProvider = Provider<LedgerSynthesisService>((ref) {
@@ -80,7 +81,7 @@ class AccountingSettingsNotifier extends StateNotifier<AccountingSettings> {
   Future<bool> saveOpeningBalance(FiscalYearOpeningBalance balance) async {
     final existing = state.openingBalancesByYear[balance.fiscalYear];
     if (existing != null && existing.isAutoCarriedOver) {
-      return false; // 自動繰越ロック中は書き換え不可
+      return false;
     }
     final nextMap = Map<int, FiscalYearOpeningBalance>.from(
       state.openingBalancesByYear,
@@ -144,7 +145,6 @@ class AccountingSettingsNotifier extends StateNotifier<AccountingSettings> {
     final nextClosed = List<int>.from(state.closedFiscalYears)
       ..remove(fiscalYear);
 
-    // 翌年度の自動繰越フラグを解除（再確定時に再上書き可能にするため）
     final nextBalances = Map<int, FiscalYearOpeningBalance>.from(
       state.openingBalancesByYear,
     );
@@ -186,13 +186,24 @@ final accountingSettingsProvider =
       return AccountingSettingsNotifier(repo);
     });
 
-/// 📒 特例ダイレクト仕訳 StateNotifier
+/// 📒 特例ダイレクト仕訳 StateNotifier (過年度ロックガード付き)
 class ManualJournalListNotifier
     extends StateNotifier<List<ManualJournalEntry>> {
   final AccountingRepository _repo;
+  final Ref _ref;
 
-  ManualJournalListNotifier(this._repo) : super([]) {
+  ManualJournalListNotifier(this._repo, this._ref) : super([]) {
     load();
+  }
+
+  bool _isClosedDate(DateTime date) {
+    final appSettings = _ref.read(settingsProvider);
+    final accSettings = _ref.read(accountingSettingsProvider);
+    return BusinessDayHelper.isClosedFiscalYear(
+      targetDate: date,
+      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
+      closedFiscalYears: accSettings.closedFiscalYears,
+    );
   }
 
   Future<void> load() async {
@@ -201,11 +212,18 @@ class ManualJournalListNotifier
   }
 
   Future<void> saveEntry(ManualJournalEntry entry) async {
+    if (_isClosedDate(entry.date)) return;
+    final idx = state.indexWhere((e) => e.id == entry.id);
+    if (idx != -1 && _isClosedDate(state[idx].date)) return;
+
     await _repo.saveManualJournal(entry);
     await load();
   }
 
   Future<void> deleteEntry(String id) async {
+    final idx = state.indexWhere((e) => e.id == id);
+    if (idx != -1 && _isClosedDate(state[idx].date)) return;
+
     await _repo.deleteManualJournal(id);
     await load();
   }
@@ -217,7 +235,7 @@ final manualJournalListProvider =
       ref,
     ) {
       final repo = ref.watch(accountingRepositoryProvider);
-      return ManualJournalListNotifier(repo);
+      return ManualJournalListNotifier(repo, ref);
     });
 
 /// 📒 実効消費税経理方式 Provider（案A：共通設定 invoiceNumber × 会計設定）

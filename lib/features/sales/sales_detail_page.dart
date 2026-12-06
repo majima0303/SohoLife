@@ -1,22 +1,22 @@
-import 'dart:ui';
-
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/constants/module_type.dart';
+import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_theme.dart';
+import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
+import '../../core/widgets/soho_common_widgets.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
+import '../../core/widgets/soho_glass_app_bar.dart';
+import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import 'sales_model.dart';
 import 'sales_provider.dart';
 import 'sales_quick_sheet.dart';
-import '../../core/presentation/soho_document_preview_page.dart';
-import '../../core/widgets/soho_glass_app_bar.dart';
-import '../../core/constants/module_type.dart';
 
 /// 💰 販売・売上管理 詳細一覧画面 (SalesDetailPage)
 class SalesDetailPage extends ConsumerStatefulWidget {
@@ -32,23 +32,24 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = AppThemePalette.fromMode(
-      ref.watch(settingsProvider.select((s) => s.themeMode)),
-    );
+    final appSettings = ref.watch(settingsProvider);
+    final accSettings = ref.watch(accountingSettingsProvider);
+    final palette = AppThemePalette.fromMode(appSettings.themeMode);
     final fiscalYear = ref.watch(selectedSalesFiscalYearProvider);
     final fiscalEndMonth = ref.watch(effectiveFiscalEndMonthProvider);
     final monthRange = ref.watch(selectedSalesMonthRangeProvider);
 
-    // 上の 2x2 KPIカードは常に「選択中の年度全体」で集計
+    final isFiscalYearClosed = accSettings.closedFiscalYears.contains(
+      fiscalYear,
+    );
+
     final fiscalYearRecords = ref.watch(fiscalYearSalesProvider);
-    // 下の明細一覧は「12ヶ月範囲指定バー」の絞り込み結果を使用
     final periodRecords = ref.watch(periodFilteredSalesProvider);
 
-    // KPI 集計（当年度累計）
-    double confirmedSales = 0.0; // 発生主義: billed + received
-    double outstandingReceivable = 0.0; // 売掛残高
-    double actualReceived = 0.0; // 着金額
-    double withholdingTotal = 0.0; // 源泉徴収累計
+    double confirmedSales = 0.0;
+    double outstandingReceivable = 0.0;
+    double actualReceived = 0.0;
+    double withholdingTotal = 0.0;
 
     for (final r in fiscalYearRecords) {
       if (r.salesStatus == SalesStatus.billed ||
@@ -61,8 +62,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
       actualReceived += r.actualReceivedAmount;
       withholdingTotal += r.withholdingTaxAmount;
     }
-
-    // ステータス ＆ 伝票単位の文字列項目全般検索（品名・作業内容は除外）
     final filteredRecords = periodRecords.where((r) {
       if (_selectedStatusFilter != null &&
           r.salesStatus != _selectedStatusFilter) {
@@ -118,7 +117,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          // 1. 共通：対象年度セレクター ＆ 12ヶ月期間指定バー
           FiscalPeriodSelector(
             palette: palette,
             fiscalYear: fiscalYear,
@@ -140,9 +138,14 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
               );
             },
           ),
+          if (isFiscalYearClosed) ...[
+            const SizedBox(height: 10),
+            const SohoLockBanner(
+              message: '年度末繰越済みの確定年度のため、入金・赤伝取消・削除・金額変更はロックされています。',
+            ),
+          ],
           const SizedBox(height: 12),
 
-          // 2. KPI カード (当年度累計：売上高 / 売掛残高 / 着金額 / 源泉徴収)
           _buildKpiSection(
             palette,
             confirmedSales,
@@ -152,11 +155,9 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
           ),
           const SizedBox(height: 16),
 
-          // 3. 検索バー ＆ ステータスフィルタチップ
           _buildSearchAndFilterSection(palette),
           const SizedBox(height: 12),
 
-          // 4. 販売明細ヘッダー
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -172,7 +173,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
           ),
           const SizedBox(height: 8),
 
-          // 5. リスト描画
           if (filteredRecords.isEmpty)
             Container(
               padding: const EdgeInsets.all(32),
@@ -183,7 +183,14 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
               ),
             )
           else
-            ...filteredRecords.map((rec) => _buildRecordCard(palette, rec)),
+            ...filteredRecords.map(
+              (rec) => _buildRecordCard(
+                palette,
+                rec,
+                fiscalEndMonth: fiscalEndMonth,
+                closedFiscalYears: accSettings.closedFiscalYears,
+              ),
+            ),
         ],
       ),
     );
@@ -329,7 +336,20 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
     );
   }
 
-  Widget _buildRecordCard(AppThemePalette palette, SalesRecord record) {
+  Widget _buildRecordCard(
+    AppThemePalette palette,
+    SalesRecord record, {
+    required int fiscalEndMonth,
+    required List<int> closedFiscalYears,
+  }) {
+    final baseDate =
+        record.invoiceDate ?? record.estimateDate ?? record.createdAt;
+    final isRecordClosed = BusinessDayHelper.isClosedFiscalYear(
+      targetDate: baseDate,
+      fiscalEndMonth: fiscalEndMonth,
+      closedFiscalYears: closedFiscalYears,
+    );
+
     Color statusColor = palette.textSecondary;
     if (record.salesStatus == SalesStatus.billed) {
       statusColor = AppColors.flightOrange;
@@ -340,7 +360,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
     if (record.salesStatus == SalesStatus.cancelled) {
       statusColor = Colors.grey;
     }
-
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
@@ -380,7 +399,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                         vertical: 1,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.blueGrey.withOpacity(0.2),
+                        color: Colors.blueGrey.withValues(alpha: 0.2),
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: Text(
@@ -402,7 +421,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.flightOrange.withOpacity(0.15),
+                        color: AppColors.flightOrange.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: Text(
@@ -421,7 +440,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: statusColor.withOpacity(0.15),
+                  color: statusColor.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
@@ -436,7 +455,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
             ],
           ),
           const SizedBox(height: 6),
-
           Text(
             record.title,
             style: TextStyle(
@@ -497,7 +515,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              // 帳票PDFプレビューボタン（見積書 / 適格請求書）
               if (record.salesStatus != SalesStatus.cancelled &&
                   record.salesStatus != SalesStatus.badDebt)
                 TextButton.icon(
@@ -534,9 +551,11 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                     builder: (context) => SalesQuickSheet(editRecord: record),
                   );
                 },
-                child: const Text('編集', style: TextStyle(fontSize: 11)),
+                child: Text(
+                  isRecordClosed ? '詳細閲覧' : '編集',
+                  style: const TextStyle(fontSize: 11),
+                ),
               ),
-
               if (record.isEstimateRecord)
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
@@ -565,7 +584,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                   label: const Text('請求作成', style: TextStyle(fontSize: 11)),
                 ),
 
-              if (record.salesStatus == SalesStatus.billed)
+              if (!isRecordClosed && record.salesStatus == SalesStatus.billed)
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.successGreen,
@@ -580,7 +599,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                   label: const Text('入金登録', style: TextStyle(fontSize: 11)),
                 ),
 
-              if (record.salesStatus.isCancellable)
+              if (!isRecordClosed && record.salesStatus.isCancellable)
                 PopupMenuButton<String>(
                   icon: const Icon(Icons.more_vert_rounded, size: 18),
                   onSelected: (val) {
@@ -667,7 +686,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                     ),
                   ),
                   const SizedBox(height: 10),
-
                   OutlinedButton(
                     onPressed: () async {
                       final picked = await showDatePicker(
@@ -685,7 +703,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                     ),
                   ),
                   const SizedBox(height: 8),
-
                   TextField(
                     controller: receivedController,
                     keyboardType: TextInputType.number,
@@ -713,7 +730,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                     onChanged: (_) => setDialogState(() {}),
                   ),
                   const SizedBox(height: 8),
-
                   Row(
                     children: [
                       Checkbox(
@@ -814,7 +830,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                   style: const TextStyle(fontFamily: 'Monospace', fontSize: 11),
                 ),
                 const SizedBox(height: 8),
-
                 OutlinedButton(
                   onPressed: () async {
                     final picked = await showDatePicker(
@@ -832,7 +847,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                   ),
                 ),
                 const SizedBox(height: 8),
-
                 TextField(
                   controller: reasonController,
                   decoration: const InputDecoration(

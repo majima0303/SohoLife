@@ -7,22 +7,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_theme.dart';
+import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/record_helper.dart';
-import '../../core/utils/currency_formatter.dart';
+import '../../core/widgets/soho_common_widgets.dart';
+import '../../core/widgets/soho_confirm_delete_dialog.dart';
+import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import 'expense_model.dart';
 import 'expense_provider.dart';
 
-/// 📸 経費登録・編集クイックシート (ExpenseQuickSheet - spec_expense-v5.md 準拠)
-///
-/// - iOS風すりガラス（BackdropFilter）モーダル
-/// - easy_date_timeline 風 日付タイムラインバー ＋ クイックジャンプ [ 今日 ] [ 昨日 ] [ 先月末 ] [ 📅 カレンダー ]
-/// - 発生日、支払先、件名・摘要、勘定科目
-/// - 税込金額 (Monospace)、10%/8% 税率切替、消費税額自動計算 ＆ 手動調整
-/// - インボイス登録番号 (T+13桁) リアルタイム検証 (空欄正常扱い)
-/// - 連続入力 [ 保存して次を入力 ]: 証憑・IDのみクリアし、全入力項目を完全保持
-/// - 電帳法保存区分 (スキャナ/電子取引) 選択 ＆ 改ざん不可監査ログ (auditLogs) 刻印
+/// 📸 経費登録・編集クイックシート (ExpenseQuickSheet - spec_expense-v6.md 準拠)
 class ExpenseQuickSheet extends ConsumerStatefulWidget {
   final ExpenseRecord? initialRecord;
 
@@ -48,6 +42,7 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
   String? _receiptBase64;
   List<String> _receiptIds = [];
   bool _isCustomTaxAmount = false;
+  bool _isContinuousEntryMode = false;
 
   @override
   void initState() {
@@ -83,6 +78,23 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
     super.dispose();
   }
 
+  void _resetFieldsForCategorySwitch(String nextCategory) {
+    _category = nextCategory;
+    _titleController.clear();
+    _vendorController.clear();
+    _amountController.clear();
+    _invoiceController.clear();
+    _taxRate = 0.10;
+    _taxAmountController.text = '0';
+    _memoController.clear();
+    _isReimbursable = false;
+    _storageType = ExpenseStorageType.scanner;
+    _receiptBase64 = null;
+    _receiptIds = [];
+    _isCustomTaxAmount = false;
+    _isContinuousEntryMode = false;
+  }
+
   void _recalculateTax() {
     if (_isCustomTaxAmount) return;
     final amt = double.tryParse(_amountController.text) ?? 0.0;
@@ -96,7 +108,27 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
     return RegExp(r'^T\d{13}$').hasMatch(trimmed);
   }
 
+  bool _isDateClosed(DateTime targetDate) {
+    final appSettings = ref.read(settingsProvider);
+    final accSettings = ref.read(accountingSettingsProvider);
+    return BusinessDayHelper.isClosedFiscalYear(
+      targetDate: targetDate,
+      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
+      closedFiscalYears: accSettings.closedFiscalYears,
+    );
+  }
+
   void _save({bool keepForNext = false}) {
+    if (_isDateClosed(_date)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('確定済みの過年度日付では登録・更新できません'),
+          backgroundColor: AppColors.errorRed,
+        ),
+      );
+      return;
+    }
+
     final title = _titleController.text.trim();
     final vendor = _vendorController.text.trim();
     final amount = double.tryParse(_amountController.text) ?? 0.0;
@@ -113,9 +145,8 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
       return;
     }
 
-    final isCorporate =
-        ref.read(settingsProvider).businessMode == BusinessMode.corporate;
     final appSettings = ref.read(settingsProvider);
+    final isCorporate = appSettings.businessMode == BusinessMode.corporate;
     final isNew = widget.initialRecord == null;
 
     final expenseSettings = ref.read(expenseSettingsProvider);
@@ -138,23 +169,28 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
         );
     final id = widget.initialRecord?.id ?? RecordHelper.generateRecordId('exp');
 
-    // 電帳法 監査ログ作成 (編集時)
-    List<ExpenseAuditLog> auditLogs = widget.initialRecord != null
+    // 電帳法 監査ログ作成 (編集時・多重ネスト防止)
+    final List<ExpenseAuditLog> auditLogs = widget.initialRecord != null
         ? List<ExpenseAuditLog>.from(widget.initialRecord!.auditLogs)
         : [];
 
     if (!isNew && widget.initialRecord != null) {
+      final beforeSnap = widget.initialRecord!.toJson()..['auditLogs'] = [];
       auditLogs.add(
         ExpenseAuditLog(
-          id: 'AUDIT-${DateTime.now().millisecondsSinceEpoch}',
+          id: RecordHelper.generateRecordId('aud'),
           timestamp: DateTime.now(),
           operatorUserId: appSettings.userId,
           action: AuditActionType.update,
-          snapshotBefore: widget.initialRecord!.toJson(),
+          snapshotBefore: beforeSnap,
           reason: '画面手動更新',
         ),
       );
     }
+    final isReimb = isCorporate ? _isReimbursable : false;
+    final nextStatus = isReimb
+        ? (widget.initialRecord?.settlementStatus ?? SettlementStatus.unsettled)
+        : SettlementStatus.settled;
 
     final record = ExpenseRecord(
       id: id,
@@ -169,9 +205,8 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
       invoiceNumber: invoiceNumber,
       taxRate: _taxRate,
       taxAmount: taxAmount,
-      isReimbursable: isCorporate ? _isReimbursable : false,
-      settlementStatus:
-          widget.initialRecord?.settlementStatus ?? SettlementStatus.unsettled,
+      isReimbursable: isReimb,
+      settlementStatus: nextStatus,
       settlementMethod: widget.initialRecord?.settlementMethod,
       settlementDate: widget.initialRecord?.settlementDate,
       linkedSalaryId: widget.initialRecord?.linkedSalaryId,
@@ -232,13 +267,35 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
     );
 
     if (keepForNext) {
-      // spec_expense-v5.md 項目保持ルール:
-      // 証憑参照・IDのみクリアし、発生日・金額・カテゴリ・支払先・T番号・税率等は完全保持
+      // spec_expense-v6.md 4.2節 項目保持ルール:
+      // 証憑参照・IDのみクリアし、同一勘定科目が維持される間は全入力項目を保持
       setState(() {
         _receiptBase64 = null;
         _receiptIds = [];
+        _isContinuousEntryMode = true;
       });
     } else {
+      Navigator.pop(context);
+    }
+  }
+
+  Future<void> _confirmDelete(BuildContext context, ExpenseRecord rec) async {
+    final appSettings = ref.read(settingsProvider);
+    final ok = await SohoConfirmDeleteDialog.show(
+      context,
+      title: '経費明細の削除',
+      itemName: '${rec.displayCode} (${rec.title})',
+      message: 'この経費明細を論理削除しますか？（電帳法監査ログに記録され、設定のゴミ箱管理から復元可能です）',
+    );
+    if (!ok) return;
+    await ref
+        .read(expenseProvider.notifier)
+        .deleteExpense(
+          rec.id,
+          operatorUserId: appSettings.userId,
+          reason: '編集画面より削除実行',
+        );
+    if (context.mounted) {
       Navigator.pop(context);
     }
   }
@@ -251,8 +308,13 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
     final palette = AppThemePalette.fromMode(settingsState.themeMode);
 
     final isValidInvoice = _validateInvoiceNumber(_invoiceController.text);
-
     final isEditing = widget.initialRecord != null;
+    final isClosedYear = _isDateClosed(_date);
+    final isSettlementLocked =
+        isEditing &&
+        widget.initialRecord!.isReimbursable &&
+        widget.initialRecord!.settlementStatus != SettlementStatus.unsettled;
+    final isReadOnly = isClosedYear || isSettlementLocked;
 
     // 有効な勘定科目リスト (非表示フィルタ適用)
     final availableCategories = expenseSettings.categories
@@ -264,7 +326,7 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
         child: Container(
-          color: palette.card.withOpacity(0.96),
+          color: palette.card.withValues(alpha: 0.96),
           padding: EdgeInsets.only(
             left: 20,
             right: 20,
@@ -275,9 +337,7 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.start,
               children: [
-                // iOS モーダルノッチグラブ
                 Center(
                   child: Container(
                     width: 36,
@@ -292,28 +352,33 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
 
                 // タイトルバー
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.receipt_long_rounded,
-                          color: AppColors.flightOrange,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          widget.initialRecord != null
-                              ? '📸 経費明細の編集'
-                              : '📸 経費クイック登録',
-                          style: TextStyle(
-                            color: palette.textPrimary,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                          ),
-                        ),
-                      ],
+                    const Icon(
+                      Icons.receipt_long_rounded,
+                      color: AppColors.flightOrange,
+                      size: 20,
                     ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        isEditing ? '📸 経費明細の編集' : '📸 経費クイック登録',
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                        ),
+                      ),
+                    ),
+                    if (isEditing && !isReadOnly)
+                      IconButton(
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          color: AppColors.errorRed,
+                        ),
+                        tooltip: '論理削除',
+                        onPressed: () =>
+                            _confirmDelete(context, widget.initialRecord!),
+                      ),
                     IconButton(
                       icon: Icon(
                         Icons.close_rounded,
@@ -325,14 +390,25 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                 ),
                 Divider(color: palette.border, height: 16),
 
+                if (isClosedYear) ...[
+                  const SohoLockBanner(
+                    message: '年度末繰越済みの過年度日付のため、編集・登録・削除はできません。',
+                  ),
+                  const SizedBox(height: 12),
+                ] else if (isSettlementLocked) ...[
+                  SohoLockBanner(
+                    message:
+                        '「${widget.initialRecord!.settlementStatus.label}」状態のため編集・削除はロックされています。',
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 // 1. easy_date_timeline 風 日付選択ヘッダーバー
-                _buildEasyDateTimelineBar(palette),
+                _buildEasyDateTimelineBar(palette, isReadOnly: isReadOnly),
                 const SizedBox(height: 14),
 
                 // 2. 勘定科目選択 ＆ 電帳法保存区分
                 Row(
                   children: [
-                    // 勘定科目ドロップダウン
                     Expanded(
                       flex: 6,
                       child: Column(
@@ -374,10 +450,22 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                                     child: Text(cat),
                                   );
                                 }).toList(),
-                                onChanged: (val) {
-                                  if (val != null)
-                                    setState(() => _category = val);
-                                },
+                                onChanged: isReadOnly
+                                    ? null
+                                    : (val) {
+                                        if (val != null && val != _category) {
+                                          setState(() {
+                                            if (!isEditing &&
+                                                _isContinuousEntryMode) {
+                                              _resetFieldsForCategorySwitch(
+                                                val,
+                                              );
+                                            } else {
+                                              _category = val;
+                                            }
+                                          });
+                                        }
+                                      },
                               ),
                             ),
                           ),
@@ -385,8 +473,6 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                       ),
                     ),
                     const SizedBox(width: 10),
-
-                    // 電帳法 保存区分 (スキャナ / 電子取引)
                     Expanded(
                       flex: 5,
                       child: Column(
@@ -421,9 +507,13 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                                 ),
                               ],
                               selected: {_storageType},
-                              onSelectionChanged: (setVal) {
-                                setState(() => _storageType = setVal.first);
-                              },
+                              onSelectionChanged: isReadOnly
+                                  ? null
+                                  : (setVal) {
+                                      setState(
+                                        () => _storageType = setVal.first,
+                                      );
+                                    },
                             ),
                           ),
                         ],
@@ -432,13 +522,13 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                   ],
                 ),
                 const SizedBox(height: 14),
-
                 // 3. 支払先 ＆ 件名
                 Row(
                   children: [
                     Expanded(
                       child: TextField(
                         controller: _vendorController,
+                        enabled: !isReadOnly,
                         style: TextStyle(
                           color: palette.textPrimary,
                           fontSize: 13,
@@ -460,6 +550,7 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                     Expanded(
                       child: TextField(
                         controller: _titleController,
+                        enabled: !isReadOnly,
                         style: TextStyle(
                           color: palette.textPrimary,
                           fontSize: 13,
@@ -485,7 +576,7 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: palette.background.withOpacity(0.6),
+                    color: palette.background.withValues(alpha: 0.6),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: palette.border),
                   ),
@@ -498,6 +589,7 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                             flex: 6,
                             child: TextField(
                               controller: _amountController,
+                              enabled: !isReadOnly,
                               keyboardType:
                                   const TextInputType.numberWithOptions(
                                     decimal: true,
@@ -524,8 +616,6 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                             ),
                           ),
                           const SizedBox(width: 10),
-
-                          // 税率 SegmentedButton
                           Expanded(
                             flex: 5,
                             child: SegmentedButton<double>(
@@ -552,18 +642,19 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                                 ),
                               ],
                               selected: {_taxRate},
-                              onSelectionChanged: (setVal) {
-                                setState(() {
-                                  _taxRate = setVal.first;
-                                  _recalculateTax();
-                                });
-                              },
+                              onSelectionChanged: isReadOnly
+                                  ? null
+                                  : (setVal) {
+                                      setState(() {
+                                        _taxRate = setVal.first;
+                                        _recalculateTax();
+                                      });
+                                    },
                             ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 8),
-
                       // 内消費税額
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -580,6 +671,7 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                             width: 100,
                             child: TextField(
                               controller: _taxAmountController,
+                              enabled: !isReadOnly,
                               keyboardType:
                                   const TextInputType.numberWithOptions(
                                     decimal: true,
@@ -610,6 +702,7 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                 // 5. インボイス登録番号 (T+13桁)
                 TextField(
                   controller: _invoiceController,
+                  enabled: !isReadOnly,
                   style: const TextStyle(fontFamily: 'Monospace', fontSize: 13),
                   decoration: InputDecoration(
                     labelText: 'インボイス登録番号 (T+13桁 / 空欄可)',
@@ -645,39 +738,42 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                       vertical: 8,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.flightOrange.withOpacity(0.1),
+                      color: AppColors.flightOrange.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
-                        color: AppColors.flightOrange.withOpacity(0.3),
+                        color: AppColors.flightOrange.withValues(alpha: 0.3),
                       ),
                     ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '個人立替経費 (要精算)',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13,
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '個人立替経費 (要精算)',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                ),
                               ),
-                            ),
-                            Text(
-                              '役員個人のポケットマネーで立替払いした場合にON',
-                              style: TextStyle(
-                                color: AppColors.textMuted,
-                                fontSize: 11,
+                              Text(
+                                '役員個人のポケットマネーで立替払いした場合にON',
+                                style: TextStyle(
+                                  color: AppColors.textMuted,
+                                  fontSize: 11,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                         CupertinoSwitch(
                           value: _isReimbursable,
-                          activeColor: AppColors.flightOrange,
-                          onChanged: (val) =>
-                              setState(() => _isReimbursable = val),
+                          activeTrackColor: AppColors.flightOrange,
+                          onChanged: isReadOnly
+                              ? null
+                              : (val) => setState(() => _isReimbursable = val),
                         ),
                       ],
                     ),
@@ -712,13 +808,13 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                     ),
                   ),
                 const SizedBox(height: 14),
-
                 // 7. メモ入力 ＆ 証憑添付
                 Row(
                   children: [
                     Expanded(
                       child: TextField(
                         controller: _memoController,
+                        enabled: !isReadOnly,
                         style: TextStyle(
                           color: palette.textPrimary,
                           fontSize: 12,
@@ -752,8 +848,10 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                           vertical: 12,
                         ),
                       ),
-                      onPressed: () =>
-                          _showReceiptAttachmentDialog(context, palette),
+                      onPressed: isReadOnly
+                          ? null
+                          : () =>
+                                _showReceiptAttachmentDialog(context, palette),
                       icon: Icon(
                         _receiptBase64 != null
                             ? Icons.check_circle_rounded
@@ -777,63 +875,71 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                 ),
                 const SizedBox(height: 20),
 
-                // 2. ボタン部分で isEditing 変数を参照
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        style: OutlinedButton.styleFrom(
-                          side: BorderSide(
-                            color: isEditing
-                                ? palette.border
-                                : AppColors.flightOrange,
+                // アクションボタン
+                if (isReadOnly)
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('閉じる（ロック中）'),
+                    ),
+                  )
+                else
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            side: BorderSide(
+                              color: isEditing
+                                  ? palette.border
+                                  : AppColors.flightOrange,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
                           ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                        ),
-                        // 編集時は null を渡してボタンを非活性化
-                        onPressed: isEditing
-                            ? null
-                            : () => _save(keepForNext: true),
-                        child: Text(
-                          '保存して次を入力',
-                          style: TextStyle(
-                            fontFamily: 'Monospace',
-                            fontWeight: FontWeight.bold,
-                            color: isEditing
-                                ? palette.textSecondary.withOpacity(0.5)
-                                : AppColors.flightOrange,
-                            fontSize: 13,
+                          onPressed: isEditing
+                              ? null
+                              : () => _save(keepForNext: true),
+                          child: Text(
+                            '保存して次を入力',
+                            style: TextStyle(
+                              fontFamily: 'Monospace',
+                              fontWeight: FontWeight.bold,
+                              color: isEditing
+                                  ? palette.textSecondary.withValues(alpha: 0.5)
+                                  : AppColors.flightOrange,
+                              fontSize: 13,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.flightOrange,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.flightOrange,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
                           ),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                        ),
-                        onPressed: () => _save(keepForNext: false),
-                        child: Text(
-                          isEditing ? '変更内容を更新' : '保存して閉じる',
-                          style: const TextStyle(
-                            fontFamily: 'Monospace',
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
+                          onPressed: () => _save(keepForNext: false),
+                          child: Text(
+                            isEditing ? '変更内容を更新' : '保存して閉じる',
+                            style: const TextStyle(
+                              fontFamily: 'Monospace',
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
               ],
             ),
           ),
@@ -843,7 +949,10 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
   }
 
   /// easy_date_timeline 風 日付選択タイムラインヘッダーバー
-  Widget _buildEasyDateTimelineBar(AppThemePalette palette) {
+  Widget _buildEasyDateTimelineBar(
+    AppThemePalette palette, {
+    bool isReadOnly = false,
+  }) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final yesterday = today.subtract(const Duration(days: 1));
@@ -852,7 +961,7 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: palette.background.withOpacity(0.6),
+        color: palette.background.withValues(alpha: 0.6),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: palette.border),
       ),
@@ -871,21 +980,37 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                   fontSize: 13,
                 ),
               ),
-              // クイックジャンプチップ
               Row(
                 children: [
-                  _buildQuickJumpChip('今日', today, palette),
+                  _buildQuickJumpChip(
+                    '今日',
+                    today,
+                    palette,
+                    isReadOnly: isReadOnly,
+                  ),
                   const SizedBox(width: 4),
-                  _buildQuickJumpChip('昨日', yesterday, palette),
+                  _buildQuickJumpChip(
+                    '昨日',
+                    yesterday,
+                    palette,
+                    isReadOnly: isReadOnly,
+                  ),
                   const SizedBox(width: 4),
-                  _buildQuickJumpChip('先月末', lastMonthEnd, palette),
+                  _buildQuickJumpChip(
+                    '先月末',
+                    lastMonthEnd,
+                    palette,
+                    isReadOnly: isReadOnly,
+                  ),
                   const SizedBox(width: 6),
                   InkWell(
-                    onTap: () => _showDatePicker(context, palette),
+                    onTap: isReadOnly
+                        ? null
+                        : () => _showDatePicker(context, palette),
                     child: Container(
                       padding: const EdgeInsets.all(5),
                       decoration: BoxDecoration(
-                        color: AppColors.flightOrange.withOpacity(0.15),
+                        color: AppColors.flightOrange.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: const Icon(
@@ -901,7 +1026,6 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
           ),
           const SizedBox(height: 8),
 
-          // 横スクロール 日付タイムライン (-3日 〜 +3日)
           SizedBox(
             height: 48,
             child: ListView.builder(
@@ -915,7 +1039,7 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                     day.day == _date.day;
 
                 return GestureDetector(
-                  onTap: () => setState(() => _date = day),
+                  onTap: isReadOnly ? null : () => setState(() => _date = day),
                   child: Container(
                     width: 44,
                     margin: const EdgeInsets.only(right: 6),
@@ -966,14 +1090,15 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
   Widget _buildQuickJumpChip(
     String label,
     DateTime targetDate,
-    AppThemePalette palette,
-  ) {
+    AppThemePalette palette, {
+    bool isReadOnly = false,
+  }) {
     final isSelected =
         _date.year == targetDate.year &&
         _date.month == targetDate.month &&
         _date.day == targetDate.day;
     return InkWell(
-      onTap: () => setState(() => _date = targetDate),
+      onTap: isReadOnly ? null : () => setState(() => _date = targetDate),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
         decoration: BoxDecoration(
@@ -1070,7 +1195,7 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                       child: Image.memory(
                         base64Decode(_receiptBase64!),
                         fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => const Center(
+                        errorBuilder: (_, _, _) => const Center(
                           child: Icon(
                             Icons.picture_as_pdf_rounded,
                             size: 40,
@@ -1113,7 +1238,7 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
               backgroundColor: AppColors.flightOrange,
             ),
             onPressed: () {
-              final dummyBase64 =
+              const dummyBase64 =
                   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
               final newReceiptId =
                   'RCPT-${DateTime.now().millisecondsSinceEpoch}';

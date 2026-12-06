@@ -5,14 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
-import 'package:printing/printing.dart';
 
 import '../../core/constants/module_type.dart';
 import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_theme.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
+import '../../core/widgets/soho_common_widgets.dart';
 import '../../core/widgets/soho_glass_app_bar.dart';
 import '../expense/expense_provider.dart';
 import '../payroll/payroll_provider.dart';
@@ -84,7 +83,6 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
           e.creditAccount.toLowerCase().contains(q) ||
           e.description.toLowerCase().contains(q);
     }).toList();
-
     return Scaffold(
       backgroundColor: palette.background,
       appBar: SohoGlassAppBar(
@@ -154,6 +152,12 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
             },
             onRangeChanged: (_, _) {},
           ),
+          if (isClosed) ...[
+            const SizedBox(height: 10),
+            const SohoLockBanner(
+              message: '年度末繰越済みの確定年度のため、新規仕訳・編集・再繰越はロックされています（設定画面から管理者解除可能）。',
+            ),
+          ],
           const SizedBox(height: 10),
 
           // 2. 年度ステータス ＆ 経理方式バッジバー
@@ -200,7 +204,6 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
             ],
           ),
           const SizedBox(height: 12),
-
           // 3. 3タブ切替（0: PL/BS ／ 1: 仕訳帳 ／ 2: 総勘定元帳）
           CupertinoSlidingSegmentedControl<int>(
             groupValue: _selectedTab,
@@ -264,7 +267,6 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 損益計算書 (PL) カード
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
@@ -319,7 +321,6 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
           ),
         ),
         const SizedBox(height: 14),
-        // 貸借対照表 (BS) カード
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
@@ -423,7 +424,6 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
           ),
         ),
         const SizedBox(height: 20),
-        // 年度末繰越実行ボタン
         if (!isClosed)
           SizedBox(
             width: double.infinity,
@@ -652,6 +652,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
         counterAccount: counterAccount,
       );
     }).toList();
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -913,7 +914,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     );
   }
 
-  Future _confirmRollover(
+  Future<void> _confirmRollover(
     int fiscalYear,
     FinancialStatements statements,
   ) async {
@@ -991,13 +992,11 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                         fontWeight: FontWeight.bold,
                       ),
                     ),
-                    // 1つ目：決算報告書 PDF ボタン
                     SizedBox(
                       width: double.infinity,
                       child: OutlinedButton.icon(
                         onPressed: () async {
                           await _refreshAccountingData();
-
                           final pdfService = dialogRef.read(
                             accountingPdfServiceProvider,
                           );
@@ -1022,10 +1021,8 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                           final isTaxExcluded = dialogRef.read(
                             effectiveIsTaxExcludedProvider,
                           );
-
                           if (ctx.mounted) Navigator.pop(ctx);
                           if (!mounted) return;
-
                           Navigator.push(
                             context,
                             CupertinoPageRoute(
@@ -1058,13 +1055,11 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    // 2つ目：仕訳帳 PDF ボタン
                     SizedBox(
                       width: double.infinity,
                       child: OutlinedButton.icon(
                         onPressed: () async {
                           await _refreshAccountingData();
-
                           final pdfService = dialogRef.read(
                             accountingPdfServiceProvider,
                           );
@@ -1083,10 +1078,8 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                           final isTaxExcluded = dialogRef.read(
                             effectiveIsTaxExcludedProvider,
                           );
-
                           if (ctx.mounted) Navigator.pop(ctx);
                           if (!mounted) return;
-
                           Navigator.push(
                             context,
                             CupertinoPageRoute(

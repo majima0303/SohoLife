@@ -5,14 +5,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_theme.dart';
+import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
+import '../../core/utils/record_helper.dart';
+import '../../core/widgets/soho_common_widgets.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
+import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import 'sales_model.dart';
 import 'sales_provider.dart';
-import '../../core/presentation/soho_document_preview_page.dart';
 import 'widgets/sales_audit_history_section.dart';
 
 /// 💰 見積・売上登録クイックシート (SalesQuickSheet)
@@ -114,7 +117,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
 
       _items = [
         SalesItem(
-          id: 'ITEM-${DateTime.now().millisecondsSinceEpoch}',
+          id: RecordHelper.generateRecordId('itm'),
           itemName: '業務委託費用',
           quantity: 1.0,
           unit: '式',
@@ -140,6 +143,17 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
     super.dispose();
   }
 
+  bool _isDateClosed(DateTime? targetDate) {
+    if (targetDate == null) return false;
+    final appSettings = ref.read(settingsProvider);
+    final accSettings = ref.read(accountingSettingsProvider);
+    return BusinessDayHelper.isClosedFiscalYear(
+      targetDate: targetDate,
+      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
+      closedFiscalYears: accSettings.closedFiscalYears,
+    );
+  }
+
   void _applyClientPreset(ClientPreset preset) {
     setState(() {
       _selectedClientId = preset.id;
@@ -157,7 +171,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
     setState(() {
       _items.add(
         SalesItem(
-          id: 'ITEM-${DateTime.now().millisecondsSinceEpoch}',
+          id: RecordHelper.generateRecordId('itm'),
           itemName: '',
           quantity: 1.0,
           unit: '式',
@@ -271,11 +285,21 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
       return;
     }
 
+    final targetCheckDate = _invoiceDate ?? _estimateDate ?? DateTime.now();
+    if (_isDateClosed(targetCheckDate)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('確定済みの過年度日付では登録・更新できません'),
+          backgroundColor: AppColors.errorRed,
+        ),
+      );
+      return;
+    }
+
     String? auditReason;
     final isExistingEdit =
         widget.editRecord != null && !widget.isNewFromEstimate;
 
-    // すでに billed（請求済）以上の伝票を編集保存する場合は確認ダイアログを表示
     if (isExistingEdit && widget.editRecord!.salesStatus.hasAccountingEntry) {
       final res = await _showRevisionConfirmDialog();
       if (res == null || !res.confirmed) return;
@@ -320,11 +344,18 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
           ? settings.autoPrefixEstimate
           : settings.autoPrefixInvoice;
       final dateStr = DateFormat('yyyyMMdd').format(targetDate);
-      final seq = (now.millisecondsSinceEpoch % 1000).toString().padLeft(
-        3,
-        '0',
+      final existingCodes = ref
+          .read(salesRecordListProvider)
+          .map((r) => r.displayCode);
+      final nextSeq = RecordHelper.getNextSequenceNumber(
+        existingDisplayCodes: existingCodes,
+        codeHead: '$prefix$dateStr-',
       );
-      displayCode = '$prefix$dateStr-$seq';
+      displayCode = RecordHelper.generateDailyDisplayCode(
+        prefix: prefix,
+        date: targetDate,
+        sequenceNumber: nextSeq,
+      );
     }
     final clientSnapshot = ClientSnapshot(
       clientId: _selectedClientId,
@@ -339,7 +370,6 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
       email: _emailController.text.trim(),
     );
 
-    // 共通設定（グループA: AppSettings）から発行者スナップショットを生成
     final appSettings = ref.read(settingsProvider);
     final latestIssuerSnapshot = IssuerSnapshot(
       companyName: appSettings.companyName,
@@ -353,10 +383,10 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
 
     final existing = widget.editRecord;
     final record = SalesRecord(
-      id: existing?.id ?? 'SAL-${now.millisecondsSinceEpoch}',
+      id: existing?.id ?? RecordHelper.generateRecordId('sal'),
       displayCode: displayCode,
-      tenantId: existing?.tenantId ?? settings.tenantId,
-      userId: existing?.userId ?? settings.userId,
+      tenantId: existing?.tenantId ?? appSettings.tenantId,
+      userId: existing?.userId ?? appSettings.userId,
       clientId: _selectedClientId,
       clientSnapshot: clientSnapshot,
       title: _titleController.text.trim().isEmpty
@@ -376,7 +406,9 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
       estimateDate: _estimateDate,
       invoiceDate: finalInvoiceDate,
       expectedPayDate: finalInvoiceDate != null
-          ? finalInvoiceDate.add(const Duration(days: 30))
+          ? BusinessDayHelper.adjustForward(
+              DateTime(finalInvoiceDate.year, finalInvoiceDate.month + 2, 0),
+            )
           : null,
       paymentHistory: existing?.paymentHistory,
       actualPayDate: existing?.actualPayDate,
@@ -445,12 +477,17 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
         widget.editRecord != null && !widget.isNewFromEstimate;
     final hasParentEstimate = widget.editRecord?.sourceEstimateId != null;
 
-    // 入金完了・取消済・貸倒済のロック判定（赤画面防止＆消込後データ保護）
+    final currentCheckDate = _invoiceDate ?? _estimateDate ?? DateTime.now();
+    final isClosedYear = _isDateClosed(currentCheckDate);
+
+    // 過年度ロック・入金完了・取消済・貸倒済のロック判定
     final isPostPaymentLocked =
+        isClosedYear ||
         _selectedStatus == SalesStatus.received ||
         _selectedStatus == SalesStatus.cancelled ||
         _selectedStatus == SalesStatus.badDebt;
     final isCompletelyLocked =
+        isClosedYear ||
         _selectedStatus == SalesStatus.cancelled ||
         _selectedStatus == SalesStatus.badDebt;
 
@@ -476,7 +513,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
         child: Container(
-          color: palette.card.withOpacity(0.95),
+          color: palette.card.withValues(alpha: 0.95),
           padding: EdgeInsets.only(
             top: 16,
             left: 16,
@@ -511,7 +548,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                       ),
                       Row(
                         children: [
-                          if (isExistingEdit) ...{
+                          if (isExistingEdit) ...[
                             IconButton(
                               icon: const Icon(
                                 Icons.picture_as_pdf_rounded,
@@ -569,7 +606,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                                 }
                               },
                             ),
-                          },
+                          ],
                           IconButton(
                             icon: Icon(
                               Icons.close_rounded,
@@ -584,15 +621,20 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                   const Divider(),
                   const SizedBox(height: 8),
 
-                  if (isPostPaymentLocked)
+                  if (isClosedYear) ...[
+                    const SohoLockBanner(
+                      message: '年度末繰越済みの過年度日付のため、編集・登録・削除はできません（PDF閲覧・複製のみ可）。',
+                    ),
+                    const SizedBox(height: 12),
+                  ] else if (isPostPaymentLocked)
                     Container(
                       margin: const EdgeInsets.only(bottom: 12),
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: AppColors.successGreen.withOpacity(0.12),
+                        color: AppColors.successGreen.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                          color: AppColors.successGreen.withOpacity(0.4),
+                          color: AppColors.successGreen.withValues(alpha: 0.4),
                         ),
                       ),
                       child: Row(
@@ -623,10 +665,10 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                       margin: const EdgeInsets.only(bottom: 12),
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: AppColors.flightOrange.withOpacity(0.1),
+                        color: AppColors.flightOrange.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                          color: AppColors.flightOrange.withOpacity(0.4),
+                          color: AppColors.flightOrange.withValues(alpha: 0.4),
                         ),
                       ),
                       child: Row(
@@ -734,7 +776,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                       labelStyle: TextStyle(color: palette.textSecondary),
                       filled: true,
                       fillColor: (hasParentEstimate || isPostPaymentLocked)
-                          ? palette.background.withOpacity(0.4)
+                          ? palette.background.withValues(alpha: 0.4)
                           : palette.background,
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(10),
@@ -821,7 +863,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                             filled: true,
                             fillColor:
                                 (hasParentEstimate || isPostPaymentLocked)
-                                ? palette.background.withOpacity(0.4)
+                                ? palette.background.withValues(alpha: 0.4)
                                 : palette.background,
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
@@ -849,7 +891,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                             filled: true,
                             fillColor:
                                 (hasParentEstimate || isPostPaymentLocked)
-                                ? palette.background.withOpacity(0.4)
+                                ? palette.background.withValues(alpha: 0.4)
                                 : palette.background,
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
@@ -869,7 +911,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: palette.background.withOpacity(0.5),
+                      color: palette.background.withValues(alpha: 0.5),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: palette.border),
                     ),
@@ -952,18 +994,22 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                                     _selectedStatus == SalesStatus.ordered))
                               Expanded(
                                 child: OutlinedButton(
-                                  onPressed: () async {
-                                    final picked = await showDatePicker(
-                                      context: context,
-                                      initialDate:
-                                          _estimateDate ?? DateTime.now(),
-                                      firstDate: DateTime(2020),
-                                      lastDate: DateTime(2030),
-                                    );
-                                    if (picked != null) {
-                                      setState(() => _estimateDate = picked);
-                                    }
-                                  },
+                                  onPressed: isClosedYear
+                                      ? null
+                                      : () async {
+                                          final picked = await showDatePicker(
+                                            context: context,
+                                            initialDate:
+                                                _estimateDate ?? DateTime.now(),
+                                            firstDate: DateTime(2020),
+                                            lastDate: DateTime(2030),
+                                          );
+                                          if (picked != null) {
+                                            setState(
+                                              () => _estimateDate = picked,
+                                            );
+                                          }
+                                        },
                                   child: Text(
                                     _estimateDate != null
                                         ? '見積日: ${DateFormat('yyyy/MM/dd').format(_estimateDate!)}'
@@ -1219,7 +1265,6 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                       ),
                     ),
                   const SizedBox(height: 12),
-
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
@@ -1264,7 +1309,6 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                       palette: palette,
                     ),
                   const SizedBox(height: 16),
-
                   Row(
                     children: [
                       if (isExistingEdit && !isCompletelyLocked)
