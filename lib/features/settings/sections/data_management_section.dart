@@ -5,13 +5,15 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../settings_provider.dart';
 
-/// 📦 グループC：データ統合管理 (ゴミ箱・9-Vaultバックアップ/全初期化) セクション
+/// 📦 グループC：データ統合管理 (ゴミ箱・9-Vaultバックアップ/全初期化) セクション (`spec_core-v5.md` 準拠)
 class DataManagementSection extends ConsumerWidget {
   const DataManagementSection({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
+    final isAdmin = settings.userRole == UserRole.admin;
 
     return Card(
       child: Padding(
@@ -19,6 +21,31 @@ class DataManagementSection extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (!isAdmin) ...[
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.warningOrange.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: AppColors.warningOrange.withValues(alpha: 0.5),
+                  ),
+                ),
+                child: const Text(
+                  '🔒 ゴミ箱の完全消去および全初期化は「管理者 (Admin)」権限のみ実行できます。',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.warningOrange,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
             const Text(
               '🗑️ 論理削除済みデータ (ゴミ箱) の管理',
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
@@ -56,7 +83,7 @@ class DataManagementSection extends ConsumerWidget {
                           color: AppColors.warningOrange,
                         ),
                       ),
-                      onPressed: deletedCount == 0
+                      onPressed: (!isAdmin || deletedCount == 0)
                           ? null
                           : () async {
                               final confirmed =
@@ -128,26 +155,29 @@ class DataManagementSection extends ConsumerWidget {
                       '全初期化',
                       style: TextStyle(color: AppColors.errorRed),
                     ),
-                    onPressed: () async {
-                      final confirmed = await SohoConfirmDeleteDialog.show(
-                        context,
-                        title: '全データの完全初期化',
-                        itemName: '全領域 ＆ アプリ共通設定',
-                        message: '勤怠・経費・販売・給与・会計・年末調整・納税およびすべての設定データが完全に消去され、初期状態に戻ります。\nバックアップを取っていない場合、データの復元はできません。本当に実行しますか？',
-                        confirmLabel: '全初期化する',
-                        confirmColor: AppColors.errorRed,
-                      );
-                      if (!confirmed) return;
-                      await notifier.resetAllData();
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('すべてのデータと設定を初期化しました'),
-                            backgroundColor: AppColors.errorRed,
-                          ),
-                        );
-                      }
-                    },
+                    onPressed: !isAdmin
+                        ? null
+                        : () async {
+                            final confirmed =
+                                await SohoConfirmDeleteDialog.show(
+                                  context,
+                                  title: '全データの完全初期化',
+                                  itemName: '全領域 ＆ アプリ共通設定',
+                                  message: '勤怠・経費・販売・給与・会計・年末調整・納税およびすべての設定データが完全に消去され、初期状態に戻ります。\nバックアップを取っていない場合、データの復元はできません。本当に実行しますか？',
+                                  confirmLabel: '全初期化する',
+                                  confirmColor: AppColors.errorRed,
+                                );
+                            if (!confirmed) return;
+                            await notifier.resetAllData();
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('すべてのデータと設定を初期化しました'),
+                                  backgroundColor: AppColors.errorRed,
+                                ),
+                              );
+                            }
+                          },
                   ),
                 ),
               ],

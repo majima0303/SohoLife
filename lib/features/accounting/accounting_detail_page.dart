@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,20 +8,20 @@ import 'package:intl/intl.dart';
 import 'package:printing/printing.dart';
 
 import '../../core/constants/module_type.dart';
+import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
 import '../../core/widgets/soho_glass_app_bar.dart';
+import '../expense/expense_provider.dart';
+import '../payroll/payroll_provider.dart';
+import '../sales/sales_provider.dart';
 import '../settings/settings_provider.dart';
 import 'accounting_model.dart';
 import 'accounting_provider.dart';
 import 'annual_ledger_sheet.dart';
 import 'manual_journal_sheet.dart';
-import '../sales/sales_provider.dart';
-import '../payroll/payroll_provider.dart';
-import '../expense/expense_provider.dart';
-import '../../core/presentation/soho_document_preview_page.dart';
 
 /// 📒 会計・決算 詳細画面 (AccountingDetailPage: PL/BS・仕訳帳・総勘定元帳・CSV出力・年度末繰越)
 class AccountingDetailPage extends ConsumerStatefulWidget {
@@ -915,28 +917,31 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     int fiscalYear,
     FinancialStatements statements,
   ) async {
-    final ok = await showDialog(
+    final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('$fiscalYear年度末 繰越確定の確認'),
-        content: Text(
-          '$fiscalYear年度の全業務データ（売上・経費・給与・仕訳）を編集不可として確定ロックし、期末BS残高を ${fiscalYear + 1}年度の期首残高へ自動引き継ぎします。\n実行してよろしいですか？',
-          style: const TextStyle(fontSize: 12),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('キャンセル'),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+        child: AlertDialog(
+          title: Text('$fiscalYear年度末 繰越確定の確認'),
+          content: Text(
+            '$fiscalYear年度の全業務データ（売上・経費・給与・仕訳）を編集不可として確定ロックし、期末BS残高を ${fiscalYear + 1}年度の期首残高へ自動引き継ぎします。\n実行してよろしいですか？',
+            style: const TextStyle(fontSize: 12),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.flightOrange,
-              foregroundColor: Colors.white,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('キャンセル'),
             ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('繰越確定を実行'),
-          ),
-        ],
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.flightOrange,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('繰越確定を実行'),
+            ),
+          ],
+        ),
       ),
     );
     if (ok == true) {
@@ -993,7 +998,6 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                         onPressed: () async {
                           await _refreshAccountingData();
 
-                          // ★ ダイアログを閉じる前に必要な値とサービスをすべて取り出す
                           final pdfService = dialogRef.read(
                             accountingPdfServiceProvider,
                           );
@@ -1028,7 +1032,6 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                               builder: (_) => SohoDocumentPreviewPage(
                                 title: '決算報告書_${fiscalYear}年度',
                                 pdfFileName: '決算報告書_${fiscalYear}年度.pdf',
-                                // ★ buildPdf 内では破棄済みの dialogRef を使わない
                                 buildPdf: (_) =>
                                     pdfService.generateFinancialStatementPdf(
                                       fiscalYear: fiscalYear,
@@ -1062,7 +1065,6 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                         onPressed: () async {
                           await _refreshAccountingData();
 
-                          // ★ ダイアログを閉じる前に必要な値とサービスをすべて取り出す
                           final pdfService = dialogRef.read(
                             accountingPdfServiceProvider,
                           );
@@ -1091,7 +1093,6 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                               builder: (_) => SohoDocumentPreviewPage(
                                 title: '仕訳帳_${fiscalYear}年度',
                                 pdfFileName: '仕訳帳_${fiscalYear}年度.pdf',
-                                // ★ buildPdf 内では破棄済みの dialogRef を使わない
                                 buildPdf: (_) => pdfService.generateJournalPdf(
                                   fiscalYear: fiscalYear,
                                   fiscalEndMonth: fiscalEndMonth,

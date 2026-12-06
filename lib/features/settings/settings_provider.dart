@@ -4,12 +4,12 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/theme/app_colors.dart';
-import '../../core/vault/vault_storage.dart';
-import '../../core/vault/receipt_storage_repository.dart';
 import '../../core/constants/module_type.dart';
+import '../../core/theme/app_colors.dart';
+import '../../core/vault/receipt_storage_repository.dart';
+import '../../core/vault/vault_storage.dart';
 
-/// 👤 ユーザー権限ロール Enum (`spec_core-v4.md` 準拠)
+/// 👤 ユーザー権限ロール Enum (`spec_core-v5.md` 準拠)
 enum UserRole {
   admin('管理者 (Admin)', '全設定・全データ管理・初期化権限'),
   accountant('経理担当 (Accountant)', '経費・給与・決算データの閲覧・編集権限'),
@@ -30,7 +30,7 @@ enum BusinessMode {
   const BusinessMode(this.label, this.description);
 }
 
-/// ⚙️ アプリ共通設定モデル (`spec_core-v4.md` 準拠)
+/// ⚙️ アプリ共通設定モデル (`spec_core-v5.md` 準拠)
 class AppSettings {
   final String companyName;
   final String tenantId;
@@ -192,7 +192,6 @@ class AppSettings {
       (e) => e.name == roleStr,
       orElse: () => UserRole.admin,
     );
-
     final activeList = (json['activeModules'] as List<dynamic>?) ?? [];
     final activeModules = activeList
         .map(
@@ -230,7 +229,7 @@ class AppSettings {
   }
 }
 
-/// ⚙️ アプリ共通設定 StateNotifier (`spec_core-v4.md` 準拠)
+/// ⚙️ アプリ共通設定 StateNotifier (`spec_core-v5.md` 準拠)
 class SettingsNotifier extends StateNotifier<AppSettings> {
   final VaultStorage _vaultStorage;
   final ReceiptStorageRepository _receiptStorage;
@@ -478,6 +477,15 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
               }
             });
             await _vaultStorage.writeVault(vaultKey, cleaned);
+          } else if (vaultData is List) {
+            final List<dynamic> cleaned = vaultData
+                .where(
+                  (item) =>
+                      !(item is Map<String, dynamic> &&
+                          item['isDeleted'] == true),
+                )
+                .toList();
+            await _vaultStorage.writeVault(vaultKey, {'items': cleaned});
           }
         }
       }

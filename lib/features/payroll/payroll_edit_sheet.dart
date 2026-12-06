@@ -12,7 +12,7 @@ import 'payroll_calculator.dart';
 import 'payroll_model.dart';
 import 'payroll_provider.dart';
 
-/// 🛠️ 給与入力・確定専用ボトムシート (`PayrollEditSheet` - spec_payroll-v5.md 準拠)
+/// 🛠️ 給与入力・確定専用ボトムシート (`PayrollEditSheet` - spec_payroll-v6.md 準拠)
 class PayrollEditSheet extends ConsumerStatefulWidget {
   final String recordId;
   final List<int> closedFiscalYears;
@@ -33,18 +33,18 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
   bool _initialized = false;
   bool _applyToFuturePlanned = false;
 
-  late TextEditingController _baseSalaryCtrl;
-  late TextEditingController _overtimeCtrl;
-  late TextEditingController _allowancesCtrl;
-  late TextEditingController _healthCtrl;
-  late TextEditingController _nursingCtrl;
-  late TextEditingController _pensionCtrl;
-  late TextEditingController _employmentCtrl;
-  late TextEditingController _incomeTaxCtrl;
-  late TextEditingController _residentTaxCtrl;
-  late TextEditingController _otherDeductionCtrl;
-  late TextEditingController _yearEndAdjCtrl;
-  late TextEditingController _memoCtrl;
+  late final TextEditingController _baseSalaryCtrl;
+  late final TextEditingController _overtimeCtrl;
+  late final TextEditingController _allowancesCtrl;
+  late final TextEditingController _healthCtrl;
+  late final TextEditingController _nursingCtrl;
+  late final TextEditingController _pensionCtrl;
+  late final TextEditingController _employmentCtrl;
+  late final TextEditingController _incomeTaxCtrl;
+  late final TextEditingController _residentTaxCtrl;
+  late final TextEditingController _otherDeductionCtrl;
+  late final TextEditingController _yearEndAdjCtrl;
+  late final TextEditingController _memoCtrl;
 
   @override
   void initState() {
@@ -133,6 +133,76 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
       yearEndTaxAdjustment: CurrencyFormatter.parse(_yearEndAdjCtrl.text),
       memo: _memoCtrl.text.trim(),
     );
+  }
+
+  Widget _amountRow({
+    required AppThemePalette palette,
+    required String label,
+    required TextEditingController controller,
+    required bool enabled,
+    bool allowNegative = false,
+    required VoidCallback onChanged,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(color: palette.textSecondary, fontSize: 12),
+            ),
+          ),
+          SizedBox(
+            width: 140,
+            child: TextField(
+              controller: controller,
+              enabled: enabled,
+              keyboardType: TextInputType.number,
+              inputFormatters: [
+                CurrencyFormatter.inputFormatter(allowNegative: allowNegative),
+              ],
+              textAlign: TextAlign.right,
+              onTap: () {
+                controller.selection = TextSelection(
+                  baseOffset: 0,
+                  extentOffset: controller.text.length,
+                );
+              },
+              style: TextStyle(
+                color: enabled ? palette.textPrimary : palette.textSecondary,
+                fontFamily: 'Monospace',
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+              ),
+              decoration: InputDecoration(
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 7,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              onChanged: (_) => onChanged(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _statusBadge(PayrollStatus status, AppThemePalette palette) {
+    switch (status) {
+      case PayrollStatus.paid:
+        return SohoStatusBadge.success(status.label);
+      case PayrollStatus.reserved:
+        return SohoStatusBadge.warning(status.label);
+      case PayrollStatus.planned:
+        return SohoStatusBadge.neutral(status.label, palette);
+    }
   }
 
   @override
@@ -226,7 +296,6 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                     '「${record.payrollStatus.label}」状態のため金額欄はロックされています。変更する場合は計画へ戻してください。',
               ),
             ),
-          // リアルタイム差引手取プレビューカード
           SohoGroupedCard(
             palette: palette,
             borderColor: AppColors.flightOrange,
@@ -261,8 +330,6 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
             ),
           ),
           const SizedBox(height: 14),
-
-          // 1. 支給の部
           SohoSectionHeader(palette: palette, title: '支給の部'),
           SohoGroupedCard(
             palette: palette,
@@ -309,8 +376,6 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
             ),
           ),
           const SizedBox(height: 14),
-
-          // 2. 控除の部
           SohoSectionHeader(
             palette: palette,
             title: '控除の部',
@@ -400,8 +465,6 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
             ),
           ),
           const SizedBox(height: 14),
-
-          // 3. 精算・年調・メモの部
           SohoSectionHeader(palette: palette, title: '精算・年末調整・備考'),
           SohoGroupedCard(
             palette: palette,
@@ -438,7 +501,6 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
               ],
             ),
           ),
-
           if (isEditable) ...[
             const SizedBox(height: 12),
             SohoGroupedCard(
@@ -501,7 +563,6 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
         ),
       );
     }
-
     if (record.payrollStatus == PayrollStatus.planned) {
       return Row(
         children: [
@@ -571,7 +632,6 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
         ],
       );
     }
-
     if (record.payrollStatus == PayrollStatus.reserved) {
       return Column(
         mainAxisSize: MainAxisSize.min,
@@ -631,8 +691,6 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
         ],
       );
     }
-
-    // PayrollStatus.paid
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -661,69 +719,5 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
           ),
       ],
     );
-  }
-
-  Widget _amountRow({
-    required AppThemePalette palette,
-    required String label,
-    required TextEditingController controller,
-    required bool enabled,
-    bool allowNegative = false,
-    required VoidCallback onChanged,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: TextStyle(color: palette.textSecondary, fontSize: 12),
-            ),
-          ),
-          SizedBox(
-            width: 140,
-            child: TextField(
-              controller: controller,
-              enabled: enabled,
-              keyboardType: TextInputType.number,
-              inputFormatters: [
-                CurrencyFormatter.inputFormatter(allowNegative: allowNegative),
-              ],
-              textAlign: TextAlign.right,
-              style: TextStyle(
-                color: enabled ? palette.textPrimary : palette.textSecondary,
-                fontFamily: 'Monospace',
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-              ),
-              decoration: InputDecoration(
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 7,
-                ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-              onChanged: (_) => onChanged(),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _statusBadge(PayrollStatus status, AppThemePalette palette) {
-    switch (status) {
-      case PayrollStatus.paid:
-        return SohoStatusBadge.success(status.label);
-      case PayrollStatus.reserved:
-        return SohoStatusBadge.warning(status.label);
-      case PayrollStatus.planned:
-        return SohoStatusBadge.neutral(status.label, palette);
-    }
   }
 }

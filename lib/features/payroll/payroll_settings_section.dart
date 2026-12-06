@@ -10,7 +10,7 @@ import '../settings/settings_provider.dart';
 import 'payroll_model.dart';
 import 'payroll_provider.dart';
 
-/// 👔 給与モジュール詳細設定UIセクション (`PayrollSettingsSection` - spec_payroll-v5.md 準拠)
+/// 👔 給与モジュール詳細設定UIセクション (`PayrollSettingsSection` - spec_payroll-v6.md 準拠)
 /// - 会社単位の設定 (`PayrollSettings`) と 個人単位の設定 (`UserPayrollMaster` / `AppSettings`) を明確に分離
 /// - 住民税は特別徴収税額通知書準拠（前年1〜5月読み取り専用 ＋ 当年度6月〜翌年5月ブランク入力）
 class PayrollSettingsSection extends ConsumerStatefulWidget {
@@ -148,6 +148,10 @@ class _PayrollSettingsSectionState
       appSettings.tenantId,
     );
     _syncControllers(appSettings, payrollState.settings, master);
+
+    final displayRecipientLabel = appSettings.employeeName.trim().isEmpty
+        ? '受給者マスタ'
+        : '${appSettings.employeeName.trim()} 様';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -340,13 +344,12 @@ class _PayrollSettingsSectionState
           ),
         ),
         const SizedBox(height: 20),
-
         // =================================================================
         // 👤 個人単位の設定（対象受給者の基本給・社保・住民税通知書マスタ）
         // =================================================================
         SohoSectionHeader(
           palette: palette,
-          title: '👤 個人単位の設定（受給者マスタ: $targetUserId）',
+          title: '👤 個人単位の設定（$displayRecipientLabel）',
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -460,7 +463,6 @@ class _PayrollSettingsSectionState
           ),
         ),
         const SizedBox(height: 12),
-
         // 👤-2. 標準支給月額 ＋ 事業者の決算月と完全連動した12ヶ月一括生成
         SohoGroupedCard(
           palette: palette,
@@ -609,7 +611,6 @@ class _PayrollSettingsSectionState
           ),
         ),
         const SizedBox(height: 12),
-
         // 👤-4. 住民税（特別徴収税額通知書準拠：前年1〜5月読み取り専用 ＋ 当年度6月〜翌年5月ブランク入力）
         _buildResidentTaxNoticeCard(
           palette: palette,
@@ -631,7 +632,6 @@ class _PayrollSettingsSectionState
         '$_taxNoticeYear-${m.toString().padLeft(2, '0')}',
     ];
     final currentNoticeMonths = _buildNoticeYearMonths(_taxNoticeYear);
-
     return SohoGroupedCard(
       palette: palette,
       child: Column(
@@ -677,7 +677,6 @@ class _PayrollSettingsSectionState
             ],
           ),
           const SizedBox(height: 6),
-
           // 前年通知分（今年1月〜5月）は表示のみ・変更不可
           Container(
             width: double.infinity,
@@ -785,7 +784,6 @@ class _PayrollSettingsSectionState
             ],
           ),
           const SizedBox(height: 8),
-
           // コンパクト 2列 × 6行 レイアウト
           for (int row = 0; row < 6; row++) ...[
             if (row > 0) const SizedBox(height: 6),
@@ -825,7 +823,6 @@ class _PayrollSettingsSectionState
     final parts = ymKey.split('-');
     final shortLabel = '${parts[0].substring(2)}/${parts[1]}月';
     final ctrl = _getResidentTaxController(ymKey, master);
-
     return Row(
       children: [
         SizedBox(
@@ -900,7 +897,7 @@ class _PayrollSettingsSectionState
     required AppThemePalette palette,
     required String label,
     required TextEditingController controller,
-    required ValueChanged<double> onChanged,
+    required ValueChanged onChanged,
   }) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,

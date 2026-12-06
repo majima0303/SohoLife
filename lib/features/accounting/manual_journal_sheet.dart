@@ -277,14 +277,27 @@ class _ManualJournalSheetState extends ConsumerState<ManualJournalSheet> {
                   ),
                   const SizedBox(height: 12),
 
-                  // 2. 取引日付
+                  // 2. 取引日付（確定ロック済みの過年度は選択不可）
                   OutlinedButton.icon(
                     onPressed: () async {
+                      final accSettings = ref.read(accountingSettingsProvider);
+                      final endMonth = ref.read(
+                        settingsProvider.select(
+                          (s) => s.effectiveFiscalEndMonth,
+                        ),
+                      );
                       final picked = await showDatePicker(
                         context: context,
                         initialDate: _selectedDate,
                         firstDate: DateTime(2020),
                         lastDate: DateTime(2035),
+                        selectableDayPredicate: (day) {
+                          return !BusinessDayHelper.isClosedFiscalYear(
+                            targetDate: day,
+                            fiscalEndMonth: endMonth,
+                            closedFiscalYears: accSettings.closedFiscalYears,
+                          );
+                        },
                       );
                       if (picked != null) {
                         setState(() => _selectedDate = picked);

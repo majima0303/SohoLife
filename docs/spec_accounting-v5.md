@@ -1,10 +1,10 @@
 ##### SOHO LIFE 仕様書 06：会計モジュール確定仕様書 (spec_accounting-v5.md)
-*  ※前提となる共通基盤規則（3軸カラー統治、5パターン動的テーマ AppThemePalette、iOS風UI・Inset Grouped・すりガラス規則、8領域Vault仕様、BaseRecord V3メタデータ規約、論理削除、先祖返り防止バックアップ、共通ヘルパー BusinessDayHelper / TaxRoundingHelper / RecordHelper、共通UI FiscalPeriodSelector / SohoDocumentPreviewPage、ユーザー識別表示統制）は spec_core-v5.md を参照のこと。
+*  ※前提となる共通基盤規則（3軸カラー統治、5パターン動的テーマ AppThemePalette、iOS風UI・Inset Grouped・すりガラス規則、9領域Vault仕様、BaseRecord V3メタデータ規約、論理削除、先祖返り防止バックアップ、共通ヘルパー BusinessDayHelper / TaxRoundingHelper / RecordHelper、共通UI FiscalPeriodSelector / SohoDocumentPreviewPage、ユーザー識別表示統制）は spec_core-v5.md を参照のこと。
 
 --------------------------------------------------------------------------------
 
 ###### 📒 会計モジュール (features/accounting/) 【Phase 5 確定統合仕様】
-売上（発生主義・現金主義2段階仕訳・赤伝・貸倒）・経費（法定福利費・固定費含む）・納税モジュールの確定トランザクションからのリアルタイム動的合成（Single Source of Truth）に加え、役員報酬・給与振替や期末残高通知代・受取利息・決算整理等の特例ダイレクト振替伝票（ManualJournalEntry）、主要BS科目の期首残高設定＆翌期自動引き継ぎ（繰越自動設定時の編集ロック保護付き）、共通事業年度セレクター（FiscalPeriodSelector / AppSettings.effectiveFiscalEndMonth 完全連動）、閲覧専用12ヶ月通帳ビュー (AnnualLedgerSheet)、実口座残高差額検証、外部会計ソフト互換CSVエクスポート、PL/BS/仕訳帳A4 PDF動的生成（SohoDocumentPreviewPage 連携）、および監査ログ付き年度末繰越ロック・再オープンを備えた統合会計モジュール。
+売上（発生主義・現金主義2段階仕訳・赤伝・貸倒）・経費（法定福利費・固定費含む）・給与・役員報酬（支払完了 paid 仕訳自動合成）・納税モジュールの確定トランザクションからのリアルタイム動的合成（Single Source of Truth）に加え、期末残高通知代・受取利息・減価償却・決算整理等の特例ダイレクト振替伝票（ManualJournalEntry）、主要BS科目の期首残高設定＆翌期自動引き継ぎ（繰越自動設定時の編集ロック保護付き）、共通事業年度セレクター（FiscalPeriodSelector / AppSettings.effectiveFiscalEndMonth 完全連動）、閲覧専用12ヶ月通帳ビュー (AnnualLedgerSheet)、実口座残高差額検証、外部会計ソフト互換CSVエクスポート、PL/BS/仕訳帳A4 PDF動的生成（SohoDocumentPreviewPage 連携）、および監査ログ付き年度末繰越ロック・再オープンを備えた統合会計モジュール。
 
 --------------------------------------------------------------------------------
 
@@ -17,10 +17,13 @@
         *  cancelled（取消済）時は、取消操作日（cancelledAt）付で  **【取消反対仕訳（赤伝）】**  を自動合成（billed 取消は1組、received 取消は2組の反対仕訳）。
         *  badDebt（貸倒済）時は、処理日（cancelledAt）付で  **【貸倒損失仕訳】** （借方：貸倒損失 / 貸方：売掛金）を自動合成。
     *   **経費モジュール (vault_expenses / vault_fixed_costs)** : 会社払い確定、または立替経費の精算消込済（settled）トランザクション。 **社会保険料の会社負担分（法定福利費）も経費・定額固定費側の確定明細から合成** し、会計側での二重合成は行わない。
+    *   **給与・役員報酬モジュール (vault_payroll ※1人法人モード時)** :
+        *  **支払完了 (`PayrollStatus.paid`)** となった給与明細のみを対象とし、支払日（`scheduledPayDate`）基準で自動的に複式簿記仕訳を合成する（`planned` / `reserved` 段階では未確定のため仕訳に含めない）。
+        *  **借方**: 役員報酬（または給料手当）`grossPay` ＋ 役員借入金（立替経費精算分）`reimbursedExpenseTotal`
+        *  **貸方**: 預り金（社会保険料合計 `totalSocialInsurance` ＋ 源泉所得税 `incomeTax` ＋ 住民税 `residentTax` ＋ その他控除 `otherDeductions` − 年調還付額 `yearEndTaxAdjustment` ※徴収時は加算）＋ 普通預金（差引手取支給額 `netPay`）
     *   **納税モジュール (vault_tax_payment)** : 申告書確定日（fiscalClosingDate）の未払計上仕訳および納付完了（isPaid / paidDate 基準）トランザクション。
 *   **特例ダイレクト仕訳 (ManualJournalEntry / vault_accounting)** :
-    *  単独の給与モジュール廃止に伴い、役員報酬・給与の月次支給および源泉所得税・社会保険料預り金の計上仕訳は、本モジュールの特例ダイレクト仕訳（または定型テンプレート）から直接起票する（年末調整モジュールへは年間累計を連携入力）。
-    *  その他、決算期末の銀行残高通知（残高証明書）発行手数料の引き落とし、受取利息、減価償却費、決算整理仕訳など他モジュールに属さない特例取引もダイレクト仕訳（振替伝票）として登録・合成できる。
+    *  決算期末の銀行残高通知（残高証明書）発行手数料の引き落とし、受取利息、減価償却費、決算整理仕訳、給与・年調の個別調整など他モジュールに属さない特例取引をダイレクト仕訳（振替伝票）として登録・合成できる。
 ###### 1.2 共通基盤規則 ＆ 共通ヘルパー・ユーザー識別統制への同調
 *   **3軸カラー統治** : ディープフライトネイビー (0xFF102A43)、フライトオレンジ (0xFFF18F01)、成功グリーン (0xFF2E7D32) を基本配色とし、実残高との差額や決算手続き通知をフライトオレンジで強調する。
 *   **5パターン動的テーマガバナンス** : AppThemePalette.fromMode(settings.themeMode) により、全テーマで表組み・残高数値の可読性を保持する。
@@ -57,11 +60,11 @@
 *   **期首残高（bankOpeningBalance 等）の編集可否ガード（isAutoCarriedOver 連動）** :
     *  前年度の「年度末繰越処理」によって自動生成・引き継ぎされた期首残高（isAutoCarriedOver == true）は、設定画面上では**読み取り専用（編集ロック・ロックアイコン表示）**とし、直接の数値書き換えを禁止する（修正が必要な場合は前年度を管理者権限で再オープンし、再度年度末繰越を実行することで自動更新する）。
     *  初年度や前年度繰越データが未存在の場合（isAutoCarriedOver == false または未設定時）のみ、設定画面から **手動入力・編集が可能** とする。
-*   **年度末繰越時の自動引き継ぎ** : 会計・決算詳細画面（年度末決算画面）の最下部に配置された  **[ 年度末繰越を実行 ]**  ボタン押下時、当期末の各BS科目残高（普通預金・未回収売掛金・未精算役員借入金等）を算出し、翌年度の FiscalYearOpeningBalance（isAutoCarriedOver = true）へ自動生成・引き継ぎする。
+*   **年度末繰越時の自動引き継ぎ** : 会計・決算詳細画面（年度末決算画面）の最下部に配置された  **[ 年度末繰越を実行 ]**  ボタン押下時、当期末の各BS科目残高（普通預金・未回収売掛金・未精算役員借入金・未納預り金等）を算出し、翌年度の FiscalYearOpeningBalance（isAutoCarriedOver = true）へ自動生成・引き継ぎする。
 ###### 3.3 閲覧専用通帳ビュー (AnnualLedgerSheet) ＆ 残高一致検証
 *   **画面遷移導線（会計・決算機能からの一元起動）** : 通帳ビュー（AnnualLedgerSheet）は共通設定画面からは切り離し、 **会計・決算機能セクション（AccountingHomeCard / AccountingDetailPage）からのみ遷移** する導線に統一する。
 *   **完全閲覧専用仕様（Read-Only View）** : 通帳ビューは **データの確認・閲覧専用画面** として設計し、同画面内からのデータ新規登録・金額編集・削除などのデータ更新機能は一切持たせない。
-*   **12ヶ月資金繰り推移表** : 期首普通預金残高 (bankOpeningBalance) を起点とし、決算期に応じた12ヶ月間の月別入金（実際の口座着金額ベース）・出金（特例ダイレクト仕訳の預金入出金含む）・月末推算残高を動的表示する。
+*   **12ヶ月資金繰り推移表** : 期首普通預金残高 (bankOpeningBalance) を起点とし、決算期に応じた12ヶ月間の月別入金（実際の口座着金額ベース）・出金（給与振込出金・特例ダイレクト仕訳の預金入出金含む）・月末推算残高を動的表示する。
 *   **実残高照合 ＆ 差額検証** : 現在の実際の銀行口座残高 (actualBalance) と推算残高の差額をリアルタイム検証し、差額ゼロのとき OK バッジを点灯、差額が存在する場合はフライトオレンジ警告を表示する。
 ###### 3.4 勘定科目マッピング ＆ BS 売掛金・役員借入金対応
 *   **売掛金・源泉徴収・過入金の BS マッピング** :
@@ -69,15 +72,15 @@
     *  着金時に天引きされた源泉徴収税は、個人事業主モード時は  **「事業主貸」** 、1人法人モード時は  **「仮払税金」**  へ自動マッピングする。
     *  明示的過入金登録時の超過額は、BSの負債の部に  **「前受金」**  として自動計上する。
     *  外貨取引（USD）の着金時換算差額は  **「為替差損」 / 「為替差益」**  へ自動計上する。
-*   **個人立替金の BS マッピング** : 経費モジュールで発生した未精算個人立替経費 (isReimbursable == true かつ未精算) は、BS（貸借対照表）の負債の部に  **「役員借入金」** （または未払金）として自動計上する。精算完了時に役員借入金が自動相殺減額される。
+*   **個人立替金の BS マッピング** : 経費モジュールで発生した未精算個人立替経費 (isReimbursable == true かつ未精算) は、BS（貸借対照表）の負債の部に  **「役員借入金」** （または未払金）として自動計上する。給与合算支払（`PayrollStatus.paid`）または個別精算完了時に役員借入金が自動相殺減額される。
 *   **消費税区分の自動判定** :
     *  売上: 明細行の税率区分（課税売上 10% / 軽減 8% / 免税・対象外 0%）に応じた税率別合成
     *  経費: 勘定科目マスタに設定された標準税区分（課税仕入 10% / 8% / 非課税・対象外）
-    *  納税・給与関連: 対象外（非課税）
+    *  給与・納税関連: 対象外（非課税）
     *  特例ダイレクト仕訳: 伝票入力時に選択した税区分（10% / 8% / 非課税・対象外）
 ###### 3.5 外部会計ソフト互換エクスポート・PDF出力 ＆ 監査ログ付き年度末繰越ロック・再オープン
 *   **主要会計ソフト互換 CSV ＆ 帳票PDFプレビュー** : 年間仕訳元帳（動的合成仕訳＋特例ダイレクト仕訳統合済）のエクスポート時、汎用 CSV に加え「弥生会計」「freee」「マネーフォワード クラウド」の仕訳インポート用フォーマット（日付, 借方科目, 借方金額, 貸方科目, 貸方金額, 摘要, 税区分）で出力できる。また、PL・BS・仕訳元帳のA4 PDF出力時は共通プレビュー画面 **SohoDocumentPreviewPage** でプレビュー・印刷・共有を行う。
-*   **年度末繰越ロック (closedFiscalYears)** : 年度末（決算）画面の最下部に配置された  **[ 年度末繰越を実行 ]**  ボタン押下時、該当年度を closedFiscalYears に追加して全業務モジュール（売上・経費・納税）および特例ダイレクト仕訳の該当年度データを完全編集不可として確定ロックし、期末BS残高を翌年度の期首残高（isAutoCarriedOver: true）へ自動引き継ぎする。
+*   **年度末繰越ロック (closedFiscalYears)** : 年度末（決算）画面の最下部に配置された  **[ 年度末繰越を実行 ]**  ボタン押下時、該当年度を closedFiscalYears に追加して全業務モジュール（売上・経費・給与・年調・納税）および特例ダイレクト仕訳の該当年度データを完全編集不可として確定ロックし、期末BS残高を翌年度の期首残高（isAutoCarriedOver: true）へ自動引き継ぎする。
 *   **管理者によるロック解除（再オープン）と監査ログ** :
     *  確定済み年度に税理士指摘や決算修正が生じた場合、admin 権限ユーザーに限り、決算設定画面の [ 確定ロックを解除（再オープン） ] から解除できる。
     *  解除時は誤操作防止の警告ダイアログを表示し、 **解除理由の入力を必須** として FiscalLockAuditLog（操作日時・操作者表示名［UIDではなくユーザーマスタの氏名］・対象年度・解除/再確定アクション・理由）へ不可逆記録する。再オープン後に再度 [ 年度末繰越を実行 ] を行うと、翌年度の期首残高も最新の期末残高で自動再計算・更新される。
@@ -192,7 +195,7 @@ class AccountingSettings implements BaseRecord {
 ~~~
 ~~~dart
 /// 📒 特例ダイレクト仕訳・振替伝票モデル (ManualJournalEntry - BaseRecord V3 準拠)
-/// 用途: 役員報酬・給与振替、期末銀行残高通知手数料、受取利息、減価償却費、決算整理仕訳等の特例入力専用
+/// 用途: 期末銀行残高通知手数料、受取利息、減価償却費、決算整理仕訳等の特例入力専用
 class ManualJournalEntry implements BaseRecord {
   @override
   final String id;                  // 内部UUID (RecordHelper.generateRecordId)
@@ -218,12 +221,12 @@ class ManualJournalEntry implements BaseRecord {
   final bool isDeleted;             // 論理削除フラグ
 
   final DateTime date;              // 仕訳日付 (closedFiscalYears内の日付は選択不可)
-  final String debitAccount;        // 借方科目 (例: 役員報酬, 支払手数料, 普通預金, 減価償却費)
+  final String debitAccount;        // 借方科目 (例: 支払手数料, 普通預金, 減価償却費)
   final double debitAmount;         // 借方金額
-  final String creditAccount;       // 貸方科目 (例: 普通預金, 預り金, 受取利息, 減価償却累計額)
+  final String creditAccount;       // 貸方科目 (例: 普通預金, 受取利息, 減価償却累計額)
   final double creditAmount;        // 貸方金額
   final String taxCategory;         // 消費税区分 ('10%', '8%', '非課税', '対象外')
-  final String description;         // 摘要 (例: 役員報酬支給, 期末残高証明書発行手数料)
+  final String description;         // 摘要 (例: 期末残高証明書発行手数料)
   final bool isClosingAdjustment;   // 決算整理仕訳フラグ
 
   ManualJournalEntry({
@@ -253,14 +256,14 @@ class ManualJournalEntry implements BaseRecord {
 /// 📒 統合仕訳アイテムモデル (LedgerEntry - 動的合成＋特例ダイレクト仕訳統合出力用)
 class LedgerEntry {
   final String id;                  // トランザクションID (複数仕訳時はサフィックス付与)
-  final DateTime date;              // 発生日 / 取引日 / 着金日 / 赤伝取消日
+  final DateTime date;              // 発生日 / 取引日 / 着金日 / 給与支払日 / 赤伝取消日
   final String debitAccount;        // 借方科目
   final double debitAmount;         // 借方金額
   final String creditAccount;       // 貸方科目
   final double creditAmount;        // 貸方金額
   final String description;         // 摘要
   final String taxCategory;         // 消費税区分 (10% / 8% / 非課税 / 対象外)
-  final String sourceModule;        // 発生元 ('sales', 'expense', 'tax', 'manual')
+  final String sourceModule;        // 発生元 ('sales', 'expense', 'payroll', 'tax', 'manual')
   final bool isReversal;            // 赤伝（取消反対仕訳）フラグ
 
   LedgerEntry({
@@ -286,6 +289,6 @@ class LedgerEntry {
 *   **5.2 閲覧専用12ヶ月通帳ビュー (AnnualLedgerSheet)** :
     *  AccountingHomeCard および AccountingDetailPage からのみ遷移する完全閲覧専用シート。期首普通預金残高からの12ヶ月入出金・月末推算残高推移表（Monospace）および実口座残高（actualBalance）入力による差額一致照合バッジを表示。
 *   **5.3 特例ダイレクト仕訳モーダル (ManualJournalSheet)** :
-    *  すりガラスモーダル。過年度ロック（closedFiscalYears）内の日付選択不可ガード付き日付ピッカー、借方・貸方勘定科目選択（役員報酬・預り金等の定型プリセット対応）、金額（貸借一致バリデーション）、消費税区分、摘要、決算整理仕訳トグル、削除時の確認アラート（`SohoConfirmDeleteDialog`）。
+    *  すりガラスモーダル。過年度ロック（closedFiscalYears）内の日付選択不可ガード付き日付ピッカー、借方・貸方勘定科目選択、金額（貸借一致バリデーション）、消費税区分、摘要、決算整理仕訳トグル、削除時の確認アラート（`SohoConfirmDeleteDialog`）。
 *   **5.4 設定画面セクション (AccountingSettingsSection)** :
     *  年度別・主要BS科目期首残高設定（`isAutoCarriedOver == true` 時は読み取り専用ロック表示）、確定完了年度リスト管理（admin 権限時の理由入力必須再オープン機能＋操作者氏名表示の `FiscalLockAuditLog` 履歴表示）。

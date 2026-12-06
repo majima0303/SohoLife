@@ -1,20 +1,21 @@
-import 'package:image_picker/image_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/currency_formatter.dart';
+import '../../core/utils/record_helper.dart';
 import '../../core/vault/receipt_storage_repository.dart';
 import '../../core/widgets/soho_common_widgets.dart';
+import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../settings/settings_provider.dart';
-import 'year_end_tax_calculator.dart';
 import 'year_end_tax_model.dart';
 import 'year_end_tax_provider.dart';
 
-/// 📑 年末調整 源泉徴収簿・控除証明書入力シート (`YearEndTaxEditSheet`)
 class YearEndTaxEditSheet extends ConsumerStatefulWidget {
   final YearEndTaxRecord record;
+
   const YearEndTaxEditSheet({super.key, required this.record});
 
   @override
@@ -23,137 +24,217 @@ class YearEndTaxEditSheet extends ConsumerStatefulWidget {
 }
 
 class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
-  late YearEndTaxRecord _draft;
+  final _picker = ImagePicker();
 
-  late final TextEditingController _otherIncomeCtrl;
-  late final TextEditingController _spouseIncomeCtrl;
-  late final TextEditingController _specialRelIncomeCtrl;
-  late final TextEditingController _otherSocialCtrl;
-  late final TextEditingController _idecoCtrl;
-  late final TextEditingController _newGenLifeCtrl;
-  late final TextEditingController _oldGenLifeCtrl;
-  late final TextEditingController _medLifeCtrl;
-  late final TextEditingController _newPenLifeCtrl;
-  late final TextEditingController _oldPenLifeCtrl;
-  late final TextEditingController _eqInsCtrl;
-  late final TextEditingController _oldLongInsCtrl;
-  late final TextEditingController _loanBalanceCtrl;
-  late final TextEditingController _loanLimitCtrl;
-  late final TextEditingController _prevPayerCtrl;
+  late final TextEditingController _nameCtrl;
   late final TextEditingController _prevGrossCtrl;
   late final TextEditingController _prevSocialCtrl;
   late final TextEditingController _prevTaxCtrl;
-  late final TextEditingController _memoCtrl;
+  late final TextEditingController _prevPayerCtrl;
+
+  late final TextEditingController _lifeGeneralNewCtrl;
+  late final TextEditingController _lifeGeneralOldCtrl;
+  late final TextEditingController _lifeMedicalCtrl;
+  late final TextEditingController _lifePensionNewCtrl;
+  late final TextEditingController _lifePensionOldCtrl;
+  late final TextEditingController _earthquakeCtrl;
+  late final TextEditingController _oldLongTermCtrl;
+  late final TextEditingController _idecoCtrl;
+  late final TextEditingController _otherSocialCtrl;
+
+  late final TextEditingController _spouseIncomeCtrl;
+  late final TextEditingController _specialRelIncomeCtrl;
+  late final TextEditingController _housingBalanceCtrl;
+  late final TextEditingController _housingLimitCtrl;
+  late final TextEditingController _housingCreditCtrl;
+
+  late bool _hasSpouse;
+  late bool _isElderlySpouse;
+  late DisabilityCategory _spouseDisability;
+  late int _generalDepCount;
+  late int _specificDepCount;
+  late int _cohabitingElderlyDepCount;
+  late int _otherElderlyDepCount;
+  late int _under16DepCount;
+  late int _specialRelCount;
+
+  late DisabilityCategory _selfDisability;
+  late bool _isSingleParent;
+  late bool _isWidow;
+  late bool _isWorkingStudent;
+  late int _generalDisabledDepCount;
+  late int _specialDisabledDepCount;
+  late int _cohabitingSpecialDisabledDepCount;
+
+  late HousingLoanCategory _housingLoanCategory;
+  late List<String> _imageIds;
 
   @override
   void initState() {
     super.initState();
-    _draft = widget.record;
-    _otherIncomeCtrl = _numCtrl(_draft.otherIncomeEstimate);
-    _spouseIncomeCtrl = _numCtrl(_draft.spouseEstimatedIncome);
-    _specialRelIncomeCtrl = _numCtrl(_draft.specialRelativeTotalIncome);
-    _otherSocialCtrl = _numCtrl(_draft.otherSocialInsurancePaid);
-    _idecoCtrl = _numCtrl(_draft.idecoPaid);
-    _newGenLifeCtrl = _numCtrl(_draft.generalLifeInsurancePaid);
-    _oldGenLifeCtrl = _numCtrl(_draft.oldGeneralLifeInsurancePaid);
-    _medLifeCtrl = _numCtrl(_draft.medicalCareInsurancePaid);
-    _newPenLifeCtrl = _numCtrl(_draft.pensionInsurancePaid);
-    _oldPenLifeCtrl = _numCtrl(_draft.oldPensionInsurancePaid);
-    _eqInsCtrl = _numCtrl(_draft.earthquakeInsurancePaid);
-    _oldLongInsCtrl = _numCtrl(_draft.oldLongTermDamageInsurancePaid);
-    _loanBalanceCtrl = _numCtrl(_draft.housingLoanYearEndBalance);
-    _loanLimitCtrl = _numCtrl(_draft.housingLoanDeductionLimit);
-    _prevPayerCtrl = TextEditingController(
-      text: _draft.previousJobPayerName ?? '',
+    final r = widget.record;
+    _nameCtrl = TextEditingController(text: r.employeeName);
+    _prevGrossCtrl = TextEditingController(
+      text: r.previousJobGrossIncome.round().toString(),
     );
-    _prevGrossCtrl = _numCtrl(_draft.previousJobGrossIncome);
-    _prevSocialCtrl = _numCtrl(_draft.previousJobSocialInsurance);
-    _prevTaxCtrl = _numCtrl(_draft.previousJobWithheldTax);
-    _memoCtrl = TextEditingController(text: _draft.memo ?? '');
-  }
+    _prevSocialCtrl = TextEditingController(
+      text: r.previousJobSocialInsurance.round().toString(),
+    );
+    _prevTaxCtrl = TextEditingController(
+      text: r.previousJobWithheldTax.round().toString(),
+    );
+    _prevPayerCtrl = TextEditingController(text: r.previousJobPayerName ?? '');
 
-  TextEditingController _numCtrl(double val) =>
-      TextEditingController(text: val > 0 ? CurrencyFormatter.format(val) : '');
+    _lifeGeneralNewCtrl = TextEditingController(
+      text: r.generalLifeInsurancePaid.round().toString(),
+    );
+    _lifeGeneralOldCtrl = TextEditingController(
+      text: r.oldGeneralLifeInsurancePaid.round().toString(),
+    );
+    _lifeMedicalCtrl = TextEditingController(
+      text: r.medicalCareInsurancePaid.round().toString(),
+    );
+    _lifePensionNewCtrl = TextEditingController(
+      text: r.pensionInsurancePaid.round().toString(),
+    );
+    _lifePensionOldCtrl = TextEditingController(
+      text: r.oldPensionInsurancePaid.round().toString(),
+    );
+    _earthquakeCtrl = TextEditingController(
+      text: r.earthquakeInsurancePaid.round().toString(),
+    );
+    _oldLongTermCtrl = TextEditingController(
+      text: r.oldLongTermDamageInsurancePaid.round().toString(),
+    );
+    _idecoCtrl = TextEditingController(text: r.idecoPaid.round().toString());
+    _otherSocialCtrl = TextEditingController(
+      text: r.otherSocialInsurancePaid.round().toString(),
+    );
 
-  void _recalculate() {
-    setState(() {
-      _draft = YearEndTaxCalculator.calculate(
-        _draft.copyWith(
-          otherIncomeEstimate: CurrencyFormatter.parse(_otherIncomeCtrl.text),
-          spouseEstimatedIncome: CurrencyFormatter.parse(
-            _spouseIncomeCtrl.text,
-          ),
-          specialRelativeTotalIncome: CurrencyFormatter.parse(
-            _specialRelIncomeCtrl.text,
-          ),
-          otherSocialInsurancePaid: CurrencyFormatter.parse(
-            _otherSocialCtrl.text,
-          ),
-          idecoPaid: CurrencyFormatter.parse(_idecoCtrl.text),
-          generalLifeInsurancePaid: CurrencyFormatter.parse(
-            _newGenLifeCtrl.text,
-          ),
-          oldGeneralLifeInsurancePaid: CurrencyFormatter.parse(
-            _oldGenLifeCtrl.text,
-          ),
-          medicalCareInsurancePaid: CurrencyFormatter.parse(_medLifeCtrl.text),
-          pensionInsurancePaid: CurrencyFormatter.parse(_newPenLifeCtrl.text),
-          oldPensionInsurancePaid: CurrencyFormatter.parse(
-            _oldPenLifeCtrl.text,
-          ),
-          earthquakeInsurancePaid: CurrencyFormatter.parse(_eqInsCtrl.text),
-          oldLongTermDamageInsurancePaid: CurrencyFormatter.parse(
-            _oldLongInsCtrl.text,
-          ),
-          housingLoanYearEndBalance: CurrencyFormatter.parse(
-            _loanBalanceCtrl.text,
-          ),
-          housingLoanDeductionLimit: CurrencyFormatter.parse(
-            _loanLimitCtrl.text,
-          ),
-          previousJobPayerName: _prevPayerCtrl.text.trim(),
-          previousJobGrossIncome: CurrencyFormatter.parse(_prevGrossCtrl.text),
-          previousJobSocialInsurance: CurrencyFormatter.parse(
-            _prevSocialCtrl.text,
-          ),
-          previousJobWithheldTax: CurrencyFormatter.parse(_prevTaxCtrl.text),
-          memo: _memoCtrl.text.trim(),
-        ),
-      );
-    });
+    _spouseIncomeCtrl = TextEditingController(
+      text: r.spouseEstimatedIncome.round().toString(),
+    );
+    _specialRelIncomeCtrl = TextEditingController(
+      text: r.specialRelativeTotalIncome.round().toString(),
+    );
+    _housingBalanceCtrl = TextEditingController(
+      text: r.housingLoanYearEndBalance.round().toString(),
+    );
+    _housingLimitCtrl = TextEditingController(
+      text: r.housingLoanDeductionLimit.round().toString(),
+    );
+    _housingCreditCtrl = TextEditingController(
+      text: r.housingLoanTaxCredit.round().toString(),
+    );
+
+    _hasSpouse = r.hasSpouse;
+    _isElderlySpouse = r.isElderlySpouse;
+    _spouseDisability = r.spouseDisability;
+    _generalDepCount = r.generalDependentsCount;
+    _specificDepCount = r.specificDependentsCount;
+    _cohabitingElderlyDepCount = r.cohabitingElderlyDependentsCount;
+    _otherElderlyDepCount = r.otherElderlyDependentsCount;
+    _under16DepCount = r.under16DependentsCount;
+    _specialRelCount = r.specialRelativeCount;
+
+    _selfDisability = r.selfDisability;
+    _isSingleParent = r.isSingleParent;
+    _isWidow = r.isWidow;
+    _isWorkingStudent = r.isWorkingStudent;
+    _generalDisabledDepCount = r.generalDisabledDependentsCount;
+    _specialDisabledDepCount = r.specialDisabledDependentsCount;
+    _cohabitingSpecialDisabledDepCount =
+        r.cohabitingSpecialDisabledDependentsCount;
+
+    _housingLoanCategory = r.housingLoanCategory;
+    _imageIds = [...r.certificateImageIds];
   }
 
   @override
   void dispose() {
-    for (final c in [
-      _otherIncomeCtrl,
-      _spouseIncomeCtrl,
-      _specialRelIncomeCtrl,
-      _otherSocialCtrl,
-      _idecoCtrl,
-      _newGenLifeCtrl,
-      _oldGenLifeCtrl,
-      _medLifeCtrl,
-      _newPenLifeCtrl,
-      _oldPenLifeCtrl,
-      _eqInsCtrl,
-      _oldLongInsCtrl,
-      _loanBalanceCtrl,
-      _loanLimitCtrl,
-      _prevPayerCtrl,
-      _prevGrossCtrl,
-      _prevSocialCtrl,
-      _prevTaxCtrl,
-      _memoCtrl,
-    ]) {
-      c.dispose();
-    }
+    _nameCtrl.dispose();
+    _prevGrossCtrl.dispose();
+    _prevSocialCtrl.dispose();
+    _prevTaxCtrl.dispose();
+    _prevPayerCtrl.dispose();
+    _lifeGeneralNewCtrl.dispose();
+    _lifeGeneralOldCtrl.dispose();
+    _lifeMedicalCtrl.dispose();
+    _lifePensionNewCtrl.dispose();
+    _lifePensionOldCtrl.dispose();
+    _earthquakeCtrl.dispose();
+    _oldLongTermCtrl.dispose();
+    _idecoCtrl.dispose();
+    _otherSocialCtrl.dispose();
+    _spouseIncomeCtrl.dispose();
+    _specialRelIncomeCtrl.dispose();
+    _housingBalanceCtrl.dispose();
+    _housingLimitCtrl.dispose();
+    _housingCreditCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _attachCertificate() async {
-    final picker = ImagePicker();
-    final picked = await picker.pickImage(
+  YearEndTaxRecord _buildEditedRecord() {
+    return widget.record.copyWith(
+      employeeName: _nameCtrl.text.trim(),
+      previousJobGrossIncome: CurrencyFormatter.parse(_prevGrossCtrl.text),
+      previousJobSocialInsurance: CurrencyFormatter.parse(_prevSocialCtrl.text),
+      previousJobWithheldTax: CurrencyFormatter.parse(_prevTaxCtrl.text),
+      previousJobPayerName: _prevPayerCtrl.text.trim().isEmpty
+          ? null
+          : _prevPayerCtrl.text.trim(),
+      generalLifeInsurancePaid: CurrencyFormatter.parse(
+        _lifeGeneralNewCtrl.text,
+      ),
+      oldGeneralLifeInsurancePaid: CurrencyFormatter.parse(
+        _lifeGeneralOldCtrl.text,
+      ),
+      medicalCareInsurancePaid: CurrencyFormatter.parse(_lifeMedicalCtrl.text),
+      pensionInsurancePaid: CurrencyFormatter.parse(_lifePensionNewCtrl.text),
+      oldPensionInsurancePaid: CurrencyFormatter.parse(
+        _lifePensionOldCtrl.text,
+      ),
+      earthquakeInsurancePaid: CurrencyFormatter.parse(_earthquakeCtrl.text),
+      oldLongTermDamageInsurancePaid: CurrencyFormatter.parse(
+        _oldLongTermCtrl.text,
+      ),
+      idecoPaid: CurrencyFormatter.parse(_idecoCtrl.text),
+      otherSocialInsurancePaid: CurrencyFormatter.parse(_otherSocialCtrl.text),
+      hasSpouse: _hasSpouse,
+      spouseEstimatedIncome: CurrencyFormatter.parse(_spouseIncomeCtrl.text),
+      isElderlySpouse: _isElderlySpouse,
+      spouseDisability: _spouseDisability,
+      generalDependentsCount: _generalDepCount,
+      specificDependentsCount: _specificDepCount,
+      cohabitingElderlyDependentsCount: _cohabitingElderlyDepCount,
+      otherElderlyDependentsCount: _otherElderlyDepCount,
+      under16DependentsCount: _under16DepCount,
+      specialRelativeCount: _specialRelCount,
+      specialRelativeTotalIncome: CurrencyFormatter.parse(
+        _specialRelIncomeCtrl.text,
+      ),
+      selfDisability: _selfDisability,
+      isSingleParent: _isSingleParent,
+      isWidow: _isWidow,
+      isWorkingStudent: _isWorkingStudent,
+      generalDisabledDependentsCount: _generalDisabledDepCount,
+      specialDisabledDependentsCount: _specialDisabledDepCount,
+      cohabitingSpecialDisabledDependentsCount:
+          _cohabitingSpecialDisabledDepCount,
+      housingLoanCategory: _housingLoanCategory,
+      housingLoanYearEndBalance: CurrencyFormatter.parse(
+        _housingBalanceCtrl.text,
+      ),
+      housingLoanDeductionLimit: CurrencyFormatter.parse(
+        _housingLimitCtrl.text,
+      ),
+      housingLoanTaxCredit: CurrencyFormatter.parse(_housingCreditCtrl.text),
+      certificateImageIds: _imageIds,
+    );
+  }
+
+  Future<void> _pickAndAttachCertificate() async {
+    final picked = await _picker.pickImage(
       source: ImageSource.gallery,
       imageQuality: 85,
     );
@@ -161,19 +242,16 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
     final bytes = await picked.readAsBytes();
 
     final appSettings = ref.read(settingsProvider);
-    final repo = ref.read(receiptStorageRepositoryProvider);
-    final blobId =
-        'yet_${_draft.yearKey}_${DateTime.now().millisecondsSinceEpoch}_${picked.name}';
-    await repo.saveBinary(
+    final storage = ref.read(receiptStorageRepositoryProvider);
+    final blobId = RecordHelper.generateRecordId('cert');
+    await storage.saveBinary(
       tenantId: appSettings.tenantId,
       blobId: blobId,
       bytes: bytes,
     );
     if (!mounted) return;
     setState(() {
-      _draft = _draft.copyWith(
-        certificateImageIds: [..._draft.certificateImageIds, blobId],
-      );
+      _imageIds.add(blobId);
     });
   }
 
@@ -181,11 +259,11 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
   Widget build(BuildContext context) {
     final appSettings = ref.watch(settingsProvider);
     final palette = AppThemePalette.of(context, appSettings.themeMode);
-    final isRefund = _draft.adjustmentAmount >= 0;
+    final notifier = ref.read(yearEndTaxProvider.notifier);
 
     return SohoGlassBottomSheet(
       palette: palette,
-      title: '${_draft.yearKey}年分 源泉徴収簿・控除入力',
+      title: '${widget.record.yearKey}年分 年末調整 控除申告入力',
       bottomBar: Row(
         children: [
           Expanded(
@@ -197,13 +275,10 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
                 ),
               ),
               onPressed: () async {
-                await ref.read(yearEndTaxProvider.notifier).saveDraft(_draft);
+                await notifier.saveDraft(_buildEditedRecord());
                 if (context.mounted) Navigator.pop(context);
               },
-              child: const Text(
-                '下書き保存',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
+              child: const Text('下書き保存'),
             ),
           ),
           const SizedBox(width: 10),
@@ -218,15 +293,13 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
                   borderRadius: BorderRadius.circular(10),
                 ),
               ),
-              icon: const Icon(Icons.check_circle_outline, size: 18),
+              icon: const Icon(Icons.send_rounded, size: 17),
               label: const Text(
-                '入力完了・提出（承認待ちへ）',
+                '入力完了・提出する',
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               onPressed: () async {
-                await ref
-                    .read(yearEndTaxProvider.notifier)
-                    .submitForApproval(_draft);
+                await notifier.submitForApproval(_buildEditedRecord());
                 if (context.mounted) Navigator.pop(context);
               },
             ),
@@ -236,369 +309,354 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // リアルタイム試算カード
+          // 1. 従業員氏名
+          SohoSectionHeader(palette: palette, title: '1. 受給者情報'),
           SohoGroupedCard(
             palette: palette,
-            borderColor: AppColors.flightOrange,
-            borderWidth: 1.2,
-            child: Column(
-              children: [
-                SohoKeyValueRow(
-                  palette: palette,
-                  label: '年調年税額（適用税制 ${_draft.appliedTaxRuleVersion}）',
-                  amount: _draft.calculatedAnnualTax,
-                ),
-                SohoKeyValueRow(
-                  palette: palette,
-                  label: isRefund ? '源泉徴収 超過還付見込' : '源泉徴収 不足追加徴収見込',
-                  amount: _draft.adjustmentAmount,
-                  isEmphasized: true,
-                  showPlusSign: true,
-                  valueColor: isRefund
-                      ? AppColors.successGreen
-                      : AppColors.errorRed,
-                ),
-              ],
+            child: TextField(
+              controller: _nameCtrl,
+              style: TextStyle(color: palette.textPrimary, fontSize: 13.5),
+              decoration: const InputDecoration(
+                labelText: '受給者氏名（源泉徴収票・源泉徴収簿印字）',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
             ),
           ),
-          const SizedBox(height: 14),
-          SohoSectionHeader(
-            palette: palette,
-            title: '1. 本人属性・配偶者・扶養親族（源泉徴収簿欄）',
-          ),
-          SohoGroupedCard(
-            palette: palette,
-            child: Column(
-              children: [
-                if (appSettings.dependentsCount !=
-                    _draft.calculatedTaxDependentsCount)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: SohoLockBanner(
-                      message:
-                          '給与設定の扶養親族数（${appSettings.dependentsCount}人）と源泉徴収簿集計（${_draft.calculatedTaxDependentsCount}人）に差異があります。',
-                    ),
-                  ),
-                _dropdownRow<DisabilityCategory>(
-                  palette: palette,
-                  label: '本人の障害者区分',
-                  value: _draft.selfDisability,
-                  items: DisabilityCategory.values,
-                  itemLabel: (e) => e.label,
-                  onChanged: (v) {
-                    if (v != null) {
-                      _draft = _draft.copyWith(selfDisability: v);
-                      _recalculate();
-                    }
-                  },
-                ),
-                _switchRow(
-                  palette: palette,
-                  label: 'ひとり親に該当（控除35万円）',
-                  value: _draft.isSingleParent,
-                  onChanged: (v) {
-                    _draft = _draft.copyWith(
-                      isSingleParent: v,
-                      isWidow: v ? false : _draft.isWidow,
-                    );
-                    _recalculate();
-                  },
-                ),
-                _switchRow(
-                  palette: palette,
-                  label: '寡婦に該当（控除27万円）',
-                  value: _draft.isWidow,
-                  onChanged: (v) {
-                    _draft = _draft.copyWith(
-                      isWidow: v,
-                      isSingleParent: v ? false : _draft.isSingleParent,
-                    );
-                    _recalculate();
-                  },
-                ),
-                _switchRow(
-                  palette: palette,
-                  label: '勤労学生に該当（控除27万円）',
-                  value: _draft.isWorkingStudent,
-                  onChanged: (v) {
-                    _draft = _draft.copyWith(isWorkingStudent: v);
-                    _recalculate();
-                  },
-                ),
-                Divider(color: palette.border, height: 14),
-                _switchRow(
-                  palette: palette,
-                  label: '配偶者あり',
-                  value: _draft.hasSpouse,
-                  onChanged: (v) {
-                    _draft = _draft.copyWith(hasSpouse: v);
-                    _recalculate();
-                  },
-                ),
-                if (_draft.hasSpouse) ...[
-                  _yenField(palette, '配偶者の合計所得見積額', _spouseIncomeCtrl),
-                  _switchRow(
-                    palette: palette,
-                    label: '老人控除対象配偶者（70歳以上）',
-                    value: _draft.isElderlySpouse,
-                    onChanged: (v) {
-                      _draft = _draft.copyWith(isElderlySpouse: v);
-                      _recalculate();
-                    },
-                  ),
-                  _dropdownRow<DisabilityCategory>(
-                    palette: palette,
-                    label: '配偶者の障害者区分',
-                    value: _draft.spouseDisability,
-                    items: DisabilityCategory.values,
-                    itemLabel: (e) => e.label,
-                    onChanged: (v) {
-                      if (v != null) {
-                        _draft = _draft.copyWith(spouseDisability: v);
-                        _recalculate();
-                      }
-                    },
-                  ),
-                ],
-                Divider(color: palette.border, height: 14),
-                _stepperRow(
-                  palette,
-                  '一般扶養親族（16〜18歳 / 23〜69歳）',
-                  _draft.generalDependentsCount,
-                  (v) => _updateCount(
-                    () => _draft = _draft.copyWith(generalDependentsCount: v),
-                  ),
-                ),
-                _stepperRow(
-                  palette,
-                  '特定扶養親族（19〜22歳・所得58万以下）',
-                  _draft.specificDependentsCount,
-                  (v) => _updateCount(
-                    () => _draft = _draft.copyWith(specificDependentsCount: v),
-                  ),
-                ),
-                _stepperRow(
-                  palette,
-                  '老人扶養親族（同居老親等・70歳以上）',
-                  _draft.cohabitingElderlyDependentsCount,
-                  (v) => _updateCount(
-                    () => _draft = _draft.copyWith(
-                      cohabitingElderlyDependentsCount: v,
-                    ),
-                  ),
-                ),
-                _stepperRow(
-                  palette,
-                  '老人扶養親族（別居その他・70歳以上）',
-                  _draft.otherElderlyDependentsCount,
-                  (v) => _updateCount(
-                    () => _draft = _draft.copyWith(
-                      otherElderlyDependentsCount: v,
-                    ),
-                  ),
-                ),
-                _stepperRow(
-                  palette,
-                  '16歳未満年少扶養親族（徴収簿記載用）',
-                  _draft.under16DependentsCount,
-                  (v) => _updateCount(
-                    () => _draft = _draft.copyWith(under16DependentsCount: v),
-                  ),
-                ),
-                _stepperRow(
-                  palette,
-                  '特定親族特別控除（19〜22歳・58万超〜123万）',
-                  _draft.specialRelativeCount,
-                  (v) => _updateCount(
-                    () => _draft = _draft.copyWith(specialRelativeCount: v),
-                  ),
-                ),
-                if (_draft.specialRelativeCount > 0)
-                  _yenField(
-                    palette,
-                    '特定親族の合計所得見積額（対象者合計）',
-                    _specialRelIncomeCtrl,
-                  ),
-                _stepperRow(
-                  palette,
-                  '扶養親族の障害者（一般）',
-                  _draft.generalDisabledDependentsCount,
-                  (v) => _updateCount(
-                    () => _draft = _draft.copyWith(
-                      generalDisabledDependentsCount: v,
-                    ),
-                  ),
-                ),
-                _stepperRow(
-                  palette,
-                  '扶養親族の障害者（特別）',
-                  _draft.specialDisabledDependentsCount,
-                  (v) => _updateCount(
-                    () => _draft = _draft.copyWith(
-                      specialDisabledDependentsCount: v,
-                    ),
-                  ),
-                ),
-                _stepperRow(
-                  palette,
-                  '扶養親族の障害者（同居特別）',
-                  _draft.cohabitingSpecialDisabledDependentsCount,
-                  (v) => _updateCount(
-                    () => _draft = _draft.copyWith(
-                      cohabitingSpecialDisabledDependentsCount: v,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-          SohoSectionHeader(palette: palette, title: '2. 保険料控除・iDeCo・給与外社会保険料'),
-          SohoGroupedCard(
-            palette: palette,
-            child: Column(
-              children: [
-                _yenField(palette, '給与外社会保険料（国民年金・国保等）', _otherSocialCtrl),
-                _yenField(palette, '小規模企業共済等掛金（iDeCo等）', _idecoCtrl),
-                Divider(color: palette.border, height: 14),
-                _yenField(palette, '一般生命保険料（新契約）', _newGenLifeCtrl),
-                _yenField(palette, '一般生命保険料（旧契約）', _oldGenLifeCtrl),
-                _yenField(palette, '介護医療保険料（新契約）', _medLifeCtrl),
-                _yenField(palette, '個人年金保険料（新契約）', _newPenLifeCtrl),
-                _yenField(palette, '個人年金保険料（旧契約）', _oldPenLifeCtrl),
-                _yenField(palette, '地震保険料', _eqInsCtrl),
-                _yenField(palette, '旧長期損害保険料', _oldLongInsCtrl),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
 
-          SohoSectionHeader(palette: palette, title: '3. 住宅ローン控除 ＆ 前職分源泉徴収票'),
+          // 2. 保険料控除（生命保険・地震保険・iDeCo）
+          SohoSectionHeader(palette: palette, title: '2. 保険料・小規模企業共済等掛金控除'),
           SohoGroupedCard(
             palette: palette,
             child: Column(
               children: [
-                _dropdownRow<HousingLoanCategory>(
-                  palette: palette,
-                  label: '住宅借入金等特別控除区分',
-                  value: _draft.housingLoanCategory,
-                  items: HousingLoanCategory.values,
-                  itemLabel: (e) => e.label,
-                  onChanged: (v) {
-                    if (v != null) {
-                      _draft = _draft.copyWith(housingLoanCategory: v);
-                      _recalculate();
-                    }
-                  },
-                ),
-                _yenField(palette, '住宅ローン年末残高', _loanBalanceCtrl),
-                _yenField(palette, '住宅ローン控除可能額', _loanLimitCtrl),
-                Divider(color: palette.border, height: 14),
-                TextField(
-                  controller: _prevPayerCtrl,
-                  style: TextStyle(color: palette.textPrimary, fontSize: 13),
-                  decoration: InputDecoration(
-                    labelText: '前職の給与支払者名称（中途入社時のみ）',
-                    isDense: true,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                  onChanged: (_) => _recalculate(),
-                ),
+                _yenField(palette, '一般生命保険料（新契約）支払額', _lifeGeneralNewCtrl),
                 const SizedBox(height: 8),
-                _yenField(palette, '前職 支払金額（税込収入）', _prevGrossCtrl),
-                _yenField(palette, '前職 社会保険料等の金額', _prevSocialCtrl),
-                _yenField(palette, '前職 源泉徴収税額', _prevTaxCtrl),
-                _yenField(palette, '給与以外の合計所得見積額', _otherIncomeCtrl),
-                TextField(
-                  controller: _memoCtrl,
-                  style: TextStyle(color: palette.textPrimary, fontSize: 13),
-                  decoration: InputDecoration(
-                    labelText: '備考・摘要メモ',
-                    isDense: true,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                  onChanged: (_) => _recalculate(),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-
-          SohoSectionHeader(
-            palette: palette,
-            title: '4. 控除証明書・前職源泉徴収票の添付（${_draft.certificateImageIds.length}件）',
-          ),
-          SohoGroupedCard(
-            palette: palette,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: _attachCertificate,
-                  icon: const Icon(Icons.upload_file_rounded, size: 18),
-                  label: const Text('控除証明書・源泉徴収票を追加（PDF / 画像）'),
-                ),
-                if (_draft.certificateImageIds.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: _draft.certificateImageIds.map((id) {
-                      return Chip(
-                        label: Text(id, style: const TextStyle(fontSize: 10)),
-                        onDeleted: () {
-                          setState(() {
-                            _draft = _draft.copyWith(
-                              certificateImageIds: _draft.certificateImageIds
-                                  .where((e) => e != id)
-                                  .toList(),
-                            );
-                          });
-                        },
-                      );
-                    }).toList(),
-                  ),
-                ],
+                _yenField(palette, '一般生命保険料（旧契約）支払額', _lifeGeneralOldCtrl),
+                const SizedBox(height: 8),
+                _yenField(palette, '介護医療保険料 支払額', _lifeMedicalCtrl),
+                const SizedBox(height: 8),
+                _yenField(palette, '個人年金保険料（新契約）支払額', _lifePensionNewCtrl),
+                const SizedBox(height: 8),
+                _yenField(palette, '個人年金保険料（旧契約）支払額', _lifePensionOldCtrl),
+                const SizedBox(height: 8),
+                _yenField(palette, '地震保険料 支払額', _earthquakeCtrl),
+                const SizedBox(height: 8),
+                _yenField(palette, '旧長期損害保険料 支払額', _oldLongTermCtrl),
+                const SizedBox(height: 8),
+                _yenField(palette, 'iDeCo・小規模企業共済等掛金', _idecoCtrl),
+                const SizedBox(height: 8),
+                _yenField(palette, '給与天引外の国民年金・国民健康保険料', _otherSocialCtrl),
               ],
             ),
           ),
           const SizedBox(height: 12),
-        ],
-      ),
-    );
-  }
-
-  void _updateCount(VoidCallback fn) {
-    fn();
-    _recalculate();
-  }
-
-  Widget _switchRow({
-    required AppThemePalette palette,
-    required String label,
-    required bool value,
-    required ValueChanged<bool> onChanged,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: TextStyle(color: palette.textPrimary, fontSize: 12.5),
+          // 3. 配偶者・扶養親族・特定親族特別控除（令和7年税制改正対応）
+          SohoSectionHeader(
+            palette: palette,
+            title: '3. 配偶者・扶養親族・特定親族（19〜22歳）',
+          ),
+          SohoGroupedCard(
+            palette: palette,
+            child: Column(
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      '控除対象配偶者の有無',
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 13,
+                      ),
+                    ),
+                    CupertinoSwitch(
+                      value: _hasSpouse,
+                      activeTrackColor: AppColors.flightOrange,
+                      onChanged: (v) => setState(() => _hasSpouse = v),
+                    ),
+                  ],
+                ),
+                if (_hasSpouse) ...[
+                  const SizedBox(height: 8),
+                  _yenField(palette, '配偶者の本年中の合計所得金額見積額', _spouseIncomeCtrl),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        '老人控除対象配偶者（70歳以上）',
+                        style: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 12,
+                        ),
+                      ),
+                      CupertinoSwitch(
+                        value: _isElderlySpouse,
+                        activeTrackColor: AppColors.flightOrange,
+                        onChanged: (v) => setState(() => _isElderlySpouse = v),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  DropdownButtonFormField<DisabilityCategory>(
+                    key: ValueKey('spouse_dis_${_spouseDisability.code}'),
+                    initialValue: _spouseDisability,
+                    decoration: const InputDecoration(
+                      labelText: '配偶者の障害者区分',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                    items: DisabilityCategory.values
+                        .map(
+                          (d) => DropdownMenuItem(
+                            value: d,
+                            child: Text(
+                              d.label,
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (val) {
+                      if (val != null) {
+                        setState(() => _spouseDisability = val);
+                      }
+                    },
+                  ),
+                ],
+                Divider(color: palette.border, height: 16),
+                _counterRow(
+                  palette,
+                  '一般の控除対象扶養親族（16歳以上）',
+                  _generalDepCount,
+                  (v) => setState(() => _generalDepCount = v),
+                ),
+                _counterRow(
+                  palette,
+                  '特定扶養親族（19〜22歳・所得58万円以下）',
+                  _specificDepCount,
+                  (v) => setState(() => _specificDepCount = v),
+                ),
+                _counterRow(
+                  palette,
+                  '特定親族特別控除対象（19〜22歳・所得58万超〜123万以下）',
+                  _specialRelCount,
+                  (v) => setState(() => _specialRelCount = v),
+                ),
+                if (_specialRelCount > 0) ...[
+                  const SizedBox(height: 6),
+                  _yenField(palette, '特定親族の合計所得金額（合計）', _specialRelIncomeCtrl),
+                  const SizedBox(height: 6),
+                ],
+                _counterRow(
+                  palette,
+                  '同居老親等（70歳以上・同居）',
+                  _cohabitingElderlyDepCount,
+                  (v) => setState(() => _cohabitingElderlyDepCount = v),
+                ),
+                _counterRow(
+                  palette,
+                  'その他老人扶養親族（70歳以上・別居）',
+                  _otherElderlyDepCount,
+                  (v) => setState(() => _otherElderlyDepCount = v),
+                ),
+                _counterRow(
+                  palette,
+                  '16歳未満の年少扶養親族（住民税非課税枠用）',
+                  _under16DepCount,
+                  (v) => setState(() => _under16DepCount = v),
+                ),
+              ],
             ),
           ),
-          CupertinoSwitch(
-            value: value,
-            activeTrackColor: AppColors.flightOrange,
-            onChanged: onChanged,
+          const SizedBox(height: 12),
+          // 4. 本人の人的控除（ひとり親・寡婦・勤労学生・障害者）
+          SohoSectionHeader(palette: palette, title: '4. 本人・家族の人的控除'),
+          SohoGroupedCard(
+            palette: palette,
+            child: Column(
+              children: [
+                DropdownButtonFormField<DisabilityCategory>(
+                  key: ValueKey('self_dis_${_selfDisability.code}'),
+                  initialValue: _selfDisability,
+                  decoration: const InputDecoration(
+                    labelText: '本人の障害者区分',
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
+                  items: DisabilityCategory.values
+                      .map(
+                        (d) => DropdownMenuItem(
+                          value: d,
+                          child: Text(
+                            d.label,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (val) {
+                    if (val != null) setState(() => _selfDisability = val);
+                  },
+                ),
+                const SizedBox(height: 6),
+                _switchRow(
+                  palette,
+                  'ひとり親に該当',
+                  _isSingleParent,
+                  (v) => setState(() => _isSingleParent = v),
+                ),
+                _switchRow(
+                  palette,
+                  '寡婦に該当',
+                  _isWidow,
+                  (v) => setState(() => _isWidow = v),
+                ),
+                _switchRow(
+                  palette,
+                  '勤労学生に該当',
+                  _isWorkingStudent,
+                  (v) => setState(() => _isWorkingStudent = v),
+                ),
+                Divider(color: palette.border, height: 14),
+                _counterRow(
+                  palette,
+                  '一般障害者（扶養親族）の人数',
+                  _generalDisabledDepCount,
+                  (v) => setState(() => _generalDisabledDepCount = v),
+                ),
+                _counterRow(
+                  palette,
+                  '特別障害者（扶養親族）の人数',
+                  _specialDisabledDepCount,
+                  (v) => setState(() => _specialDisabledDepCount = v),
+                ),
+                _counterRow(
+                  palette,
+                  '同居特別障害者（扶養親族）の人数',
+                  _cohabitingSpecialDisabledDepCount,
+                  (v) => setState(() => _cohabitingSpecialDisabledDepCount = v),
+                ),
+              ],
+            ),
           ),
+          const SizedBox(height: 12),
+
+          // 5. 住宅借入金等特別控除 ＆ 中途入社前職源泉徴収票合算
+          SohoSectionHeader(palette: palette, title: '5. 住宅ローン控除・前職源泉徴収票合算'),
+          SohoGroupedCard(
+            palette: palette,
+            child: Column(
+              children: [
+                DropdownButtonFormField<HousingLoanCategory>(
+                  key: ValueKey('housing_cat_${_housingLoanCategory.code}'),
+                  initialValue: _housingLoanCategory,
+                  decoration: const InputDecoration(
+                    labelText: '住宅借入金等特別控除区分',
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
+                  items: HousingLoanCategory.values
+                      .map(
+                        (c) => DropdownMenuItem(
+                          value: c,
+                          child: Text(
+                            c.label,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (val) {
+                    if (val != null) {
+                      setState(() => _housingLoanCategory = val);
+                    }
+                  },
+                ),
+                const SizedBox(height: 8),
+                _yenField(palette, '住宅借入金等 年末残高', _housingBalanceCtrl),
+                const SizedBox(height: 8),
+                _yenField(palette, '住宅借入金等特別控除限度額', _housingLimitCtrl),
+                const SizedBox(height: 8),
+                _yenField(
+                  palette,
+                  '住宅借入金等特別控除額（2年目以降証明書額）',
+                  _housingCreditCtrl,
+                ),
+                Divider(color: palette.border, height: 16),
+                TextField(
+                  controller: _prevPayerCtrl,
+                  style: TextStyle(color: palette.textPrimary, fontSize: 13),
+                  decoration: const InputDecoration(
+                    labelText: '前職の会社名・支払者名称（中途入社時）',
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                _yenField(palette, '前職 支払金額（税込年収）', _prevGrossCtrl),
+                const SizedBox(height: 8),
+                _yenField(palette, '前職 社会保険料等の金額', _prevSocialCtrl),
+                const SizedBox(height: 8),
+                _yenField(palette, '前職 源泉徴収税額', _prevTaxCtrl),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          // 6. 控除証明書・前職源泉徴収票の添付
+          SohoSectionHeader(
+            palette: palette,
+            title: '6. 控除証明書・源泉徴収票の添付（${_imageIds.length}件）',
+            trailing: TextButton.icon(
+              onPressed: _pickAndAttachCertificate,
+              icon: const Icon(Icons.attach_file_rounded, size: 16),
+              label: const Text('証明書を追加', style: TextStyle(fontSize: 12)),
+            ),
+          ),
+          if (_imageIds.isNotEmpty)
+            SohoGroupedCard(
+              palette: palette,
+              child: Column(
+                children: _imageIds.asMap().entries.map((entry) {
+                  final idx = entry.key;
+                  return ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(
+                      Icons.description_outlined,
+                      color: AppColors.flightOrange,
+                    ),
+                    title: Text(
+                      '添付証明書 #${idx + 1}',
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 12,
+                      ),
+                    ),
+                    trailing: IconButton(
+                      icon: const Icon(
+                        Icons.delete_outline,
+                        color: AppColors.errorRed,
+                        size: 18,
+                      ),
+                      onPressed: () async {
+                        final ok = await SohoConfirmDeleteDialog.show(
+                          context,
+                          title: '添付証明書の削除',
+                          itemName: '添付証明書 #${idx + 1}',
+                          message: 'この控除証明書の添付を解除しますか？',
+                        );
+                        if (ok) {
+                          setState(() => _imageIds.removeAt(idx));
+                        }
+                      },
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+          const SizedBox(height: 20),
         ],
       ),
     );
@@ -607,116 +665,92 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
   Widget _yenField(
     AppThemePalette palette,
     String label,
-    TextEditingController controller,
+    TextEditingController ctrl,
   ) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: TextStyle(color: palette.textSecondary, fontSize: 12),
-            ),
-          ),
-          SizedBox(
-            width: 140,
-            child: TextField(
-              controller: controller,
-              keyboardType: TextInputType.number,
-              inputFormatters: [CurrencyFormatter.inputFormatter()],
-              textAlign: TextAlign.right,
-              style: TextStyle(
-                color: palette.textPrimary,
-                fontFamily: 'Monospace',
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-              ),
-              decoration: InputDecoration(
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 7,
-                ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-              onChanged: (_) => _recalculate(),
-            ),
-          ),
-        ],
+    return TextField(
+      controller: ctrl,
+      keyboardType: TextInputType.number,
+      inputFormatters: [CurrencyFormatter.inputFormatter()],
+      textAlign: TextAlign.right,
+      onTap: () {
+        ctrl.selection = TextSelection(
+          baseOffset: 0,
+          extentOffset: ctrl.text.length,
+        );
+      },
+      style: TextStyle(
+        color: palette.textPrimary,
+        fontFamily: 'Monospace',
+        fontWeight: FontWeight.bold,
+        fontSize: 13,
+      ),
+      decoration: InputDecoration(
+        labelText: label,
+        suffixText: '円',
+        isDense: true,
+        border: const OutlineInputBorder(),
       ),
     );
   }
 
-  Widget _stepperRow(
+  Widget _switchRow(
+    AppThemePalette palette,
+    String label,
+    bool value,
+    ValueChanged<bool> onChanged,
+  ) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(
+          label,
+          style: TextStyle(color: palette.textPrimary, fontSize: 12.5),
+        ),
+        CupertinoSwitch(
+          value: value,
+          activeTrackColor: AppColors.flightOrange,
+          onChanged: onChanged,
+        ),
+      ],
+    );
+  }
+
+  Widget _counterRow(
     AppThemePalette palette,
     String label,
     int value,
     ValueChanged<int> onChanged,
   ) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: TextStyle(color: palette.textPrimary, fontSize: 12),
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(color: palette.textPrimary, fontSize: 12),
+          ),
+        ),
+        Row(
+          children: [
+            IconButton(
+              icon: const Icon(Icons.remove_circle_outline, size: 19),
+              onPressed: value > 0 ? () => onChanged(value - 1) : null,
             ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.remove_circle_outline, size: 19),
-            onPressed: value > 0 ? () => onChanged(value - 1) : null,
-          ),
-          SizedBox(
-            width: 24,
-            child: Text(
-              '$value',
-              textAlign: TextAlign.center,
+            Text(
+              '$value人',
               style: TextStyle(
                 color: palette.textPrimary,
                 fontWeight: FontWeight.bold,
+                fontFamily: 'Monospace',
               ),
             ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.add_circle_outline, size: 19),
-            onPressed: () => onChanged(value + 1),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _dropdownRow<T>({
-    required AppThemePalette palette,
-    required String label,
-    required T value,
-    required List<T> items,
-    required String Function(T) itemLabel,
-    required ValueChanged<T?> onChanged,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: DropdownButtonFormField<T>(
-        value: value,
-        dropdownColor: palette.card,
-        style: TextStyle(color: palette.textPrimary, fontSize: 12.5),
-        decoration: InputDecoration(
-          labelText: label,
-          isDense: true,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+            IconButton(
+              icon: const Icon(Icons.add_circle_outline, size: 19),
+              onPressed: () => onChanged(value + 1),
+            ),
+          ],
         ),
-        items: items
-            .map(
-              (e) => DropdownMenuItem<T>(value: e, child: Text(itemLabel(e))),
-            )
-            .toList(),
-        onChanged: onChanged,
-      ),
+      ],
     );
   }
 }

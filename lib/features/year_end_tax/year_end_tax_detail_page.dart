@@ -1,17 +1,23 @@
-import 'package:flutter/material.dart';
+import 'dart:typed_data';
+import 'dart:ui';
+
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
+import '../../core/vault/receipt_storage_repository.dart';
 import '../../core/widgets/soho_common_widgets.dart';
+import '../accounting/accounting_provider.dart';
 import '../payroll/payroll_provider.dart';
 import '../settings/settings_provider.dart';
 import 'year_end_tax_edit_sheet.dart';
 import 'year_end_tax_model.dart';
 import 'year_end_tax_pdf_generator.dart';
 import 'year_end_tax_provider.dart';
-import '../../core/presentation/soho_document_preview_page.dart';
 
 class YearEndTaxDetailPage extends ConsumerStatefulWidget {
   const YearEndTaxDetailPage({super.key});
@@ -38,6 +44,7 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
     final state = ref.watch(yearEndTaxProvider);
     final notifier = ref.read(yearEndTaxProvider.notifier);
     final payrollState = ref.watch(payrollProvider);
+    final accSettings = ref.watch(accountingSettingsProvider);
     final record = state.activeRecord;
 
     if (record == null) {
@@ -53,6 +60,11 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
     }
 
     final isRefund = record.adjustmentAmount >= 0;
+    final isClosedYear = BusinessDayHelper.isClosedFiscalYear(
+      targetDate: DateTime(state.selectedYear, 12, 31),
+      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
+      closedFiscalYears: accSettings.closedFiscalYears,
+    );
 
     return Scaffold(
       backgroundColor: palette.background,
@@ -328,6 +340,10 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
                 ),
               ],
             ),
+          ] else if (isClosedYear) ...[
+            const SohoLockBanner(
+              message: '会計モジュールで年度末繰越が確定済みの年度のため、ロック解除・再年調はできません。',
+            ),
           ] else ...[
             SizedBox(
               width: double.infinity,
@@ -341,8 +357,16 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
                 icon: const Icon(Icons.lock_open_rounded, size: 17),
                 label: const Text('確定内容を修正する（ロック解除・再年調）'),
                 onPressed: () async {
-                  await notifier.unlockForReAdjustment(record);
-                  if (context.mounted) {
+                  final err = await notifier.unlockForReAdjustment(record);
+                  if (!context.mounted) return;
+                  if (err != null) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(err),
+                        backgroundColor: AppColors.errorRed,
+                      ),
+                    );
+                  } else {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
                         content: Text('再年調モードでロックを解除しました（差額は翌年1月給与へ還流されます）'),
@@ -354,7 +378,6 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
             ),
           ],
           const SizedBox(height: 12),
-
           // 帳票PDF出力ボタン（源泉徴収票 / 源泉徴収簿）
           Row(
             children: [
@@ -380,11 +403,23 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
                         builder: (_) => SohoDocumentPreviewPage(
                           title: '給与所得の源泉徴収票_${state.selectedYear}年分',
                           pdfFileName: '源泉徴収票_${state.selectedYear}年分.pdf',
-                          buildPdf: (_) =>
-                              YearEndTaxPdfGenerator.generateWithholdingSlipPdf(
-                                record: record,
-                                settings: appSettings,
-                              ),
+                          buildPdf: (_) async {
+                            Uint8List? sealBytes;
+                            final sealId = appSettings.companySealId;
+                            if (sealId != null && sealId.isNotEmpty) {
+                              sealBytes = await ref
+                                  .read(receiptStorageRepositoryProvider)
+                                  .loadBinary(
+                                    tenantId: appSettings.tenantId,
+                                    blobId: sealId,
+                                  );
+                            }
+                            return YearEndTaxPdfGenerator.generateWithholdingSlipPdf(
+                              record: record,
+                              settings: appSettings,
+                              sealImageBytes: sealBytes,
+                            );
+                          },
                         ),
                       ),
                     );
@@ -422,12 +457,24 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
                         builder: (_) => SohoDocumentPreviewPage(
                           title: '源泉徴収簿_${state.selectedYear}年分',
                           pdfFileName: '源泉徴収簿_${state.selectedYear}年分.pdf',
-                          buildPdf: (_) =>
-                              YearEndTaxPdfGenerator.generateWithholdingLedgerPdf(
-                                record: record,
-                                yearlyPayrolls: yearlyPayrolls,
-                                settings: appSettings,
-                              ),
+                          buildPdf: (_) async {
+                            Uint8List? sealBytes;
+                            final sealId = appSettings.companySealId;
+                            if (sealId != null && sealId.isNotEmpty) {
+                              sealBytes = await ref
+                                  .read(receiptStorageRepositoryProvider)
+                                  .loadBinary(
+                                    tenantId: appSettings.tenantId,
+                                    blobId: sealId,
+                                  );
+                            }
+                            return YearEndTaxPdfGenerator.generateWithholdingLedgerPdf(
+                              record: record,
+                              yearlyPayrolls: yearlyPayrolls,
+                              settings: appSettings,
+                              sealImageBytes: sealBytes,
+                            );
+                          },
                         ),
                       ),
                     );
@@ -462,29 +509,32 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
     final ctrl = TextEditingController();
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('年末調整の差し戻し'),
-        content: TextField(
-          controller: ctrl,
-          decoration: const InputDecoration(
-            labelText: '差し戻し理由（控除証明書の不備など）',
-            border: OutlineInputBorder(),
+      builder: (ctx) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+        child: AlertDialog(
+          title: const Text('年末調整の差し戻し'),
+          content: TextField(
+            controller: ctrl,
+            decoration: const InputDecoration(
+              labelText: '差し戻し理由（控除証明書の不備など）',
+              border: OutlineInputBorder(),
+            ),
+            maxLines: 2,
           ),
-          maxLines: 2,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('キャンセル'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                await notifier.rejectRecord(record, ctrl.text.trim());
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
+              child: const Text('差し戻す'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('キャンセル'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              await notifier.rejectRecord(record, ctrl.text.trim());
-              if (ctx.mounted) Navigator.pop(ctx);
-            },
-            child: const Text('差し戻す'),
-          ),
-        ],
       ),
     );
   }

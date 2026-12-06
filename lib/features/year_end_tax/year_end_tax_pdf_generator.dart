@@ -1,9 +1,9 @@
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:printing/printing.dart';
 
 import '../payroll/payroll_model.dart';
 import '../settings/settings_provider.dart';
@@ -14,8 +14,12 @@ class YearEndTaxPdfGenerator {
   static final NumberFormat _yenFmt = NumberFormat('#,###');
 
   static Future<pw.ThemeData> _loadJapaneseTheme() async {
-    final regularFont = await PdfGoogleFonts.notoSansJPRegular();
-    final boldFont = await PdfGoogleFonts.notoSansJPBold();
+    final regularData = await rootBundle.load(
+      'assets/fonts/NotoSansJP-Regular.ttf',
+    );
+    final boldData = await rootBundle.load('assets/fonts/NotoSansJP-Bold.ttf');
+    final regularFont = pw.Font.ttf(regularData);
+    final boldFont = pw.Font.ttf(boldData);
     return pw.ThemeData.withFont(base: regularFont, bold: boldFont);
   }
 
@@ -25,6 +29,7 @@ class YearEndTaxPdfGenerator {
   static Future<Uint8List> generateWithholdingSlipPdf({
     required YearEndTaxRecord record,
     required AppSettings settings,
+    Uint8List? sealImageBytes,
   }) async {
     final theme = await _loadJapaneseTheme();
     final pdf = pw.Document(theme: theme);
@@ -153,7 +158,7 @@ class YearEndTaxPdfGenerator {
                 ),
               ]),
               pw.SizedBox(height: 14),
-              _buildPayerFooter(settings),
+              _buildPayerFooter(settings, sealImageBytes: sealImageBytes),
             ],
           );
         },
@@ -167,6 +172,7 @@ class YearEndTaxPdfGenerator {
     required YearEndTaxRecord record,
     required List<PayrollRecord> yearlyPayrolls,
     required AppSettings settings,
+    Uint8List? sealImageBytes,
   }) async {
     final theme = await _loadJapaneseTheme();
     final pdf = pw.Document(theme: theme);
@@ -330,7 +336,7 @@ class YearEndTaxPdfGenerator {
                 ),
               ]),
               pw.SizedBox(height: 10),
-              _buildPayerFooter(settings),
+              _buildPayerFooter(settings, sealImageBytes: sealImageBytes),
             ],
           );
         },
@@ -385,28 +391,62 @@ class YearEndTaxPdfGenerator {
     );
   }
 
-  static pw.Widget _buildPayerFooter(AppSettings settings) {
+  static pw.Widget _buildPayerFooter(
+    AppSettings settings, {
+    Uint8List? sealImageBytes,
+  }) {
+    final hasSeal = sealImageBytes != null && sealImageBytes.isNotEmpty;
     return pw.Container(
       padding: const pw.EdgeInsets.all(8),
       decoration: pw.BoxDecoration(
         border: pw.Border.all(color: PdfColors.grey600, width: 0.7),
       ),
-      child: pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.start,
+      child: pw.Row(
+        crossAxisAlignment: pw.CrossAxisAlignment.center,
         children: [
-          pw.Text(
-            '給与支払者（徴収義務者）',
-            style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700),
+          pw.Expanded(
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text(
+                  '給与支払者（徴収義務者）',
+                  style: const pw.TextStyle(
+                    fontSize: 8,
+                    color: PdfColors.grey700,
+                  ),
+                ),
+                pw.SizedBox(height: 3),
+                pw.Text(
+                  '住所・所在地: ${settings.postalCode.isNotEmpty ? "〒${settings.postalCode} " : ""}${settings.address}',
+                  style: const pw.TextStyle(fontSize: 8.5),
+                ),
+                if (settings.phoneNumber.isNotEmpty)
+                  pw.Text(
+                    '電話番号: ${settings.phoneNumber}',
+                    style: const pw.TextStyle(fontSize: 8.5),
+                  ),
+                pw.Text(
+                  '名称・氏名: ${settings.companyName}　受給者: ${settings.employeeName}',
+                  style: pw.TextStyle(
+                    fontSize: 9,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
           ),
-          pw.SizedBox(height: 3),
-          pw.Text(
-            '住所・所在地: ${settings.postalCode.isNotEmpty ? "〒${settings.postalCode} " : ""}${settings.address}',
-            style: const pw.TextStyle(fontSize: 8.5),
-          ),
-          pw.Text(
-            '名称・氏名: ${settings.companyName}　受給者: ${settings.employeeName}',
-            style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold),
-          ),
+          if (hasSeal) ...[
+            pw.SizedBox(width: 12),
+            pw.Container(
+              width: 44,
+              height: 44,
+              alignment: pw.Alignment.center,
+              child: pw.Image(
+                pw.MemoryImage(sealImageBytes),
+                fit: pw.BoxFit.contain,
+              ),
+            ),
+          ],
         ],
       ),
     );

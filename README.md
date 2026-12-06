@@ -1,17 +1,47 @@
-# soho_life
+# ✈️ SOHO LIFE
 
-A new Flutter project.
+**1人法人・個人事業主のためのプラグイン型コックピット業務・会計統合システム**
 
-## Getting Started
+SOHO LIFE は、日々の勤怠打刻・経費精算・販売請求・給与計算から、リアルタイムの複式簿記合成、年末調整、納税スケジュール管理までをカレンダー起点で一元化するマルチプラットフォーム対応（iOS / Android / Windows / macOS）Flutter アプリケーションです。
 
-This project is a starting point for a Flutter application.
+---
 
-A few resources to get you started if this is your first Flutter project:
+## 🌟 主な特徴
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+* **プラグイン型コックピット UI（Feature-First × Riverpod）**:
+  7つの業務モジュールを独立開発・着脱可能。未完了タスク（打刻漏れ・未精算経費・入金遅延・残高不一致・納税/年調期限）は起動時にホーム画面最上部へ自動ピン留め＆フライトオレンジで強調されます。
+* **運営形態（1人法人 vs 個人事業主）の自動切替**:
+  設定ひとつで決算月ロック、給与・年末調整モジュールの表示/非表示、立替精算フロー、対象税目スケジュールが自動最適化されます。
+* **Single Source of Truth（リアルタイム複式簿記合成）**:
+  売上・経費・給与・納税の確定データから仕訳元帳・P/L・B/S・12ヶ月通帳ビューを自動合成し、二重入力を排除します。
+* **電子帳簿保存法（電帳法）・インボイス制度完全対応**:
+  T+13桁インボイス番号監査、適格請求書・見積書・源泉徴収票のオフラインA4 PDF生成、確定後データの不可逆監査ログ（`auditLogs`）および過去版PDF再現に対応しています。
+* **完全オフラインファースト ＆ 安全なデータ管理**:
+  外部サーバー不要。9領域 Vault と分離バイナリストレージ（証憑画像/PDF・自社印影PNG）に保存し、先祖返り防止ガード付き統合JSONバックアップに対応します。
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+---
+
+## 📦 モジュール構成（全7フェーズ）
+
+|    Phase    | モジュール              | ディレクトリ                 | 主な機能                                                                                  |
+| :---------: | :---------------------- | :--------------------------- | :---------------------------------------------------------------------------------------- |
+|  **Core**   | 共通基盤・テーマ・Vault | `lib/core/`                  | 5パターン動的テーマ、9領域Vault＋バイナリ分離、営業日/税端数ヘルパー、共通PDFプレビュー   |
+| **Phase 1** | 📌 勤怠管理              | `lib/features/attendance/`   | 1日1レコード予実管理、0.1h/0.5h丸め、GPS打刻、平日一括予定登録、案件別工数配分            |
+| **Phase 2** | 📸 経費・固定費管理      | `lib/features/expense/`      | 定額固定費さかのぼり起票、4段階精算ステータス、電帳法監査ログ、連続入力保持               |
+| **Phase 3** | 👔 給与・役員報酬管理    | `lib/features/payroll/`      | 12ヶ月タイムライン、営業日前倒し補正、未精算立替経費の一括消込、給与明細PDF               |
+| **Phase 4** | 💰 販売・売上入金管理    | `lib/features/sales/`        | 6ステータス管理、発生/現金2段階仕訳、赤伝取消、1:N見積請求連携、適格請求書PDF             |
+| **Phase 5** | 📒 会計・決算            | `lib/features/accounting/`   | SSOT仕訳合成、特例ダイレクト仕訳、BS期首残高繰越ロック、閲覧専用通帳ビュー、会計ソフトCSV |
+| **Phase 6** | 📑 年末調整              | `lib/features/year_end_tax/` | 暦年1〜12月集計、税制改正追従テーブル、12月/翌1月還流、源泉徴収票・源泉徴収簿PDF          |
+| **Phase 7** | 🏛️ 納税管理              | `lib/features/tax_payment/`  | 運営形態別スケジュール、休日後ろ倒し補正、仮算出vs申告確定額乖離管理、2段階仕訳           |
+
+---
+
+## 🎨 デザインシステム（5パターンテーマ）
+
+Apple HIG（Inset Grouped カード・すりガラス `BackdropFilter`・等幅フォント Monospace）とコックピットカラー統治（ディープフライトネイビー `0xFF102A43` / フライトオレンジ `0xFFF18F01` / 成功グリーン `0xFF2E7D32`）を採用し、設定画面から以下の5テーマを切り替え可能です。
+
+1. `system`（OSシステム追従）
+2. `navy`（ディープネイビー / 標準）
+3. `oled`（漆黒 OLED Black）
+4. `slate`（スレートグレー）
+5. `light`（クリーンライト）

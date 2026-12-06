@@ -1,76 +1,109 @@
 ### SOHO LIFE 仕様書 08：納税モジュール確定仕様書 (`spec_tax_payment-v4.md`)
-* ※前提となる共通基盤規則（3軸カラー統治、5パターン動的テーマ `AppThemePalette`、iOS風UI・Inset Grouped・すりガラス規則、9領域Vault仕様、BaseRecord V3メタデータ規約、論理削除、設定画面一元管理型OSローカル通知基盤、先祖返り防止バックアップ）は `spec_core-v5.md` を参照のこと。
+* ※前提となる共通基盤規則（3軸カラー統治、5パターン動的テーマ `AppThemePalette`、iOS風UI・Inset Grouped・すりガラス規則、8領域Vault仕様、BaseRecord V3メタデータ規約、論理削除、設定画面一元管理型OSローカル通知基盤、先祖返り防止バックアップ）は `spec_core-v5.md` を参照のこと。
 
 ---
 
 ###### 🏛️ 納税モジュール (`features/tax_payment/`) 【Phase 7 確定仕様】
-運営形態（1人法人 vs 個人事業主）に応じた税目・納付スケジュールの自動生成、`holiday_jp` 連動による法定納付期限の土日祝「後ろ倒し（翌営業日）」自動補正、源泉所得税納期特例（7/10・翌1/20）および中間納付・予定納税対応、システム仮算出税額（資金引当用参考値） vs 申告書確定税額（通帳完全一致用）の乖離表示、中間納付・決算未払計上・翌期納付の2段階複式簿記仕訳合成、および設定画面カスタマイズ可能な納税リマインド通知を備えた完全独立モジュール。
+運営形態（1人法人 vs 個人事業主）に応じた**「中間納税・予定納税 ➔ 期末・確定納税」の2段階前提**の税目・納付スケジュール自動生成、前年度確定税額に基づく中間納税の自動判定・算出（対象外時は「該当なし」選択によるグレーアウト表示）、**所得金額800万円を境目とする法人2段階税率（軽減税率・本則税率）および個人超過累進税率を組み込んだシステム仮算出エンジン（資金引当用参考値・税率変更可能）** vs 申告書確定税額（通帳完全一致用）の乖離表示、中間納付・決算未払計上・翌期納付の2段階複式簿記仕訳合成、および設定画面カスタマイズ可能な納税リマインド通知を備えた完全独立モジュール（※PDF帳票出力機能は非搭載）。
 
 ---
 
 ###### 1. 共通基盤・アーキテクチャ準拠 ＆ 運営形態別動的適合
-###### 1.1 運営形態モード別 税目・スケジュール自動制御
+###### 1.1 運営形態モード別 2段階納税・定期納付スケジュール自動制御
 * **1人法人モード (`BusinessMode.corporate`)**:
-  * **法人税・地方法人税**（中間納付・確定申告納付：決算月末から2ヶ月後）
-  * **消費税および地方消費税**（中間納付・確定申告納付：本則課税 / 2割特例 / 簡易課税 / 免税事業者に対応）
-  * **法人住民税・法人事業税**（中間納付・確定申告納付）
-  * **源泉所得税**: 毎月納付（翌月10日）または **納期特例（7月10日・翌年1月20日）** 自動スケジュール
+  * **法人税・地方法人税**（2段階：①中間納付［前年度確定法人税額20万円超時、決算開始6ヶ月後＋2ヶ月］ / ②期末確定申告納付［決算月末から2ヶ月後］）
+  * **消費税および地方消費税**（2段階：①中間納付［前年度確定消費税額48万円超時］ / ②期末確定申告納付［本則課税 / 2割特例 / 簡易課税 / 免税事業者に対応］）
+  * **法人住民税・法人事業税**（2段階：①中間納付［法人税中間納付該当時］ / ②期末確定申告納付）
+  * **源泉所得税（定期納付）**: 毎月納付（翌月10日）または **納期特例（7月10日・翌年1月20日）** 自動スケジュール（会計の源泉預り金仕訳および `vault_year_end_tax` の年調還付/徴収額と自動連動）
 * **個人事業主モード (`BusinessMode.soleProprietor`)**:
-  * **申告所得税**（予定納税 第1期7/31・第2期11/30、確定申告 翌年3月15日）
-  * **消費税**（中間納付・確定申告 翌年3月31日）
-  * **個人住民税**（普通徴収 4期分割：6月・8月・10月・翌1月）
-  * **個人事業税**（第1期 8月・第2期 11月）
+  * **申告所得税**（2段階：①予定納税［前年基準額15万円以上時、第1期 7/31・第2期 11/30］ / ②確定申告［翌年3月15日］）
+  * **消費税**（2段階：①中間納付［前年確定消費税額48万円超時、8/31］ / ②確定申告［翌年3月31日］）
+  * **個人住民税（定期納付）**: 普通徴収 4期分割（6月・8月・10月・翌1月）
+  * **個人事業税（定期納付）**: 第1期 8月・第2期 11月
 
-###### 1.2 法定納付期限の土日祝「後ろ倒し（翌営業日）」自動補正 (`holiday_jp` 連携)
-* 国税通則法・地方税法に準拠し、各税目の法定基準日が土曜日・日曜日および日本の祝日（`holiday_jp`）に該当する場合、**自動的に直後の営業日（平日）へ後ろ倒し補正**した日付を納付期限 (`dueDate`) として算出・表示する。
+###### 1.2 法定納付期限の土日祝「後ろ倒し（翌営業日）」自動補正 (`BusinessDayHelper` 連携)
+* 国税通則法・地方税法に準拠し、各税目の法定基準日が土曜日・日曜日および日本の祝日に該当する場合、**自動的に直後の営業日（平日）へ後ろ倒し補正**した日付を納付期限 (`dueDate`) として算出・表示する。
 
 ###### 1.3 共通基盤規則への同調
-* **3軸カラー統治**: ディープフライトネイビー (`0xFF102A43`)、フライトオレンジ (`0xFFF18F01`)、成功グリーン (`0xFF2E7D32`) を基本配色とし、リマインド期間到来かつ未納付のタスクをフライトオレンジで強調する。
-* **5パターン動的テーマガバナンス**: `AppThemePalette.fromMode(settings.themeMode)` により、全テーマで納税スケジュール表や金額表示の視認性を確保する。
+* **3軸カラー統治**: ディープフライトネイビー (`0xFF102A43`)、フライトオレンジ (`0xFFF18F01`)、成功グリーン (`0xFF2E7D32`) を基本配色とし、リマインド期間到来かつ有効・未納付のタスクをフライトオレンジで強調する。
+* **5パターン動的テーマガバナンス**: `AppThemePalette.fromMode(settings.themeMode)` により、全テーマで納税スケジュール表・グレーアウト状態・金額表示の視認性を確保する。
 * **等幅フォント (Monospace) 徹底**: 納付期限日、システム仮算出額、確定・実納付額、乖離額、管理コード (`displayCode` / 例: `TAX-2026-01`) はすべて等幅フォントで表記する。
 * **BaseRecord V3 メタデータ規約**: 納税明細レコードは `id`, `displayCode`, `tenantId`, `userId`, `status`, `createdBy`, `updatedBy`, `createdAt`, `updatedAt`, `version`, `isDeleted` を保持する。
 
 ---
 
 ###### 2. カード表示項目 (`TaxPaymentHomeCard` / `CockpitModuleCard` 準拠)
-* **外観・テーマ規則**: 角丸14ptカード（Inset Groupedスタイル）。未完了タスク（`hasPendingTask == true`: 通知設定日数以内に納付期限到来かつ未納付 `isPaid == false`）時は枠線をフライトオレンジ (`0xFFF18F01`, 1.5pt) で強調し、アプリ起動時に最上部へ自動ピン留め・強制展開する。
+* **外観・テーマ規則**: 角丸14ptカード（Inset Groupedスタイル）。未完了タスク（`hasPendingTask == true`: 通知設定日数以内に納付期限到来かつ有効 `isApplicable == true` かつ未納付 `isPaid == false`）時は枠線をフライトオレンジ (`0xFFF18F01, 1.5pt`) で強調し、アプリ起動時に最上部へ自動ピン留め・強制展開する。
 * **タイトル**: `🏛️ 納税管理 // 次回納付期限`
 * **メイン数値**: 次回納付予定額（確定税額入力済みの場合は `actualTaxAmount`、未確定時は参考値 `estimatedTaxAmount` を等幅 Monospace 表示）
 * **アコーディオン部**:
   * 納付カウントダウンバッジ（例: `あと12日` フライトオレンジ強調）
-  * 直近納付スケジュール行: 税目名称、納付期限日（後ろ倒し補正済）、システム仮算出額（参考値）、確定・実納付額
+  * 直近納付スケジュール行: 税目名称、区分（中間／期末／定期）、納付期限日（後ろ倒し補正済）、システム仮算出額（参考値）、確定・実納付額
   * 右下詳細リンク: `[ 納税管理詳細画面へ ＞ ]` (`CupertinoPageRoute` で遷移)
 * **常時アクションバー（下部固定）**: `[ 申告確定額の入力・納付登録 ＞ ]` クイックアクション
 
 ---
 
-###### 3. 業務要件・参考値試算・申告書確定・2段階仕訳合成ロジック
-###### 3.1 システム仮算出額（参考値） vs 申告書確定税額（通帳一致方針）
-* **システム仮算出エンジン（資金引当用の参考値）**:
-  * **源泉所得税**: 給与モジュール（`vault_payroll`）の毎月の源泉徴収税額（年末調整過不足還流反映済）および会計モジュールのダイレクト仕訳源泉税を自動集計（参考値として自動セット）。
-  * **消費税**: 会計モジュールの仮受消費税・仮払消費税から、設定された課税区分（本則課税 / 2割特例 / 簡易課税 / 免税）に応じた概算額を自動試算（参考値）。
-  * **法人税・所得税等**: 会計モジュールの当期累計損益から概算税率で納税資金引当用の参考値を試算。
-* **申告書確定額の登録による通帳完全一致方針**:
-  * システム仮算出額はあくまで**納税資金確保のための参考値**とし、最終的には確定申告書・納税通知書・納付書で確定した税額をユーザーが **`actualTaxAmount`（確定・実納付税額）** として登録することで、1円単位の誤差もなく実際の通帳引き落とし額と完全一致させる（仮算出額との差額は `varianceAmount` 乖離額として画面表示）。
+###### 3. 業務要件・2段階中間納税・800万円2段階税率仮算出・2段階仕訳合成ロジック
+###### 3.1 中間納税の自動算出 ＆ 「該当なし」グレーアウト仕様
+* **前年度期末確定額からの自動判定・計算**:
+  * 前年度（`targetFiscalYear - 1`）の期末確定レコード（`finalReturn`）が存在する場合、法定基準に基づき中間納税の対象有無と予定税額を自動算出する。
+    * **法人税・地方法人税**: 前年度確定法人税額が `200,000円` 超の場合、`TaxRoundingHelper.floorToUnit(前年度確定額 / 2, 100)` を自動セット。
+    * **法人住民税・事業税**: 法人税の中間納付発生時、`TaxRoundingHelper.floorToUnit(前年度確定額 / 2, 100)` を自動セット。
+    * **消費税・地方消費税**: 前年度確定消費税額が `480,000円` 超の場合、`TaxRoundingHelper.floorToUnit(前年度確定額 / 2, 100)` を自動セット。
+    * **個人申告所得税（予定納税）**: 前年確定納税額が `150,000円` 以上の場合、第1期・第2期にそれぞれ `TaxRoundingHelper.floorToUnit(前年確定額 / 3, 100)` を自動セット。
+* **「該当なし」選択とグレーアウト**:
+  * 初年度や前年度税額が基準以下の場合、またはユーザーが中間納税カードの **「該当なし」スイッチ (`isApplicable = false`)** を選択した場合、当該中間納税カードは**グレーアウト（無効化・編集不可）**となり、リマインド通知および未納アラート対象から除外される。
+* **期末納税への自動引き継ぎ**:
+  * 中間納税で `isPaid == true`（納付完了）となった `actualTaxAmount` は、同年度・同税目の期末確定申告レコード（`finalReturn`）の `interimDeductedTax` へ自動的に合算反映され、`期末実納付税額 = 年税額総額 − 控除済み中間納付額` を自動算出する。
 
-###### 3.2 決算未払計上 ＆ 納付完了時の複式簿記仕訳合成 (`LedgerSynthesisService` 連携)
-1. **法人税・地方法人税・法人住民税・法人事業税（1人法人・2段階仕訳）**:
-   * **① 中間納付完了時（`paymentType == interim` かつ `isPaid == true`、`paidDate` 基準）**: `借方：仮払法人税等 100,000 ／ 貸方：普通預金 100,000`
-   * **② 決算確定時（`isTaxConfirmed == true`、決算期末日 `fiscalClosingDate` 基準）**: 年税額（例: 300,000円）から同年度の中間納付額（100,000円）を差し引いた確定残額（200,000円）を未払計上する。`借方：法人税、住民税及び事業税 300,000 ／ 貸方：仮払法人税等 100,000 ・ 未払法人税等 200,000`
-   * **③ 確定申告・翌期納付完了時（`paymentType == finalReturn` かつ `isPaid == true`、`paidDate` 基準）**: `借方：未払法人税等 200,000 ／ 貸方：普通預金 200,000`
-2. **その他の税目の納付完了時（`isPaid == true`、`paidDate` 基準）**:
-   * **源泉所得税の納付**: `借方：預り金（源泉所得税） ／ 貸方：普通預金`
-   * **消費税の納付**: 中間納付は `仮払消費税`、確定納付は決算時 `未払消費税等` 消込（または税込経理時 `租税公課`）で自動合成。
-   * **個人事業主の所得税・個人住民税の納付**: 事業経費にならないため `借方：事業主貸 ／ 貸方：普通預金` で自動合成（個人事業税のみ `借方：租税公課 ／ 貸方：普通預金`）。
+###### 3.2 800万円2段階税率 ＆ 標準税率プリセット（変更可能）によるシステム仮算出エンジン
+会計モジュールの当期累計課税所得見込（`taxableIncome = max(0, PL税引前利益)`）から納税資金引当用の参考値を試算する。基本税率は法定標準値をプリセットし、設定画面（`TaxPaymentSettingsSection`）から変更可能とする。
+* **1人法人モード (`BusinessMode.corporate`)：年800万円境界の2段階税率ロジック**:
+  1. **法人税・地方法人税 (`TaxCategory.corporateTax`)**:
+     * **年800万円以下部分（軽減税率）**: `min(taxableIncome, 8,000,000) × (corporateTaxRateUnder8M / 100)`（初期値 `15.0%`）
+     * **年800万円超部分（本則税率）**: `max(0, taxableIncome - 8,000,000) × (corporateTaxRateOver8M / 100)`（初期値 `23.2%`）
+     * **地方法人税**: 上記算出法人税額 × `10.3%`
+     * **仮算出額**: `TaxRoundingHelper.floorToUnit(法人税額 + 地方法人税額, 100)`
+  2. **法人住民税・法人事業税 (`TaxCategory.corporateInhabitantTax`)**:
+     * **法人住民税（法人税割）**: 算出法人税額 × `corporateInhabitantTaxRate`（初期値 `7.0%`）
+     * **法人住民税（均等割）**: 赤字・黒字に関わらず `corporateEqualizationTax`（初期値 `70,000円`）を常に計上
+     * **法人事業税 ＆ 特別法人事業税（所得割・段階税率）**:
+       * 年400万円以下部分：`min(taxableIncome, 4,000,000) × 3.5%`
+       * 年400万円超〜800万円以下部分：`min(max(0, taxableIncome - 4,000,000), 4,000,000) × 5.3%`
+       * 年800万円超部分：`max(0, taxableIncome - 8,000,000) × 7.0%`
+       * 特別法人事業税：上記事業税額 × `37.0%`
+     * **仮算出額**: `TaxRoundingHelper.floorToUnit(法人税割 + 事業税 + 特別法人事業税, 100) + 均等割`
+* **個人事業主モード (`BusinessMode.soleProprietor`)**:
+  1. **申告所得税 (`TaxCategory.personalIncomeTax`)**:
+     * 課税事業所得 ＝ `max(0, PL事業利益 - 青色申告特別控除[初期値 650,000円] - 基礎控除)`
+     * 超過累進税率（5%〜45%・速算控除適用）× `1.021`（復興特別所得税2.1%込）を `TaxRoundingHelper.floorToUnit(..., 100)` で試算（または任意の概算税率プリセット指定可）。
+  2. **個人事業税 (`TaxCategory.personalBusinessTax`)**:
+     * `TaxRoundingHelper.floorToUnit(max(0, PL事業利益 - 事業主控除 2,900,000円) × 5.0%, 100)`（290万円以下は `0円`）。
+* **消費税 ＆ 源泉所得税（共通）**:
+  * **消費税 (`TaxCategory.consumptionTax`)**: 会計設定（`AccountingSettings.taxableType`）に連動し、免税（0円）／2割特例（仮受消費税 × 20%）／簡易課税（みなし仕入率初期値 `50.0%`・変更可）／本則課税（仮受消費税 − 仮払消費税）で試算。
+  * **源泉所得税 (`TaxCategory.withholdingIncomeTax`)**: 会計の源泉預り金仕訳および `vault_year_end_tax` の年調還付・追加徴収額をリアルタイム自動集計。
+
+###### 3.3 申告書確定額の登録による通帳完全一致 ＆ 2段階複式簿記仕訳合成
+* **申告書確定額の登録 (`actualTaxAmount`)**:
+  * システム仮算出額はあくまで資金確保のための参考値とし、最終的には確定申告書・納税通知書で確定した税額を `actualTaxAmount` として登録することで通帳引き落とし額と1円単位で完全一致させる（乖離額は `varianceAmount` として画面表示）。
+* **複式簿記仕訳合成 (`LedgerSynthesisService` 連携)**:
+  1. **法人税・地方法人税・法人住民税・法人事業税（1人法人・2段階仕訳）**:
+     * **① 中間納付完了時（`paymentType == interim` かつ `isApplicable == true` かつ `isPaid == true`、`paidDate` 基準）**: `借方：仮払法人税等 ／ 貸方：普通預金`
+     * **② 決算確定時（`isTaxConfirmed == true`、決算期末日 `fiscalClosingDate` 基準）**: 年税額総額から同年度の中間納付額を差し引いた残額を未払計上。`借方：法人税、住民税及び事業税 ／ 貸方：仮払法人税等 ・ 未払法人税等`
+     * **③ 期末確定申告・翌期納付完了時（`paymentType == finalReturn` かつ `isPaid == true`、`paidDate` 基準）**: `借方：未払法人税等 ／ 貸方：普通預金`
+  2. **その他の税目の納付完了時（`isPaid == true`、`paidDate` 基準）**:
+     * **源泉所得税の納付**: `借方：預り金 ／ 貸方：普通預金`
+     * **消費税の納付**: 中間納付は `仮払消費税`、確定納付は決算時 `未払消費税等` 消込（または税込経理時 `租税公課`）で自動合成。
+     * **個人事業主の所得税・個人住民税の納付**: `借方：事業主貸 ／ 貸方：普通預金`（個人事業税のみ `借方：租税公課 ／ 貸方：普通預金`）。
 * **過年度ロック (`closedFiscalYears`) 連動**: 仕訳発生日（決算日または `paidDate`）が繰越確定済みの年度に属する場合は、金額修正・納付取り消しを完全ブロックする。
+
 ---
 
 ###### 4. 設定画面一元管理型 OS ローカル通知連携 (`NotificationRuleConfig`)
-* **機能別リマインド設定の柔軟カスタマイズ**:
-  * 通知タイミングは固定値とせず、設定画面の「通知・リマインド設定」セクション（`NotificationRuleConfig`）から機能ごとにユーザーが自由に変更可能とする。
-  * **納税リマインド通知 (Notification ID: `5001`)**:
-    * 初期設定: 納付期限（後ろ倒し補正後）の **`10` 営業日前（`holiday_jp` 除く）** から納付期限当日まで毎日朝 `08:00` に発火（設定画面から営業日数・時刻・ON/OFFを自由に変更可能）。
-    * 対象税目が `isPaid == true`（納付完了）となった時点で予約通知を自動キャンセルする。
+* **納税リマインド通知 (Notification ID: `5001`)**:
+  * 初期設定: 納付期限（後ろ倒し補正後）の **`10` 営業日前（`BusinessDayHelper` 基準）** から納付期限当日まで毎日朝 `08:00` に発火（設定画面から営業日数・時刻・ON/OFFを自由に変更可能）。
+  * 対象税目が `isApplicable == false`（該当なし）または `isPaid == true`（納付完了）の場合は通知を自動キャンセル・抑止する。
 
 ---
 
@@ -91,15 +124,44 @@ enum TaxCategory {
   final String label;
 }
 
-/// 🏛️ 納付区分 Enum (中間・予定 vs 確定・本納付)
+/// 🏛️ 納付区分 Enum (第1段階: 中間・予定 vs 第2段階: 期末・確定 vs 定期)
 enum TaxPaymentType {
   interim('interim', '中間納付・予定納税'),
-  finalReturn('finalReturn', '確定申告・本納付'),
+  finalReturn('finalReturn', '期末確定申告・本納付'),
   periodic('periodic', '定期納付（源泉税・住民税等）');
 
   const TaxPaymentType(this.code, this.label);
   final String code;
   final String label;
+}
+
+/// 🏛️ 納税設定モデル (TaxPaymentSettings - 800万円2段階税率・標準税率プリセット変更対応)
+class TaxPaymentSettings {
+  final String autoPrefix;
+  final bool isSpecialWithholdingProvision; // 源泉所得税 納期特例 (7/10・翌1/20)
+  final bool autoReflectToAccounting;
+  final int reminderBusinessDaysBefore;
+  // 1人法人 2段階税率・標準プリセット（初期値・変更可能）
+  final double corporateTaxRateUnder8M;     // 法人税 年800万円以下 軽減税率 (初期値: 15.0%)
+  final double corporateTaxRateOver8M;      // 法人税 年800万円超 本則税率 (初期値: 23.2%)
+  final double corporateInhabitantTaxRate;  // 法人住民税 法人税割標準率 (初期値: 7.0%)
+  final double corporateEqualizationTax;    // 法人住民税 均等割年額 (初期値: 70,000円)
+  // 個人事業主・消費税プリセット（初期値・変更可能）
+  final double personalBlueReturnDeduction; // 個人青色申告特別控除 (初期値: 650,000円)
+  final double simplifiedConsumptionRatio;  // 簡易課税 みなし仕入率 (初期値: 50.0%)
+
+  const TaxPaymentSettings({
+    this.autoPrefix = 'TAX-',
+    this.isSpecialWithholdingProvision = true,
+    this.autoReflectToAccounting = true,
+    this.reminderBusinessDaysBefore = 10,
+    this.corporateTaxRateUnder8M = 15.0,
+    this.corporateTaxRateOver8M = 23.2,
+    this.corporateInhabitantTaxRate = 7.0,
+    this.corporateEqualizationTax = 70000.0,
+    this.personalBlueReturnDeduction = 650000.0,
+    this.simplifiedConsumptionRatio = 50.0,
+  });
 }
 
 /// 🏛️ 納税明細モデル (TaxPaymentRecord - BaseRecord V3 準拠)
@@ -130,15 +192,16 @@ class TaxPaymentRecord implements BaseRecord {
   final int targetFiscalYear;       // 対象会計年度 (例: 2026)
   final TaxCategory taxCategory;    // 税目区分
   final TaxPaymentType paymentType; // 納付区分 (interim / finalReturn / periodic)
-  final String targetPeriod;        // 対象期間ラベル (例: "2026年3月期 確定" / "2026年 納期特例1期")
+  final bool isApplicable;          // 対象有無 (false時は「該当なし」グレーアウト表示)
+  final String targetPeriod;        // 対象期間ラベル (例: "2026年度 中間納付" / "2026年度 期末確定")
   final DateTime dueDate;           // 法定納付期限日 (土日祝後ろ倒し補正済)
   final DateTime? fiscalClosingDate;// 決算期末日 (決算未払計上仕訳の発生日基準)
 
   // 税額・中間控除・確定額
-  final double estimatedTaxAmount;  // システム仮算出税額 (資金引当用の参考値)
-  final double annualConfirmedTax;  // 申告書確定 年税額総額 (例: 300,000)
-  final double interimDeductedTax;  // 控除済み中間納付額 (例: 100,000)
-  final double actualTaxAmount;     // 確定・実納付税額 (例: 200,000 / 通帳一致用)
+  final double estimatedTaxAmount;  // システム仮算出税額 (前年確定額または800万2段階税率試算値)
+  final double annualConfirmedTax;  // 申告書確定 年税額総額
+  final double interimDeductedTax;  // 控除済み中間納付額
+  final double actualTaxAmount;     // 確定・実納付税額 (通帳一致用)
   final bool isTaxConfirmed;        // 申告書確定フラグ (true時に決算未払計上仕訳を合成)
 
   // 納付実行ステータス
@@ -161,6 +224,7 @@ class TaxPaymentRecord implements BaseRecord {
     required this.targetFiscalYear,
     required this.taxCategory,
     this.paymentType = TaxPaymentType.periodic,
+    this.isApplicable = true,
     required this.targetPeriod,
     required this.dueDate,
     this.fiscalClosingDate,

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
@@ -8,20 +10,21 @@ import 'package:pdf/widgets.dart' as pw;
 
 import '../../core/constants/module_type.dart';
 import '../../core/models/base_record.dart';
+import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
+import '../../core/vault/receipt_storage_repository.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
 import '../../core/widgets/soho_common_widgets.dart';
+import '../accounting/accounting_provider.dart';
 import '../expense/expense_model.dart';
 import '../expense/expense_provider.dart';
-import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import 'payroll_calculator.dart';
 import 'payroll_edit_sheet.dart';
 import 'payroll_model.dart';
 import 'payroll_provider.dart';
-import '../../core/presentation/soho_document_preview_page.dart';
 
 /// 👔 給与管理・単月明細詳細ビュー (`PayrollDetailPage` - spec_payroll-v5.md 準拠)
 class PayrollDetailPage extends ConsumerStatefulWidget {
@@ -572,6 +575,16 @@ class _PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
     final font = pw.Font.ttf(regularData);
     final boldFont = pw.Font.ttf(boldData);
 
+    // 共通設定の自社印影（companySealId）が登録されていれば取得（未登録時は null）
+    Uint8List? sealBytes;
+    final sealId = appSettings.companySealId;
+    if (sealId != null && sealId.isNotEmpty) {
+      sealBytes = await ref
+          .read(receiptStorageRepositoryProvider)
+          .loadBinary(tenantId: appSettings.tenantId, blobId: sealId);
+    }
+    final hasSeal = sealBytes != null && sealBytes.isNotEmpty;
+
     final doc = pw.Document(
       title: '給与支払明細書_${record.monthKey}',
       author: appSettings.companyName,
@@ -608,13 +621,37 @@ class _PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
                 '給与支払明細書 (${record.monthKey.replaceAll('-', '年')}月分)',
                 style: pw.TextStyle(font: boldFont, fontSize: 18),
               ),
-              pw.SizedBox(height: 6),
-              pw.Text('会社名: ${appSettings.companyName}'),
-              pw.Text(
-                '受給者氏名: ${record.employeeName.isEmpty ? appSettings.employeeName : record.employeeName} 様',
-              ),
-              pw.Text(
-                '支給日: ${DateFormat('yyyy年MM月dd日').format(record.scheduledPayDate)}  /  伝票番号: ${record.displayCode}',
+              pw.SizedBox(height: 8),
+              pw.Row(
+                crossAxisAlignment: pw.CrossAxisAlignment.center,
+                children: [
+                  pw.Expanded(
+                    child: pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Text('会社名: ${appSettings.companyName}'),
+                        pw.Text(
+                          '受給者氏名: ${record.employeeName.isEmpty ? appSettings.employeeName : record.employeeName} 様',
+                        ),
+                        pw.Text(
+                          '支給日: ${DateFormat('yyyy年MM月dd日').format(record.scheduledPayDate)}  /  伝票番号: ${record.displayCode}',
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (hasSeal) ...[
+                    pw.SizedBox(width: 12),
+                    pw.Container(
+                      width: 44,
+                      height: 44,
+                      alignment: pw.Alignment.center,
+                      child: pw.Image(
+                        pw.MemoryImage(sealBytes!),
+                        fit: pw.BoxFit.contain,
+                      ),
+                    ),
+                  ],
+                ],
               ),
               pw.Divider(),
               pw.Text('【支給の部】', style: pw.TextStyle(font: boldFont)),

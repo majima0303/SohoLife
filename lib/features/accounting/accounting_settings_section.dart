@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/models/base_record.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/currency_formatter.dart';
@@ -70,6 +71,8 @@ class _AccountingSettingsSectionState
     final fiscalEndMonth = ref.watch(
       settingsProvider.select((s) => s.effectiveFiscalEndMonth),
     );
+    final isAdmin =
+        ref.watch(settingsProvider.select((s) => s.userRole)) == UserRole.admin;
     final isCorporate = ref.watch(isCorporateBusinessModeProvider);
     final accSettings = ref.watch(accountingSettingsProvider);
     final selectedYear = ref.watch(selectedAccountingFiscalYearProvider);
@@ -428,21 +431,21 @@ class _AccountingSettingsSectionState
                         fontFamily: 'Monospace',
                       ),
                     ),
-                    TextButton(
-                      onPressed: () => _showReopenDialog(y),
-                      child: const Text(
-                        'ロック解除（再オープン）',
-                        style: TextStyle(
-                          color: AppColors.flightOrange,
-                          fontSize: 11,
+                    if (isAdmin)
+                      TextButton(
+                        onPressed: () => _showReopenDialog(y),
+                        child: const Text(
+                          'ロック解除（再オープン）',
+                          style: TextStyle(
+                            color: AppColors.flightOrange,
+                            fontSize: 11,
+                          ),
                         ),
                       ),
-                    ),
                   ],
                 ),
               );
             }),
-
           if (accSettings.lockAuditLogs.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(

@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
 import '../settings_provider.dart';
 
-/// 🏢 グループA-1：事業者名・セッションID・RBAC権限・運営形態・UIテーマ設定セクション
+/// 🏢 グループA-1：事業者名・氏名・RBAC権限・運営形態・UIテーマ設定セクション (`spec_core-v5.md` 準拠)
 class GeneralTenantSection extends ConsumerWidget {
   const GeneralTenantSection({super.key});
 
@@ -44,81 +44,30 @@ class GeneralTenantSection extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
 
-            // セッション・マルチテナント情報 (テナントID / ユーザーID)
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'テナントID (Tenant)',
-                        style: TextStyle(
-                          color: Theme.of(context).textTheme.bodyMedium?.color,
-                          fontSize: 11,
-                          fontFamily: 'Monospace',
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context).cardColor,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: AppColors.borderNavy),
-                        ),
-                        child: Text(
-                          settings.tenantId,
-                          style: const TextStyle(
-                            fontFamily: 'Monospace',
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+            // 受給者氏名 / 担当者名（UID完全非表示・氏名表示統一）
+            Text(
+              '受給者氏名 / 担当者名（給与明細・源泉徴収票・帳票印字用）',
+              style: TextStyle(
+                color: Theme.of(context).textTheme.bodyMedium?.color,
+                fontSize: 12,
+                fontFamily: 'Monospace',
+              ),
+            ),
+            const SizedBox(height: 6),
+            TextFormField(
+              initialValue: settings.employeeName,
+              style: const TextStyle(fontSize: 13),
+              decoration: const InputDecoration(
+                hintText: '例: 山田 太郎',
+                filled: true,
+                border: OutlineInputBorder(),
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'ユーザーID (User)',
-                        style: TextStyle(
-                          color: Theme.of(context).textTheme.bodyMedium?.color,
-                          fontSize: 11,
-                          fontFamily: 'Monospace',
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context).cardColor,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: AppColors.borderNavy),
-                        ),
-                        child: Text(
-                          settings.userId,
-                          style: const TextStyle(
-                            fontFamily: 'Monospace',
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+              ),
+              onChanged: (val) =>
+                  notifier.updateEmployeeTaxProfile(employeeName: val),
             ),
             const SizedBox(height: 16),
 
@@ -151,7 +100,6 @@ class GeneralTenantSection extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 16),
-
             // 運営形態モード選択
             Text(
               '運営形態モード',

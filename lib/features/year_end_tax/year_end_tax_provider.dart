@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models/base_record.dart';
 import '../../core/services/notification_service.dart';
 import '../../core/utils/business_day_helper.dart';
+import '../accounting/accounting_provider.dart';
 import '../payroll/payroll_model.dart';
 import '../payroll/payroll_provider.dart';
 import '../settings/settings_provider.dart';
@@ -83,7 +84,6 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
     final settings = _ref.read(settingsProvider);
     final payrollState = _ref.read(payrollProvider);
 
-    // 給与明細の抽出条件（対象年月 monthKey と支払日 scheduledPayDate の両対応、かつ userId 差異も吸収）
     final yearlyPayrolls = _getYearlyPayrolls(
       year,
       userId,
@@ -95,9 +95,7 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
       0.0,
       (s, p) => s + p.totalSocialInsurance,
     );
-
     final taxSum = yearlyPayrolls.fold<double>(0.0, (s, p) => s + p.incomeTax);
-
     final existing = state.activeRecord;
     if (existing != null && existing.isCompleted) {
       return;
@@ -234,8 +232,23 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
     await _upsertRecord(rejected);
   }
 
-  /// ⑤ ロック解除・再年調（翌年1月31日まで）
-  Future<void> unlockForReAdjustment(YearEndTaxRecord completedRecord) async {
+  /// ⑤ ロック解除・再年調（翌年1月31日まで・過年度ロック保護付き）
+  Future<String?> unlockForReAdjustment(
+    YearEndTaxRecord completedRecord,
+  ) async {
+    final year = int.tryParse(completedRecord.yearKey) ?? DateTime.now().year;
+    final appSettings = _ref.read(settingsProvider);
+    final accSettings = _ref.read(accountingSettingsProvider);
+
+    final isClosed = BusinessDayHelper.isClosedFiscalYear(
+      targetDate: DateTime(year, 12, 31),
+      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
+      closedFiscalYears: accSettings.closedFiscalYears,
+    );
+    if (isClosed) {
+      return '会計モジュールで年度末繰越が確定済みの年度のため、ロック解除・再年調はできません。';
+    }
+
     final unlocked = completedRecord.copyWith(
       workflowStatus: YearEndTaxStatus.draft,
       status: ApprovalStatus.draft,
@@ -244,6 +257,7 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
       version: completedRecord.version + 1,
     );
     await _upsertRecord(unlocked);
+    return null;
   }
 
   List<PayrollRecord> _getYearlyPayrolls(
@@ -326,7 +340,6 @@ final yearEndTaxProvider =
         ref.watch(yearEndTaxRepositoryProvider),
         ref,
       );
-      // 給与明細（vault_payroll）の非同期ロード完了や金額更新を検知して自動再集計
       ref.listen<PayrollState>(payrollProvider, (prev, next) {
         if (prev?.records != next.records) {
           notifier.syncCurrentYearWithPayroll();
