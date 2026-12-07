@@ -463,7 +463,7 @@ class _PayrollSettingsSectionState
           ),
         ),
         const SizedBox(height: 12),
-        // 👤-2. 標準支給月額 ＋ 事業者の決算月と完全連動した12ヶ月一括生成
+        // 👤-2. 標準支給月額
         SohoGroupedCard(
           palette: palette,
           child: Column(
@@ -493,53 +493,6 @@ class _PayrollSettingsSectionState
                 controller: _allowancesController,
                 onChanged: (v) => payrollNotifier.saveMaster(
                   master.copyWith(defaultAllowances: v),
-                ),
-              ),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.flightOrange,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  icon: const Icon(Icons.bolt_rounded, size: 18),
-                  label: Text(
-                    '当期12ヶ月分の給与枠を一括生成（${appSettings.effectiveFiscalEndMonth}月決算基準）',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  onPressed: () async {
-                    final endMonth = appSettings.effectiveFiscalEndMonth;
-                    final fy = FiscalYearHelper.getCurrentFiscalYear(
-                      now: DateTime.now(),
-                      fiscalEndMonth: endMonth,
-                    );
-                    final count = await payrollNotifier
-                        .generateFiscalYearRecords(
-                          fiscalYear: fy,
-                          fiscalEndMonth: endMonth,
-                          targetUserId: targetUserId,
-                        );
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            count > 0
-                                ? '$fy年度（$endMonth月決算）の給与枠を $count ヶ月分一括生成しました'
-                                : '$fy年度（$endMonth月決算）の給与枠はすでに全月作成済みです',
-                          ),
-                          backgroundColor: AppColors.successGreen,
-                        ),
-                      );
-                    }
-                  },
                 ),
               ),
             ],
@@ -617,6 +570,50 @@ class _PayrollSettingsSectionState
           master: master,
           payrollNotifier: payrollNotifier,
         ),
+        const SizedBox(height: 14),
+        // 👤-5. すべての基本情報・社保・住民税入力完了後に押下する一括生成アクション（最下部へ配置）
+        SizedBox(
+          width: double.infinity,
+          child: ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.flightOrange,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            icon: const Icon(Icons.bolt_rounded, size: 18),
+            label: Text(
+              '当期12ヶ月分の給与枠を一括生成（${appSettings.effectiveFiscalEndMonth}月決算基準）',
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+            ),
+            onPressed: () async {
+              final endMonth = appSettings.effectiveFiscalEndMonth;
+              final fy = FiscalYearHelper.getCurrentFiscalYear(
+                now: DateTime.now(),
+                fiscalEndMonth: endMonth,
+              );
+              final count = await payrollNotifier.generateFiscalYearRecords(
+                fiscalYear: fy,
+                fiscalEndMonth: endMonth,
+                targetUserId: targetUserId,
+              );
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      count > 0
+                          ? '$fy年度（$endMonth月決算）の給与枠を $count ヶ月分一括生成しました'
+                          : '$fy年度（$endMonth月決算）の給与枠はすでに全月作成済みです',
+                    ),
+                    backgroundColor: AppColors.successGreen,
+                  ),
+                );
+              }
+            },
+          ),
+        ),
         const SizedBox(height: 16),
       ],
     );
@@ -682,7 +679,7 @@ class _PayrollSettingsSectionState
             width: double.infinity,
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: palette.background.withOpacity(0.55),
+              color: palette.background.withValues(alpha: 0.55),
               borderRadius: BorderRadius.circular(8),
               border: Border.all(color: palette.border),
             ),
@@ -860,7 +857,7 @@ class _PayrollSettingsSectionState
               decoration: InputDecoration(
                 hintText: '未入力',
                 hintStyle: TextStyle(
-                  color: palette.textSecondary.withOpacity(0.45),
+                  color: palette.textSecondary.withValues(alpha: 0.45),
                   fontSize: 10,
                 ),
                 isDense: true,

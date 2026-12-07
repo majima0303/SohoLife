@@ -1,11 +1,13 @@
 import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../theme/app_colors.dart';
 import '../../features/settings/settings_provider.dart';
 
 /// 🛩️ SOHO LIFE 共通アコーディオン型コックピットモジュールカード UI
-/// 
+///
 /// `spec_core-v2.md` 確定仕様に100%準拠。
 /// - ヘッダー: モジュールアイコン ＋ タイトル ＋ メイン数値サマリー（等幅 Monospace）
 /// - 未完了タスク自動強調 (hasPendingTask == true): 枠線フライトオレンジ (0xFFF18F01, 1.5pt) 化
@@ -48,7 +50,8 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
     _isExpanded = widget.hasPendingTask;
   }
 
-  @override  void didUpdateWidget(covariant CockpitModuleCard oldWidget) {
+  @override
+  void didUpdateWidget(covariant CockpitModuleCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.hasPendingTask && !oldWidget.hasPendingTask) {
       setState(() {
@@ -69,7 +72,7 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
     final borderWidth = widget.hasPendingTask ? 1.5 : 1.0;
 
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
         color: palette.card,
         borderRadius: BorderRadius.circular(16),
@@ -100,7 +103,10 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
               },
               borderRadius: BorderRadius.circular(16),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
+                ),
                 child: Row(
                   children: [
                     // モジュールアイコン
@@ -171,7 +177,9 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
                         width: double.infinity,
                         margin: const EdgeInsets.only(bottom: 12),
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 8),
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
                         decoration: BoxDecoration(
                           color: AppColors.flightOrange.withOpacity(0.15),
                           borderRadius: BorderRadius.circular(8),
@@ -216,7 +224,9 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
                           borderRadius: BorderRadius.circular(6),
                           child: const Padding(
                             padding: EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 4),
+                              horizontal: 6,
+                              vertical: 4,
+                            ),
                             child: Text(
                               '[ 詳細画面へ ＞ ]',
                               style: TextStyle(
@@ -243,8 +253,10 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
             if (widget.alwaysActions.isNotEmpty)
               Container(
                 width: double.infinity,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: palette.background.withOpacity(0.6),
                   border: Border(

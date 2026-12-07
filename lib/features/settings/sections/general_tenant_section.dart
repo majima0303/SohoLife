@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
 import '../settings_provider.dart';
 
-/// 🏢 グループA-1：事業者名・氏名・RBAC権限・運営形態・UIテーマ設定セクション (`spec_core-v5.md` 準拠)
+/// 🏢 グループA-1：事業者名・氏名・RBAC権限・運営形態・決算月・UIテーマ設定セクション
 class GeneralTenantSection extends ConsumerWidget {
   const GeneralTenantSection({super.key});
 
@@ -12,6 +12,7 @@ class GeneralTenantSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
+    final isCorporate = settings.businessMode == BusinessMode.corporate;
 
     return Card(
       child: Padding(
@@ -19,7 +20,6 @@ class GeneralTenantSection extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // 事業者名入力
             Text(
               '事業者名 / 会社名',
               style: TextStyle(
@@ -44,7 +44,6 @@ class GeneralTenantSection extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
 
-            // 受給者氏名 / 担当者名（UID完全非表示・氏名表示統一）
             Text(
               '受給者氏名 / 担当者名（給与明細・源泉徴収票・帳票印字用）',
               style: TextStyle(
@@ -71,7 +70,6 @@ class GeneralTenantSection extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
 
-            // ユーザー権限ロール選択
             Text(
               '操作権限ロール (RBAC)',
               style: TextStyle(
@@ -100,7 +98,6 @@ class GeneralTenantSection extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 16),
-            // 運営形態モード選択
             Text(
               '運営形態モード',
               style: TextStyle(
@@ -129,9 +126,81 @@ class GeneralTenantSection extends ConsumerWidget {
                 },
               ),
             ),
+            const SizedBox(height: 14),
+
+            // 事業年度 決算月設定（1人法人: 1〜12月選択 / 個人事業主: 12月固定）
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  '事業年度 決算月',
+                  style: TextStyle(
+                    color: Theme.of(context).textTheme.bodyMedium?.color,
+                    fontSize: 12,
+                    fontFamily: 'Monospace',
+                  ),
+                ),
+                if (isCorporate)
+                  SizedBox(
+                    width: 130,
+                    child: DropdownButtonFormField<int>(
+                      value: settings.fiscalEndMonth,
+                      isDense: true,
+                      decoration: const InputDecoration(
+                        filled: true,
+                        border: OutlineInputBorder(),
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                      ),
+                      items: List.generate(12, (i) => i + 1)
+                          .map(
+                            (m) => DropdownMenuItem<int>(
+                              value: m,
+                              child: Text(
+                                '$m月決算',
+                                style: const TextStyle(
+                                  fontFamily: 'Monospace',
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (val) {
+                        if (val != null) notifier.updateFiscalEndMonth(val);
+                      },
+                    ),
+                  )
+                else
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.flightOrange.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: AppColors.flightOrange.withValues(alpha: 0.4),
+                      ),
+                    ),
+                    child: const Text(
+                      '12月決算（個人事業主は12月固定）',
+                      style: TextStyle(
+                        color: AppColors.flightOrange,
+                        fontSize: 11,
+                        fontFamily: 'Monospace',
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
             const SizedBox(height: 16),
 
-            // カラーテーマ選択 (OSデフォルトを含む5択)
             Text(
               'カラーテーマ / ダークモード選択',
               style: TextStyle(

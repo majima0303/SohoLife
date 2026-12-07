@@ -30,6 +30,89 @@ enum BusinessMode {
   const BusinessMode(this.label, this.description);
 }
 
+/// 🔔 機能別OSローカル通知ルール設定モデル (`spec_core-v5.md` 第7.2項準拠)
+class NotificationRuleConfig {
+  final String ruleId; // '1001', '200000', '3001', '4001', '5001'
+  final String moduleTitle;
+  final bool isEnabled;
+  final int daysBefore; // ○営業日前
+  final int notifyHour; // 通知時刻（時: 0〜23）
+  final int notifyMinute; // 通知時刻（分: 0〜59）
+
+  const NotificationRuleConfig({
+    required this.ruleId,
+    required this.moduleTitle,
+    this.isEnabled = true,
+    required this.daysBefore,
+    this.notifyHour = 8,
+    this.notifyMinute = 0,
+  });
+
+  NotificationRuleConfig copyWith({
+    bool? isEnabled,
+    int? daysBefore,
+    int? notifyHour,
+    int? notifyMinute,
+  }) {
+    return NotificationRuleConfig(
+      ruleId: ruleId,
+      moduleTitle: moduleTitle,
+      isEnabled: isEnabled ?? this.isEnabled,
+      daysBefore: daysBefore ?? this.daysBefore,
+      notifyHour: notifyHour ?? this.notifyHour,
+      notifyMinute: notifyMinute ?? this.notifyMinute,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'ruleId': ruleId,
+    'moduleTitle': moduleTitle,
+    'isEnabled': isEnabled,
+    'daysBefore': daysBefore,
+    'notifyHour': notifyHour,
+    'notifyMinute': notifyMinute,
+  };
+
+  factory NotificationRuleConfig.fromJson(Map<String, dynamic> json) {
+    return NotificationRuleConfig(
+      ruleId: json['ruleId'] as String? ?? '',
+      moduleTitle: json['moduleTitle'] as String? ?? '',
+      isEnabled: json['isEnabled'] as bool? ?? true,
+      daysBefore: (json['daysBefore'] as num?)?.toInt() ?? 3,
+      notifyHour: (json['notifyHour'] as num?)?.toInt() ?? 8,
+      notifyMinute: (json['notifyMinute'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  static Map<String, NotificationRuleConfig> defaults() => const {
+    '1001': NotificationRuleConfig(
+      ruleId: '1001',
+      moduleTitle: '勤怠管理（月次締め・打刻漏れ）',
+      daysBefore: 3,
+    ),
+    '200000': NotificationRuleConfig(
+      ruleId: '200000',
+      moduleTitle: '販売管理（入金期日リマインド）',
+      daysBefore: 3,
+    ),
+    '3001': NotificationRuleConfig(
+      ruleId: '3001',
+      moduleTitle: '給与・立替経費精算期限',
+      daysBefore: 7,
+    ),
+    '4001': NotificationRuleConfig(
+      ruleId: '4001',
+      moduleTitle: '年末調整（控除申告・提出期限）',
+      daysBefore: 7,
+    ),
+    '5001': NotificationRuleConfig(
+      ruleId: '5001',
+      moduleTitle: '納税管理（国税・地方税納付期限）',
+      daysBefore: 10,
+    ),
+  };
+}
+
 /// ⚙️ アプリ共通設定モデル (`spec_core-v5.md` 準拠)
 class AppSettings {
   final String companyName;
@@ -42,17 +125,21 @@ class AppSettings {
   final DateTime lastUpdatedAt;
 
   // --- 帳票発行者情報・印影参照ID (テナント共通基盤) ---
-  final String postalCode; // 郵便番号 (例: 100-0001)
-  final String address; // 所在地
-  final String phoneNumber; // 電話番号
-  final String invoiceNumber; // 適格請求書発行事業者登録番号 (T+13桁)
-  final String bankAccountInfo; // 振込先口座情報テキスト
-  final String? companySealId; // 印影透過PNG参照ID (null時は帳票PDF印影枠非表示)
+  final String postalCode;
+  final String address;
+  final String phoneNumber;
+  final String invoiceNumber;
+  final String bankAccountInfo;
+  final String? companySealId;
 
-  // --- ユーザー共通労務・税務属性 (給与・年末調整・源泉徴収票共通参照) ---
-  final String employeeName; // 氏名 (給与支払明細書・源泉徴収票印字用)
-  final int dependentsCount; // 税法上の扶養親族等の数 (電算機計算の特例・年末調整共通)
+  // --- ユーザー共通労務・税務属性 ---
+  final String employeeName;
+  final int dependentsCount;
   final int fiscalEndMonth;
+
+  // --- 機能別OS通知ルール設定 ---
+  final Map<String, NotificationRuleConfig> notificationRules;
+
   int get effectiveFiscalEndMonth =>
       businessMode == BusinessMode.soleProprietor ? 12 : fiscalEndMonth;
 
@@ -74,9 +161,9 @@ class AppSettings {
     this.employeeName = '',
     this.dependentsCount = 0,
     this.fiscalEndMonth = 3,
+    this.notificationRules = const {},
   });
 
-  /// 初期設定 (初期状態: モジュールトグルはすべてOFF)
   factory AppSettings.initial() {
     return AppSettings(
       companyName: 'SOHO LIFE Office',
@@ -87,26 +174,27 @@ class AppSettings {
       themeMode: AppThemeMode.navy,
       activeModules: const {},
       lastUpdatedAt: DateTime.now(),
-      postalCode: '',
-      address: '',
-      phoneNumber: '',
-      invoiceNumber: '',
-      bankAccountInfo: '',
-      companySealId: null,
+      notificationRules: NotificationRuleConfig.defaults(),
     );
   }
 
-  /// 互換性ヘルパー: 1人法人判定
   bool get isSoloCorporation => businessMode == BusinessMode.corporate;
-
-  /// 互換性ヘルパー: モジュール有効化判定
   bool isModuleEnabled(ModuleType type) => activeModules.contains(type);
 
-  /// T+13桁 インボイス登録番号の形式検証 (空欄は正常扱い)
   bool get isValidInvoiceNumber {
     final trimmed = invoiceNumber.trim();
     if (trimmed.isEmpty) return true;
     return RegExp(r'^T\d{13}$').hasMatch(trimmed);
+  }
+
+  NotificationRuleConfig getNotificationRule(String ruleId) {
+    return notificationRules[ruleId] ??
+        NotificationRuleConfig.defaults()[ruleId] ??
+        NotificationRuleConfig(
+          ruleId: ruleId,
+          moduleTitle: '通知ルール',
+          daysBefore: 3,
+        );
   }
 
   AppSettings copyWith({
@@ -128,6 +216,7 @@ class AppSettings {
     String? employeeName,
     int? dependentsCount,
     int? fiscalEndMonth,
+    Map<String, NotificationRuleConfig>? notificationRules,
   }) {
     return AppSettings(
       companyName: companyName ?? this.companyName,
@@ -149,6 +238,7 @@ class AppSettings {
       employeeName: employeeName ?? this.employeeName,
       dependentsCount: dependentsCount ?? this.dependentsCount,
       fiscalEndMonth: fiscalEndMonth ?? this.fiscalEndMonth,
+      notificationRules: notificationRules ?? this.notificationRules,
     );
   }
 
@@ -171,6 +261,9 @@ class AppSettings {
       'employeeName': employeeName,
       'dependentsCount': dependentsCount,
       'fiscalEndMonth': fiscalEndMonth,
+      'notificationRules': notificationRules.map(
+        (key, value) => MapEntry(key, value.toJson()),
+      ),
     };
   }
 
@@ -201,11 +294,22 @@ class AppSettings {
           ),
         )
         .toSet();
-
     final updatedAtStr = json['lastUpdatedAt'] as String?;
     final lastUpdatedAt = updatedAtStr != null
         ? DateTime.tryParse(updatedAtStr) ?? DateTime.now()
         : DateTime.now();
+
+    final mergedRules = Map<String, NotificationRuleConfig>.from(
+      NotificationRuleConfig.defaults(),
+    );
+    final rawRules = json['notificationRules'];
+    if (rawRules is Map<String, dynamic>) {
+      rawRules.forEach((key, val) {
+        if (val is Map<String, dynamic>) {
+          mergedRules[key] = NotificationRuleConfig.fromJson(val);
+        }
+      });
+    }
 
     return AppSettings(
       companyName: json['companyName'] as String? ?? 'SOHO LIFE Office',
@@ -225,6 +329,7 @@ class AppSettings {
       employeeName: json['employeeName'] as String? ?? '',
       dependentsCount: (json['dependentsCount'] as num?)?.toInt() ?? 0,
       fiscalEndMonth: (json['fiscalEndMonth'] as num?)?.toInt() ?? 3,
+      notificationRules: mergedRules,
     );
   }
 }
@@ -239,19 +344,15 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     _loadFromVault();
   }
 
-  /// Vault ストレージから設定読み込み
   Future<void> _loadFromVault() async {
     try {
       final json = await _vaultStorage.readVault(VaultStorage.vaultSettings);
       if (json != null) {
         state = AppSettings.fromJson(json);
       }
-    } catch (_) {
-      // ロード失敗時は初期値保持
-    }
+    } catch (_) {}
   }
 
-  /// Vault ストレージへ設定保存
   Future<void> _saveToVault() async {
     final updated = state.copyWith(lastUpdatedAt: DateTime.now());
     state = updated;
@@ -261,14 +362,11 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     );
   }
 
-  /// 事業者名 / 会社名の更新
   Future<void> updateCompanyName(String name) async {
     state = state.copyWith(companyName: name);
     await _saveToVault();
   }
 
-  /// ユーザー共通労務・税務属性（氏名・税法上の扶養親族等の数）の更新
-  /// ※給与設定画面・年末調整画面のどちらからでも呼び出し可能
   Future<void> updateEmployeeTaxProfile({
     String? employeeName,
     int? dependentsCount,
@@ -282,7 +380,6 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     await _saveToVault();
   }
 
-  /// 帳票発行者情報（郵便番号・所在地・電話番号・インボイス番号・振込先口座）の一括更新
   Future<void> updateIssuerDetails({
     String? postalCode,
     String? address,
@@ -300,7 +397,6 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     await _saveToVault();
   }
 
-  /// 自社印影画像の登録・更新 (分離ストレージへ保存し参照IDを更新)
   Future<void> updateCompanySeal(Uint8List imageBytes) async {
     final oldSealId = state.companySealId;
     final newSealId =
@@ -323,7 +419,6 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     await _saveToVault();
   }
 
-  /// 自社印影画像の削除 (帳票PDF出力時は印影枠非表示にフォールバック)
   Future<void> removeCompanySeal() async {
     final oldSealId = state.companySealId;
     if (oldSealId != null) {
@@ -336,7 +431,6 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     await _saveToVault();
   }
 
-  /// 現在の自社印影バイナリを取得 (未登録時は null)
   Future<Uint8List?> loadCurrentCompanySealBytes() async {
     return _receiptStorage.loadBinary(
       tenantId: state.tenantId,
@@ -344,45 +438,21 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     );
   }
 
-  /// テナントID / ユーザーID の更新
-  Future<void> updateSessionIdentifiers({
-    String? tenantId,
-    String? userId,
-  }) async {
-    state = state.copyWith(
-      tenantId: tenantId ?? state.tenantId,
-      userId: userId ?? state.userId,
-    );
-    await _saveToVault();
-  }
-
-  /// ユーザー権限ロールの更新
   Future<void> updateUserRole(UserRole role) async {
     state = state.copyWith(userRole: role);
     await _saveToVault();
   }
 
-  /// 運営形態モードの更新
   Future<void> updateBusinessMode(BusinessMode mode) async {
     state = state.copyWith(businessMode: mode);
     await _saveToVault();
   }
 
-  /// 運営形態切り替えのエイリアス (bool 版互換)
-  Future<void> toggleOperatingMode(bool isSoloCorporation) async {
-    final mode = isSoloCorporation
-        ? BusinessMode.corporate
-        : BusinessMode.soleProprietor;
-    await updateBusinessMode(mode);
-  }
-
-  /// UIテーマモードの更新
   Future<void> updateThemeMode(AppThemeMode mode) async {
     state = state.copyWith(themeMode: mode);
     await _saveToVault();
   }
 
-  /// 機能モジュールのON/OFFトグル切替
   Future<void> toggleModule(ModuleType type, bool isEnabled) async {
     final newActive = Set<ModuleType>.from(state.activeModules);
     if (isEnabled) {
@@ -394,10 +464,50 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     await _saveToVault();
   }
 
-  /// 9-Vault 統合JSONデータのエクスポート (分離バイナリ含む)
+  Future<void> updateFiscalEndMonth(int month) async {
+    state = state.copyWith(fiscalEndMonth: month.clamp(1, 12));
+    await _saveToVault();
+  }
+
+  Future<void> updateNotificationRule(NotificationRuleConfig rule) async {
+    final nextMap = Map<String, NotificationRuleConfig>.from(
+      state.notificationRules,
+    )..[rule.ruleId] = rule;
+    state = state.copyWith(notificationRules: nextMap);
+    await _saveToVault();
+  }
+
+  /// リストア事前検証：バックアップ内の更新日時が現在より古い（先祖返り）かを判定
+  ({bool isValid, bool isDegradation, DateTime? backupDate})
+  checkBackupDegradation(String jsonString) {
+    try {
+      final decoded = jsonDecode(jsonString);
+      if (decoded is! Map<String, dynamic>) {
+        return (isValid: false, isDegradation: false, backupDate: null);
+      }
+      final vaults = decoded['vaults'];
+      if (vaults is! Map<String, dynamic>) {
+        return (isValid: false, isDegradation: false, backupDate: null);
+      }
+      DateTime? backupDate;
+      final settingsVault = vaults[VaultStorage.vaultSettings];
+      if (settingsVault is Map<String, dynamic> &&
+          settingsVault['lastUpdatedAt'] is String) {
+        backupDate = DateTime.tryParse(
+          settingsVault['lastUpdatedAt'] as String,
+        );
+      }
+      backupDate ??= DateTime.tryParse(decoded['exportedAt'] as String? ?? '');
+      final isOlder =
+          backupDate != null && backupDate.isBefore(state.lastUpdatedAt);
+      return (isValid: true, isDegradation: isOlder, backupDate: backupDate);
+    } catch (_) {
+      return (isValid: false, isDegradation: false, backupDate: null);
+    }
+  }
+
   Future<String> exportBackupData({bool includeBinaries = true}) async {
-    final Map<String, dynamic> exportMap = await _vaultStorage
-        .exportSingleJsonVault();
+    final exportMap = await _vaultStorage.exportSingleJsonVault();
     if (includeBinaries) {
       exportMap['receiptBlobs'] = await _receiptStorage.exportAllAsBase64(
         state.tenantId,
@@ -406,14 +516,10 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     return const JsonEncoder.withIndent('  ').convert(exportMap);
   }
 
-  /// 9-Vault 統合JSONデータのリストア
   Future<bool> importBackupData(String jsonString) async {
     try {
       final decoded = jsonDecode(jsonString);
-      if (decoded is! Map<String, dynamic>) {
-        return false;
-      }
-
+      if (decoded is! Map<String, dynamic>) return false;
       final success = await _vaultStorage.importSingleJsonVault(decoded);
       if (success) {
         final blobs = decoded['receiptBlobs'];
@@ -500,15 +606,8 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     state = AppSettings.initial();
     await _saveToVault();
   }
-
-  /// 決算月の更新（1〜12月 ※個人事業主モード時は12月固定）
-  Future<void> updateFiscalEndMonth(int month) async {
-    state = state.copyWith(fiscalEndMonth: month.clamp(1, 12));
-    await _saveToVault();
-  }
 }
 
-/// 共通設定 Riverpod プロバイダ
 final settingsProvider = StateNotifierProvider<SettingsNotifier, AppSettings>((
   ref,
 ) {

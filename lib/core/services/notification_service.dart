@@ -1,117 +1,153 @@
-import 'package:flutter/foundation.dart';
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
-/// 🔔 SOHO LIFE OSローカル通知コアサービス (Local Notifications)
-/// 
-/// `spec_core-v2.md` 確定仕様に100%準拠。
-/// 完全スタンドアロン（オフライン完結）。
-/// Notification ID 衝突防止帯域管理:
-/// - 勤怠打刻漏れ通知: 1001 固定ID
-/// - 売上入金予定日リマインド: 2000 + (salesRecordId.hashCode.abs() % 1000)
-/// - 給与5日前未精算立替経費リマインド: 3001 固定ID
+/// 🔔 OSローカル通知サービス (`spec_core-v5.md` 第7.2項準拠)
+///
+/// 機能別ID帯域セグメント:
+/// - `1001`: 勤怠管理（月次締め・打刻漏れ）
+/// - `200000〜299999`: 販売・売上管理（入金予定日リマインド）
+/// - `3001`: 給与・立替経費精算期限（支給日の7営業日前）
+/// - `3002`: 経費支払予定日リマインド
+/// - `4001`: 年末調整（控除申告・提出期限リマインド）
+/// - `4002`: 年末調整（承認待ち通知）
+/// - `5001`: 納税管理（国税・地方税納付期限リマインド）
 class NotificationService {
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
-
+  final Map<int, Timer> _fallbackTimers = {};
   bool _isInitialized = false;
 
-  /// 初期化（OS通知チャネル設定 ＆ タイムゾーン初期化）
   Future<void> initialize() async {
     if (_isInitialized) return;
-
-    tz.initializeTimeZones();
-
-    const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
-    const iosInit = DarwinInitializationSettings(
-      requestAlertPermission: true,
-      requestBadgePermission: true,
-      requestSoundPermission: true,
-    );
-    // 💡 Windows / Linux デスクトップ環境用の初期化設定を追加
-    const linuxInit = LinuxInitializationSettings(
-      defaultActionName: 'Open notification',
-    );
-      
-
-    const initSettings = InitializationSettings(
-      android: androidInit,
-      iOS: iosInit,
-      macOS: iosInit,
-      linux: linuxInit,
-    );
-
     try {
-      await _plugin.initialize(
-        settings: initSettings,
+      const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+      const darwinInit = DarwinInitializationSettings(
+        requestAlertPermission: true,
+        requestBadgePermission: true,
+        requestSoundPermission: true,
       );
-     } catch (e) {
-      // デスクトップ環境等で通知プラットフォーム未対応の場合はキャッチしてアプリ起動を優先
-      debugPrint('NotificationService initialize warning: $e');
+      const linuxInit = LinuxInitializationSettings(
+        defaultActionName: 'Open notification',
+      );
+      const windowsInit = WindowsInitializationSettings(
+        appName: 'SOHO LIFE',
+        appUserModelId: 'com.soholife.app',
+        guid: 'd49b0314-ee7a-4626-bf79-97cdb8a991bb',
+      );
+
+      const initSettings = InitializationSettings(
+        android: androidInit,
+        iOS: darwinInit,
+        macOS: darwinInit,
+        linux: linuxInit,
+        windows: windowsInit,
+      );
+
+      await _plugin.initialize(settings: initSettings);
+      _isInitialized = true;
+    } catch (_) {
+      // デスクトップやテスト環境での初期化例外を吸収し、業務フローを阻害しない
     }
-    _isInitialized = true;
   }
 
-  /// 指定日時にローカル通知をスケジュール予約
+  NotificationDetails _buildDetails() {
+    return const NotificationDetails(
+      android: AndroidNotificationDetails(
+        'soho_life_reminders',
+        'SOHO LIFE 業務リマインダー',
+        channelDescription: '勤怠・売上・経費・給与・年末調整・納税の期限通知',
+        importance: Importance.high,
+        priority: Priority.high,
+      ),
+      iOS: DarwinNotificationDetails(),
+      macOS: DarwinNotificationDetails(),
+    );
+  }
+
+  /// 指定日時にローカル通知をスケジュール登録
   Future<void> scheduleNotification({
     required int id,
     required String title,
     required String body,
     required DateTime scheduledDate,
   }) async {
-    await initialize();
+    try {
+      if (!_isInitialized) await initialize();
+      _fallbackTimers[id]?.cancel();
 
-    // 過去日時の場合はスケジュール不可
-    if (scheduledDate.isBefore(DateTime.now())) return;
+      final now = DateTime.now();
+      final effectiveDate = scheduledDate.isBefore(now)
+          ? now.add(const Duration(seconds: 5))
+          : scheduledDate;
 
-    final tzScheduled = tz.TZDateTime.from(scheduledDate, tz.local);
+      final tzDate = tz.TZDateTime.fromMillisecondsSinceEpoch(
+        tz.UTC,
+        effectiveDate.toUtc().millisecondsSinceEpoch,
+      );
 
-    const androidDetails = AndroidNotificationDetails(
-      'soho_life_alerts',
-      'SOHO LIFE コックピットアラート',
-      channelDescription: '勤怠打刻漏れ・売上入金・経費精算のリマインド通知',
-      importance: Importance.high,
-      priority: Priority.high,
-      icon: '@mipmap/ic_launcher',
-    );
-
-    const iosDetails = DarwinNotificationDetails(
-      presentAlert: true,
-      presentBadge: true,
-      presentSound: true,
-    );
-
-    const notificationDetails = NotificationDetails(
-      android: androidDetails,
-      iOS: iosDetails,
-    );
-
-    await _plugin.zonedSchedule(
-      id: id,
-      title: title,
-      body: body,
-      scheduledDate: tzScheduled,
-      notificationDetails: notificationDetails,
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-    );
+      await _plugin.zonedSchedule(
+        id: id,
+        title: title,
+        body: body,
+        scheduledDate: tzDate,
+        notificationDetails: _buildDetails(),
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      );
+    } catch (_) {
+      // Windowsデスクトップ等でzonedSchedule未サポート時はタイマーフォールバックを使用
+      try {
+        final delay = scheduledDate.difference(DateTime.now());
+        if (delay <= Duration.zero) {
+          await _plugin.show(
+            id: id,
+            title: title,
+            body: body,
+            notificationDetails: _buildDetails(),
+          );
+        } else if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+          _fallbackTimers[id] = Timer(delay, () async {
+            try {
+              await _plugin.show(
+                id: id,
+                title: title,
+                body: body,
+                notificationDetails: _buildDetails(),
+              );
+            } catch (_) {}
+          });
+        }
+      } catch (_) {}
+    }
   }
 
-  /// 指定IDの通知予約を取り消し（キャンセル）
+  /// 指定IDのスケジュール済み通知をキャンセル
   Future<void> cancelNotification(int id) async {
-    await initialize();
-    await _plugin.cancel(id: id);
+    try {
+      _fallbackTimers[id]?.cancel();
+      _fallbackTimers.remove(id);
+      if (!_isInitialized) await initialize();
+      await _plugin.cancel(id: id);
+    } catch (_) {}
   }
 
-  /// すべての通知予約を一括取り消し
+  /// すべてのスケジュール済み通知をキャンセル
   Future<void> cancelAllNotifications() async {
-    await initialize();
-    await _plugin.cancelAll();
+    try {
+      for (final timer in _fallbackTimers.values) {
+        timer.cancel();
+      }
+      _fallbackTimers.clear();
+      if (!_isInitialized) await initialize();
+      await _plugin.cancelAll();
+    } catch (_) {}
   }
 }
 
-/// NotificationService Riverpod Provider
+/// NotificationService Riverpod プロバイダ
 final notificationServiceProvider = Provider<NotificationService>((ref) {
   return NotificationService();
 });

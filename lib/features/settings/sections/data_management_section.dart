@@ -1,13 +1,123 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../settings_provider.dart';
 
-/// 📦 グループC：データ統合管理 (ゴミ箱・9-Vaultバックアップ/全初期化) セクション (`spec_core-v5.md` 準拠)
+/// 📦 グループC：データ統合管理 (ゴミ箱・9-Vaultバックアップ/リストア/全初期化) セクション
 class DataManagementSection extends ConsumerWidget {
   const DataManagementSection({super.key});
+
+  Future<void> _showRestoreDialog(
+    BuildContext context,
+    SettingsNotifier notifier,
+  ) async {
+    final jsonController = TextEditingController();
+    final rawJson = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text(
+          '📥 統合バックアップからリストア',
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+        ),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                '出力済みの統合JSONバックアップ内容を貼り付けて復元を実行します。',
+                style: TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  icon: const Icon(Icons.content_paste_rounded, size: 16),
+                  label: const Text(
+                    'クリップボードから貼付',
+                    style: TextStyle(fontSize: 11),
+                  ),
+                  onPressed: () async {
+                    final clip = await Clipboard.getData(Clipboard.kTextPlain);
+                    if (clip?.text != null) {
+                      jsonController.text = clip!.text!;
+                    }
+                  },
+                ),
+              ),
+              TextField(
+                controller: jsonController,
+                maxLines: 6,
+                style: const TextStyle(fontFamily: 'Monospace', fontSize: 11),
+                decoration: const InputDecoration(
+                  hintText: '{"schemaVersion": "5.0", ...}',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('キャンセル'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.flightOrange,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, jsonController.text.trim()),
+            child: const Text('検証して復元'),
+          ),
+        ],
+      ),
+    );
+    jsonController.dispose();
+
+    if (rawJson == null || rawJson.isEmpty || !context.mounted) return;
+
+    // 先祖返り（Degradation）事前チェック
+    final check = notifier.checkBackupDegradation(rawJson);
+    if (!check.isValid) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('バックアップJSONの形式が正しくありません'),
+          backgroundColor: AppColors.errorRed,
+        ),
+      );
+      return;
+    }
+    if (check.isDegradation) {
+      final dateLabel = check.backupDate != null
+          ? DateFormat('yyyy/MM/dd HH:mm').format(check.backupDate!)
+          : '不明';
+      final proceed = await SohoConfirmDeleteDialog.show(
+        context,
+        title: '古いバックアップの復元警告（先祖返り防止）',
+        itemName: 'バックアップ作成日時: $dateLabel',
+        message: '選択されたバックアップは現在端末内にある最新データよりも古い日時のデータです。\n復元を実行すると最新の変更内容が上書きされます。本当に復元しますか？',
+        confirmLabel: '上書きして復元する',
+        confirmColor: AppColors.warningOrange,
+      );
+      if (!proceed || !context.mounted) return;
+    }
+
+    final ok = await notifier.importBackupData(rawJson);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(ok ? '9-Vault統合データのリストアが完了しました' : 'リストア処理に失敗しました'),
+          backgroundColor: ok ? AppColors.successGreen : AppColors.errorRed,
+        ),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -37,7 +147,7 @@ class DataManagementSection extends ConsumerWidget {
                   ),
                 ),
                 child: const Text(
-                  '🔒 ゴミ箱の完全消去および全初期化は「管理者 (Admin)」権限のみ実行できます。',
+                  '🔒 ゴミ箱の完全消去・リストア・全初期化は「管理者 (Admin)」権限のみ実行できます。',
                   style: TextStyle(
                     fontSize: 11,
                     color: AppColors.warningOrange,
@@ -118,7 +228,7 @@ class DataManagementSection extends ConsumerWidget {
             ),
             const SizedBox(height: 4),
             const Text(
-              '9つのVault領域および印影・証憑バイナリを1つの統合JSONとして出力します。',
+              '9つのVault領域および印影・証憑バイナリを1つの統合JSONとして入出力します。',
               style: TextStyle(fontSize: 11, color: Colors.grey),
             ),
             const SizedBox(height: 12),
@@ -126,15 +236,16 @@ class DataManagementSection extends ConsumerWidget {
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    icon: const Icon(Icons.download, size: 18),
-                    label: const Text('バックアップ'),
+                    icon: const Icon(Icons.download, size: 17),
+                    label: const Text('バックアップ', style: TextStyle(fontSize: 12)),
                     onPressed: () async {
                       final jsonStr = await notifier.exportBackupData();
+                      await Clipboard.setData(ClipboardData(text: jsonStr));
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             content: Text(
-                              'バックアップデータを生成しました (${jsonStr.length} bytes)',
+                              'バックアップJSONをクリップボードへコピーしました (${jsonStr.length} bytes)',
                             ),
                             backgroundColor: AppColors.successGreen,
                           ),
@@ -143,17 +254,27 @@ class DataManagementSection extends ConsumerWidget {
                     },
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.upload_rounded, size: 17),
+                    label: const Text('リストア', style: TextStyle(fontSize: 12)),
+                    onPressed: !isAdmin
+                        ? null
+                        : () => _showRestoreDialog(context, notifier),
+                  ),
+                ),
+                const SizedBox(width: 8),
                 Expanded(
                   child: OutlinedButton.icon(
                     icon: const Icon(
                       Icons.delete_forever,
-                      size: 18,
+                      size: 17,
                       color: AppColors.errorRed,
                     ),
                     label: const Text(
                       '全初期化',
-                      style: TextStyle(color: AppColors.errorRed),
+                      style: TextStyle(color: AppColors.errorRed, fontSize: 12),
                     ),
                     onPressed: !isAdmin
                         ? null
