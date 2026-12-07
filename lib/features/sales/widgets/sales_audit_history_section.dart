@@ -5,7 +5,6 @@ import 'package:intl/intl.dart';
 
 import '../../../core/presentation/soho_document_preview_page.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_theme.dart';
 import '../../settings/settings_provider.dart';
 import '../sales_model.dart';
 import '../sales_provider.dart';
@@ -61,7 +60,7 @@ class _SalesAuditHistorySectionState
     return Container(
       margin: const EdgeInsets.only(top: 12),
       decoration: BoxDecoration(
-        color: palette.background.withOpacity(0.6),
+        color: palette.background.withValues(alpha: 0.6),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: _isExpanded ? AppColors.flightOrange : palette.border,
@@ -120,7 +119,6 @@ class _SalesAuditHistorySectionState
                     ),
                     actionText: '現行保存版',
                     reasonText: logs.last.reason ?? '',
-                    operatorId: widget.currentRecord.userId,
                     onPreviewPressed: () {
                       final rec = widget.currentRecord;
                       final docTitle = rec.isEstimateRecord ? '御見積書' : '適格請求書';
@@ -155,7 +153,6 @@ class _SalesAuditHistorySectionState
                       timestampText: _dtFmt.format(log.timestamp),
                       actionText: _actionLabel(log.action),
                       reasonText: log.reason ?? '',
-                      operatorId: log.operatorUserId,
                       onPreviewPressed: () {
                         final pastRecord = SalesRecord.fromJson(
                           log.snapshotBefore,
@@ -197,7 +194,6 @@ class _SalesAuditHistorySectionState
     required String timestampText,
     required String actionText,
     required String reasonText,
-    required String operatorId,
     required VoidCallback onPreviewPressed,
   }) {
     return Container(
@@ -208,7 +204,7 @@ class _SalesAuditHistorySectionState
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
           color: isCurrent
-              ? AppColors.flightOrange.withOpacity(0.5)
+              ? AppColors.flightOrange.withValues(alpha: 0.5)
               : palette.border,
         ),
       ),
@@ -228,7 +224,7 @@ class _SalesAuditHistorySectionState
                       decoration: BoxDecoration(
                         color: isCurrent
                             ? AppColors.flightOrange
-                            : Colors.grey.withOpacity(0.25),
+                            : Colors.grey.withValues(alpha: 0.25),
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: Text(
@@ -256,7 +252,7 @@ class _SalesAuditHistorySectionState
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  '理由: ${reasonText.isEmpty ? "記録なし" : reasonText} (操作者: $operatorId)',
+                  '理由: ${reasonText.isEmpty ? "記録なし" : reasonText}',
                   style: TextStyle(color: palette.textPrimary, fontSize: 11),
                 ),
               ],

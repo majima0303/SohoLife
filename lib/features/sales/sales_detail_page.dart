@@ -28,6 +28,10 @@ class SalesDetailPage extends ConsumerStatefulWidget {
 
 class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
   String _searchQuery = '';
+
+  /// 画面表示ステータスラベル（見積中 / 受注済 / 請求待ち / 請求済 / 入金完了 / 取消済 / 貸倒済）でフィルタ
+  String? _selectedStatusLabelFilter;
+
   SalesStatus? _selectedStatusFilter;
 
   @override
@@ -63,8 +67,8 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
       withholdingTotal += r.withholdingTaxAmount;
     }
     final filteredRecords = periodRecords.where((r) {
-      if (_selectedStatusFilter != null &&
-          r.salesStatus != _selectedStatusFilter) {
+      if (_selectedStatusLabelFilter != null &&
+          r.displayStatusLabel != _selectedStatusLabelFilter) {
         return false;
       }
       if (_searchQuery.trim().isNotEmpty) {
@@ -288,7 +292,10 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
   }
 
   Widget _buildSearchAndFilterSection(AppThemePalette palette) {
+    const statusLabels = ['見積中', '受注済', '請求待ち', '請求済', '入金完了', '取消済', '貸倒済'];
+
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         TextField(
           decoration: InputDecoration(
@@ -306,31 +313,32 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
           onChanged: (val) => setState(() => _searchQuery = val),
         ),
         const SizedBox(height: 8),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              FilterChip(
-                label: const Text('すべて'),
-                selected: _selectedStatusFilter == null,
-                onSelected: (_) => setState(() => _selectedStatusFilter = null),
-              ),
-              ...SalesStatus.values.map((st) {
-                return Padding(
-                  padding: const EdgeInsets.only(left: 6),
-                  child: FilterChip(
-                    label: Text(st.label),
-                    selected: _selectedStatusFilter == st,
-                    onSelected: (sel) {
-                      setState(() {
-                        _selectedStatusFilter = sel ? st : null;
-                      });
-                    },
-                  ),
-                );
-              }),
-            ],
-          ),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            FilterChip(
+              label: const Text('すべて', style: TextStyle(fontSize: 11)),
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              visualDensity: VisualDensity.compact,
+              selected: _selectedStatusLabelFilter == null,
+              onSelected: (_) =>
+                  setState(() => _selectedStatusLabelFilter = null),
+            ),
+            ...statusLabels.map((label) {
+              return FilterChip(
+                label: Text(label, style: const TextStyle(fontSize: 11)),
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.compact,
+                selected: _selectedStatusLabelFilter == label,
+                onSelected: (sel) {
+                  setState(() {
+                    _selectedStatusLabelFilter = sel ? label : null;
+                  });
+                },
+              );
+            }),
+          ],
         ),
       ],
     );
@@ -556,7 +564,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                   style: const TextStyle(fontSize: 11),
                 ),
               ),
-              if (record.isEstimateRecord)
+              if (!isRecordClosed && record.isEstimateRecord)
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.flightOrange,
@@ -775,6 +783,26 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 onPressed: isExceeded
                     ? null
                     : () async {
+                        final appSettings = ref.read(settingsProvider);
+                        final accSettings = ref.read(
+                          accountingSettingsProvider,
+                        );
+                        final isClosedPaidDate =
+                            BusinessDayHelper.isClosedFiscalYear(
+                              targetDate: paidDate,
+                              fiscalEndMonth:
+                                  appSettings.effectiveFiscalEndMonth,
+                              closedFiscalYears: accSettings.closedFiscalYears,
+                            );
+                        if (isClosedPaidDate) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('確定済みの過年度着金日では入金消込できません'),
+                              backgroundColor: AppColors.errorRed,
+                            ),
+                          );
+                          return;
+                        }
                         final entry = SalesPaymentEntry(
                           id: 'PAY-${DateTime.now().millisecondsSinceEpoch}',
                           paidDate: paidDate,
@@ -788,6 +816,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                             .recordPayment(record.id, entry, markAsReceived);
                         if (context.mounted) Navigator.pop(context);
                       },
+
                 child: const Text('消込確定'),
               ),
             ],

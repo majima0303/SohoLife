@@ -62,6 +62,20 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
     return r.invoiceDate ?? r.estimateDate ?? r.createdAt;
   }
 
+  /// 共通設定（AppSettings）から最新の発行者情報スナップショットを生成
+  IssuerSnapshot _buildCurrentIssuerSnapshot() {
+    final appSettings = _ref.read(settingsProvider);
+    return IssuerSnapshot(
+      companyName: appSettings.companyName,
+      postalCode: appSettings.postalCode,
+      address: appSettings.address,
+      phoneNumber: appSettings.phoneNumber,
+      invoiceNumber: appSettings.invoiceNumber,
+      bankAccountInfo: appSettings.bankAccountInfo,
+      companySealId: appSettings.companySealId,
+    );
+  }
+
   Future<void> loadRecords() async {
     final list = await _repository.loadSalesRecords();
     state = list;
@@ -73,7 +87,6 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
 
     final isNew = !state.any((r) => r.id == record.id);
     SalesRecord recordToSave = record;
-
     if (!isNew) {
       final existing = state.firstWhere((r) => r.id == record.id);
       if (_isClosedDate(_resolveRecordBaseDate(existing))) return;
@@ -140,7 +153,7 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
       estimateDate: estimate.estimateDate ?? estimate.createdAt,
       invoiceDate: null,
       salesStatus: SalesStatus.ordered,
-      issuerSnapshot: estimate.issuerSnapshot,
+      issuerSnapshot: _buildCurrentIssuerSnapshot(),
       memo: estimate.memo,
     );
 
@@ -149,7 +162,7 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
     return invoiceRecord;
   }
 
-  /// 見積から単月請求書の下書きオブジェクトを生成 (SalesQuickSheet 起動用)
+  /// 見積から単月請求書の下書きオブジェクトを生成 (SalesQuickSheet 起動用：初期状態は「請求待ち」)
   SalesRecord buildDraftInvoiceFromEstimate(SalesRecord estimate) {
     final now = DateTime.now();
     final monthKey = DateFormat('yyyy-MM').format(now);
@@ -187,9 +200,9 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
       contractStartDate: DateTime(now.year, now.month, 1),
       contractEndDate: DateTime(now.year, now.month + 1, 0),
       estimateDate: estimate.estimateDate ?? estimate.createdAt,
-      invoiceDate: now,
-      salesStatus: SalesStatus.billed,
-      issuerSnapshot: estimate.issuerSnapshot,
+      invoiceDate: null,
+      salesStatus: SalesStatus.ordered,
+      issuerSnapshot: _buildCurrentIssuerSnapshot(),
       memo: estimate.memo,
     );
   }
@@ -248,7 +261,7 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
       estimateDate: isEstimateCopy ? now : source.estimateDate,
       invoiceDate: isEstimateCopy ? null : source.invoiceDate,
       salesStatus: isEstimateCopy ? SalesStatus.estimated : SalesStatus.ordered,
-      issuerSnapshot: source.issuerSnapshot,
+      issuerSnapshot: _buildCurrentIssuerSnapshot(),
       memo: source.memo,
     );
 
@@ -257,12 +270,8 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
     return newRecord;
   }
 
-  /// 請求確定 (confirmBill) -> billed
-  Future<void> confirmBill(
-    String id,
-    DateTime targetInvoiceDate,
-    SalesSettings settings,
-  ) async {
+  /// 請求確定 (confirmBill) -> billed（共通設定 AppSettings の発行者スナップショットを焼付）
+  Future<void> confirmBill(String id, DateTime targetInvoiceDate) async {
     if (_isClosedDate(targetInvoiceDate)) return;
     final record = state.firstWhere((r) => r.id == id);
     if (_isClosedDate(_resolveRecordBaseDate(record))) return;
@@ -292,7 +301,7 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
       invoiceDate: targetInvoiceDate,
       expectedPayDate: expectedPayDate,
       salesStatus: SalesStatus.billed,
-      issuerSnapshot: settings.createIssuerSnapshot(),
+      issuerSnapshot: _buildCurrentIssuerSnapshot(),
       auditLogs: updatedAuditLogs,
       updatedAt: DateTime.now(),
     );

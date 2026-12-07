@@ -38,6 +38,10 @@ class SalesQuickSheet extends ConsumerStatefulWidget {
 class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
   final _formKey = GlobalKey<FormState>();
 
+  /// シートを閉じずに連続複製・切替を行うための現在アクティブレコード状態
+  SalesRecord? _currentEditRecord;
+  bool _isNewFromEstimate = false;
+
   late SalesStatus _selectedStatus;
   late TaxCalculationMode _taxMode;
 
@@ -62,33 +66,37 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
   @override
   void initState() {
     super.initState();
-    final rec = widget.editRecord;
+    _currentEditRecord = widget.editRecord;
+    _isNewFromEstimate = widget.isNewFromEstimate;
 
+    _titleController = TextEditingController();
+    _clientNameController = TextEditingController();
+    _departmentController = TextEditingController();
+    _contactPersonController = TextEditingController();
+    _honorificController = TextEditingController();
+    _postalCodeController = TextEditingController();
+    _addressController = TextEditingController();
+    _emailController = TextEditingController();
+    _memoController = TextEditingController();
+
+    _applyRecordToForm(_currentEditRecord);
+  }
+
+  /// レコード内容をフォームの各コントローラー・日付状態へ反映（初期表示 ＆ 連続複製切替用）
+  void _applyRecordToForm(SalesRecord? rec) {
     if (rec != null) {
       _selectedStatus = rec.salesStatus;
       _taxMode = rec.taxMode;
-      _titleController = TextEditingController(text: rec.title);
+      _titleController.text = rec.title;
       _selectedClientId = rec.clientId;
-      _clientNameController = TextEditingController(
-        text: rec.clientSnapshot.clientName,
-      );
-      _departmentController = TextEditingController(
-        text: rec.clientSnapshot.departmentName,
-      );
-      _contactPersonController = TextEditingController(
-        text: rec.clientSnapshot.contactPerson,
-      );
-      _honorificController = TextEditingController(
-        text: rec.clientSnapshot.honorific,
-      );
-      _postalCodeController = TextEditingController(
-        text: rec.clientSnapshot.postalCode,
-      );
-      _addressController = TextEditingController(
-        text: rec.clientSnapshot.address,
-      );
-      _emailController = TextEditingController(text: rec.clientSnapshot.email);
-      _memoController = TextEditingController(text: rec.memo ?? '');
+      _clientNameController.text = rec.clientSnapshot.clientName;
+      _departmentController.text = rec.clientSnapshot.departmentName;
+      _contactPersonController.text = rec.clientSnapshot.contactPerson;
+      _honorificController.text = rec.clientSnapshot.honorific;
+      _postalCodeController.text = rec.clientSnapshot.postalCode;
+      _addressController.text = rec.clientSnapshot.address;
+      _emailController.text = rec.clientSnapshot.email;
+      _memoController.text = rec.memo ?? '';
 
       _contractStartDate = rec.contractStartDate;
       _contractEndDate = rec.contractEndDate;
@@ -100,20 +108,21 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
           ? SalesStatus.estimated
           : SalesStatus.billed;
       _taxMode = TaxCalculationMode.taxExcluded;
-      _titleController = TextEditingController();
-      _clientNameController = TextEditingController();
-      _departmentController = TextEditingController();
-      _contactPersonController = TextEditingController();
-      _honorificController = TextEditingController(text: '御中');
-      _postalCodeController = TextEditingController();
-      _addressController = TextEditingController();
-      _emailController = TextEditingController();
-      _memoController = TextEditingController();
+      _titleController.clear();
+      _selectedClientId = 'spot';
+      _clientNameController.clear();
+      _departmentController.clear();
+      _contactPersonController.clear();
+      _honorificController.text = '御中';
+      _postalCodeController.clear();
+      _addressController.clear();
+      _emailController.clear();
+      _memoController.clear();
 
+      _contractStartDate = null;
+      _contractEndDate = null;
       _estimateDate = DateTime.now();
-      if (!widget.initialIsEstimate) {
-        _invoiceDate = DateTime.now();
-      }
+      _invoiceDate = widget.initialIsEstimate ? null : DateTime.now();
 
       _items = [
         SalesItem(
@@ -196,7 +205,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
     final palette = AppThemePalette.fromMode(
       ref.read(settingsProvider.select((s) => s.themeMode)),
     );
-    final nextVersion = (widget.editRecord?.auditLogs.length ?? 0) + 2;
+    final nextVersion = (_currentEditRecord?.auditLogs.length ?? 0) + 2;
     final reasonController = TextEditingController();
 
     return showDialog<({bool confirmed, String reason})>(
@@ -277,12 +286,13 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
     );
   }
 
-  Future<void> _saveRecord({bool copyNext = false}) async {
-    if (!_formKey.currentState!.validate()) return;
+  /// 現在のフォーム入力値から SalesRecord を組み立てて保存する共通処理
+  Future<SalesRecord?> _persistCurrentForm() async {
+    if (!_formKey.currentState!.validate()) return null;
     if (_items.isEmpty) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('明細行を1件以上入力してください')));
-      return;
+      return null;
     }
 
     final targetCheckDate = _invoiceDate ?? _estimateDate ?? DateTime.now();
@@ -293,16 +303,15 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
           backgroundColor: AppColors.errorRed,
         ),
       );
-      return;
+      return null;
     }
 
     String? auditReason;
-    final isExistingEdit =
-        widget.editRecord != null && !widget.isNewFromEstimate;
+    final isExistingEdit = _currentEditRecord != null && !_isNewFromEstimate;
 
-    if (isExistingEdit && widget.editRecord!.salesStatus.hasAccountingEntry) {
+    if (isExistingEdit && _currentEditRecord!.salesStatus.hasAccountingEntry) {
       final res = await _showRevisionConfirmDialog();
-      if (res == null || !res.confirmed) return;
+      if (res == null || !res.confirmed) return null;
       auditReason = res.reason;
     }
 
@@ -334,8 +343,8 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
     final monthKey = DateFormat('yyyy-MM').format(targetDate);
 
     String displayCode;
-    if (widget.editRecord != null) {
-      displayCode = widget.editRecord!.displayCode;
+    if (_currentEditRecord != null) {
+      displayCode = _currentEditRecord!.displayCode;
     } else {
       final isEst =
           _selectedStatus == SalesStatus.estimated ||
@@ -357,6 +366,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
         sequenceNumber: nextSeq,
       );
     }
+
     final clientSnapshot = ClientSnapshot(
       clientId: _selectedClientId,
       clientName: _clientNameController.text.trim(),
@@ -381,7 +391,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
       companySealId: appSettings.companySealId,
     );
 
-    final existing = widget.editRecord;
+    final existing = _currentEditRecord;
     final record = SalesRecord(
       id: existing?.id ?? RecordHelper.generateRecordId('sal'),
       displayCode: displayCode,
@@ -432,26 +442,89 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
         .read(salesRecordListProvider.notifier)
         .saveRecord(record, auditReason: auditReason);
 
-    if (mounted) {
-      if (copyNext) {
-        await ref
-            .read(salesRecordListProvider.notifier)
-            .duplicateRecord(record, isEstimateCopy: false);
+    // 保存後の最新状態をプロバイダ一覧から再取得して返却
+    final updatedList = ref.read(salesRecordListProvider);
+    final savedRecord = updatedList.firstWhere(
+      (r) => r.id == record.id,
+      orElse: () => record,
+    );
+    _currentEditRecord = savedRecord;
+    _isNewFromEstimate = false;
+    return savedRecord;
+  }
+
+  /// 保存処理（copyNext=true の場合は保存後に翌月シフト複製し、シートを閉じずに新データへ切替）
+  Future<void> _saveRecord({bool copyNext = false}) async {
+    final savedRecord = await _persistCurrentForm();
+    if (savedRecord == null || !mounted) return;
+
+    if (copyNext) {
+      final isEst = savedRecord.isEstimateRecord;
+      final duplicated = await ref
+          .read(salesRecordListProvider.notifier)
+          .duplicateRecord(savedRecord, isEstimateCopy: isEst);
+      if (!mounted) return;
+      setState(() {
+        _currentEditRecord = duplicated;
+        _isNewFromEstimate = false;
+        _applyRecordToForm(duplicated);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('編集内容を保存し、翌月分（${duplicated.displayCode}）へ切り替えました'),
+        ),
+      );
+    } else {
+      if (widget.isNewFromEstimate) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('保存し、翌月分として複製を作成しました')));
-        Navigator.pop(context);
-      } else {
-        if (widget.isNewFromEstimate) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(const SnackBar(content: Text('親見積に紐づく請求書を作成しました')));
-        }
-        Navigator.pop(context);
+            .showSnackBar(const SnackBar(content: Text('親見積に紐づく請求書を作成しました')));
       }
+      Navigator.pop(context);
     }
   }
 
+  /// ヘッダー「複製して新規作成」ボタン押下時：編集内容を保存した上で翌月シフトデータへ切り替え
+  Future<void> _saveAndSwitchToNextMonthDuplicate() async {
+    final rec = _currentEditRecord;
+    if (rec == null) return;
+
+    final isLocked =
+        _isDateClosed(_invoiceDate ?? _estimateDate ?? DateTime.now()) ||
+        _selectedStatus == SalesStatus.cancelled ||
+        _selectedStatus == SalesStatus.badDebt;
+
+    SalesRecord baseRecord = rec;
+    if (!isLocked) {
+      final saved = await _persistCurrentForm();
+      if (saved == null || !mounted) return;
+      baseRecord = saved;
+    }
+
+    final isEst = baseRecord.isEstimateRecord;
+    final duplicated = await ref
+        .read(salesRecordListProvider.notifier)
+        .duplicateRecord(baseRecord, isEstimateCopy: isEst);
+
+    if (!mounted) return;
+    setState(() {
+      _currentEditRecord = duplicated;
+      _isNewFromEstimate = false;
+      _applyRecordToForm(duplicated);
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          isLocked
+              ? '翌月分（${duplicated.displayCode}）を複製して切り替えました'
+              : '編集内容を保存し、翌月分（${duplicated.displayCode}）へ切り替えました',
+        ),
+      ),
+    );
+  }
+
   Future<void> _showDeleteConfirmDialog() async {
-    final rec = widget.editRecord;
+    final rec = _currentEditRecord;
     if (rec == null) return;
 
     final confirmed = await SohoConfirmDeleteDialog.show(
@@ -473,9 +546,8 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
     );
     final settings = ref.watch(salesSettingsProvider);
 
-    final isExistingEdit =
-        widget.editRecord != null && !widget.isNewFromEstimate;
-    final hasParentEstimate = widget.editRecord?.sourceEstimateId != null;
+    final isExistingEdit = _currentEditRecord != null && !_isNewFromEstimate;
+    final hasParentEstimate = _currentEditRecord?.sourceEstimateId != null;
 
     final currentCheckDate = _invoiceDate ?? _estimateDate ?? DateTime.now();
     final isClosedYear = _isDateClosed(currentCheckDate);
@@ -522,7 +594,9 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
           ),
           child: Form(
             key: _formKey,
+            // レコード切替時に明細行 TextFormField(initialValue) を確実に再構築するための Key
             child: SingleChildScrollView(
+              key: ValueKey(_currentEditRecord?.id ?? 'new_sales_record'),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -532,10 +606,10 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                     children: [
                       Expanded(
                         child: Text(
-                          widget.isNewFromEstimate
-                              ? '💰 見積から単月請求書作成 (${widget.editRecord!.displayCode})'
+                          _isNewFromEstimate
+                              ? '💰 見積から単月請求書作成 (${_currentEditRecord!.displayCode})'
                               : isExistingEdit
-                              ? '💰 販売・明細編集 (${widget.editRecord!.displayCode})'
+                              ? '💰 販売・明細編集 (${_currentEditRecord!.displayCode})'
                               : '💰 見積・売上新規登録',
                           style: TextStyle(
                             color: palette.textPrimary,
@@ -557,7 +631,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                               ),
                               tooltip: '帳票PDFプレビュー',
                               onPressed: () {
-                                final rec = widget.editRecord!;
+                                final rec = _currentEditRecord!;
                                 final docTitle = rec.isEstimateRecord
                                     ? '御見積書'
                                     : '適格請求書';
@@ -586,25 +660,8 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                                 color: AppColors.flightOrange,
                                 size: 20,
                               ),
-                              tooltip: '複製して新規作成',
-                              onPressed: () async {
-                                final isEst =
-                                    widget.editRecord!.isEstimateRecord;
-                                await ref
-                                    .read(salesRecordListProvider.notifier)
-                                    .duplicateRecord(
-                                      widget.editRecord!,
-                                      isEstimateCopy: isEst,
-                                    );
-                                if (mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text('レコードを複製しました'),
-                                    ),
-                                  );
-                                  Navigator.pop(context);
-                                }
-                              },
+                              tooltip: '編集内容を保存して翌月分を連続作成',
+                              onPressed: _saveAndSwitchToNextMonthDuplicate,
                             ),
                           ],
                           IconButton(
@@ -620,7 +677,6 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                   ),
                   const Divider(),
                   const SizedBox(height: 8),
-
                   if (isClosedYear) ...[
                     const SohoLockBanner(
                       message: '年度末繰越済みの過年度日付のため、編集・登録・削除はできません（PDF閲覧・複製のみ可）。',
@@ -681,7 +737,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              '親見積 (${widget.editRecord!.sourceEstimateDisplayCode}) に紐づけ中：取引先・件名は固定されています',
+                              '親見積 (${_currentEditRecord!.sourceEstimateDisplayCode}) に紐づけ中：取引先・件名は固定されています',
                               style: const TextStyle(
                                 color: AppColors.flightOrange,
                                 fontSize: 11,
@@ -1093,6 +1149,9 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                     final item = entry.value;
 
                     return Container(
+                      key: ValueKey(
+                        '${_currentEditRecord?.id ?? 'new'}_${item.id}_$idx',
+                      ),
                       margin: const EdgeInsets.only(bottom: 8),
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
@@ -1303,9 +1362,10 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  if (isExistingEdit && widget.editRecord!.auditLogs.isNotEmpty)
+                  if (isExistingEdit &&
+                      _currentEditRecord!.auditLogs.isNotEmpty)
                     SalesAuditHistorySection(
-                      currentRecord: widget.editRecord!,
+                      currentRecord: _currentEditRecord!,
                       palette: palette,
                     ),
                   const SizedBox(height: 16),
@@ -1347,12 +1407,12 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                           ),
                         ),
                       ),
-                      if (!isExistingEdit) ...[
+                      if (!isCompletelyLocked) ...[
                         const SizedBox(width: 8),
                         OutlinedButton(
                           onPressed: () => _saveRecord(copyNext: true),
                           child: const Text(
-                            '保存してコピー',
+                            '保存して翌月複製',
                             style: TextStyle(fontSize: 12),
                           ),
                         ),

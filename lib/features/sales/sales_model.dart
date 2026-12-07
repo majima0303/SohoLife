@@ -155,7 +155,7 @@ class SalesItem {
   );
 }
 
-/// 🏢 発行者情報スナップショット
+/// 🏢 発行者情報スナップショット（共通設定 AppSettings より確定時に焼付保存）
 class IssuerSnapshot {
   final String companyName;
   final String postalCode;
@@ -393,7 +393,6 @@ class SalesRecord implements BaseRecord {
   final IssuerSnapshot? issuerSnapshot;
   final List<SalesAuditLog> auditLogs;
   final String? memo;
-
   SalesRecord({
     required this.id,
     required this.displayCode,
@@ -807,19 +806,12 @@ class ClientPreset {
   );
 }
 
-/// ⚙️ 売上管理設定モデル (SalesSettings)
+/// ⚙️ 売上管理設定モデル (SalesSettings - 発行者情報は共通設定 AppSettings へ一本化)
 class SalesSettings {
   final String tenantId;
   final String userId;
   final String autoPrefixEstimate;
   final String autoPrefixInvoice;
-  final String companyName;
-  final String postalCode;
-  final String address;
-  final String phoneNumber;
-  final String invoiceNumber;
-  final String bankAccountInfo;
-  final String? companySealId;
   final List<ClientPreset> clientPresets;
 
   SalesSettings({
@@ -827,13 +819,6 @@ class SalesSettings {
     this.userId = 'owner',
     this.autoPrefixEstimate = 'EST-',
     this.autoPrefixInvoice = 'INV-',
-    this.companyName = 'SOHO LIFE 事務所',
-    this.postalCode = '100-0001',
-    this.address = '東京都千代田区1-1-1',
-    this.phoneNumber = '03-1234-5678',
-    this.invoiceNumber = 'T1234567890123',
-    this.bankAccountInfo = 'みずほ銀行 東京営業所 普通 1234567 カ) ソーホーライフ',
-    this.companySealId,
     List<ClientPreset>? clientPresets,
   }) : clientPresets =
            clientPresets ??
@@ -846,36 +831,17 @@ class SalesSettings {
                honorific: '御中',
                postalCode: '101-0021',
                address: '東京都千代田区外神田2-2-2',
-               email: 'yamada@tech-sol.example.com',
+               email: 'yamada@https://example.com',
                defaultPaymentTerm: '当月末締め翌月末払い',
                defaultWithholdingTax: true,
              ),
            ];
-
-  IssuerSnapshot createIssuerSnapshot() {
-    return IssuerSnapshot(
-      companyName: companyName,
-      postalCode: postalCode,
-      address: address,
-      phoneNumber: phoneNumber,
-      invoiceNumber: invoiceNumber,
-      bankAccountInfo: bankAccountInfo,
-      companySealId: companySealId,
-    );
-  }
 
   SalesSettings copyWith({
     String? tenantId,
     String? userId,
     String? autoPrefixEstimate,
     String? autoPrefixInvoice,
-    String? companyName,
-    String? postalCode,
-    String? address,
-    String? phoneNumber,
-    String? invoiceNumber,
-    String? bankAccountInfo,
-    String? companySealId,
     List<ClientPreset>? clientPresets,
   }) {
     return SalesSettings(
@@ -883,13 +849,6 @@ class SalesSettings {
       userId: userId ?? this.userId,
       autoPrefixEstimate: autoPrefixEstimate ?? this.autoPrefixEstimate,
       autoPrefixInvoice: autoPrefixInvoice ?? this.autoPrefixInvoice,
-      companyName: companyName ?? this.companyName,
-      postalCode: postalCode ?? this.postalCode,
-      address: address ?? this.address,
-      phoneNumber: phoneNumber ?? this.phoneNumber,
-      invoiceNumber: invoiceNumber ?? this.invoiceNumber,
-      bankAccountInfo: bankAccountInfo ?? this.bankAccountInfo,
-      companySealId: companySealId ?? this.companySealId,
       clientPresets: clientPresets ?? List.from(this.clientPresets),
     );
   }
@@ -899,30 +858,13 @@ class SalesSettings {
     'userId': userId,
     'autoPrefixEstimate': autoPrefixEstimate,
     'autoPrefixInvoice': autoPrefixInvoice,
-    'companyName': companyName,
-    'postalCode': postalCode,
-    'address': address,
-    'phoneNumber': phoneNumber,
-    'invoiceNumber': invoiceNumber,
-    'bankAccountInfo': bankAccountInfo,
-    'companySealId': companySealId,
     'clientPresets': clientPresets.map((c) => c.toJson()).toList(),
   };
-
   factory SalesSettings.fromJson(Map<String, dynamic> json) => SalesSettings(
     tenantId: json['tenantId'] as String? ?? 'default-tenant',
     userId: json['userId'] as String? ?? 'owner',
     autoPrefixEstimate: json['autoPrefixEstimate'] as String? ?? 'EST-',
     autoPrefixInvoice: json['autoPrefixInvoice'] as String? ?? 'INV-',
-    companyName: json['companyName'] as String? ?? 'SOHO LIFE 事務所',
-    postalCode: json['postalCode'] as String? ?? '100-0001',
-    address: json['address'] as String? ?? '東京都千代田区1-1-1',
-    phoneNumber: json['phoneNumber'] as String? ?? '03-1234-5678',
-    invoiceNumber: json['invoiceNumber'] as String? ?? 'T1234567890123',
-    bankAccountInfo:
-        json['bankAccountInfo'] as String? ??
-        'みずほ銀行 東京営業所 普通 1234567 カ) ソーホーライフ',
-    companySealId: json['companySealId'] as String?,
     clientPresets: (json['clientPresets'] as List?)
         ?.map((c) => ClientPreset.fromJson(Map<String, dynamic>.from(c as Map)))
         .toList(),
@@ -933,7 +875,7 @@ class SalesSettings {
 class SalesCalculator {
   /// 税別・税率別金額集計結果
   static Map<SalesTaxCategory, double> calculateSubtotalsByTaxCategory(
-    List<SalesItem> items,
+    List items,
     TaxCalculationMode taxMode,
   ) {
     final Map<SalesTaxCategory, double> result = {
@@ -941,7 +883,6 @@ class SalesCalculator {
       SalesTaxCategory.reduced8: 0.0,
       SalesTaxCategory.exempt0: 0.0,
     };
-
     for (final item in items) {
       double lineTaxExcludedAmount = item.lineAmount;
       if (taxMode == TaxCalculationMode.taxIncluded &&
@@ -958,10 +899,7 @@ class SalesCalculator {
   }
 
   /// 税率別端数処理済みの消費税合計（インボイス制度準拠）
-  static double calculateTaxAmount(
-    List<SalesItem> items,
-    TaxCalculationMode taxMode,
-  ) {
+  static double calculateTaxAmount(List items, TaxCalculationMode taxMode) {
     final subtotals = calculateSubtotalsByTaxCategory(items, taxMode);
     double totalTax = 0.0;
     subtotals.forEach((category, subtotal) {
@@ -978,7 +916,7 @@ class SalesCalculator {
 
   /// 税抜合計金額
   static double calculateSubtotalAmount(
-    List<SalesItem> items,
+    List items,
     TaxCalculationMode taxMode,
   ) {
     final subtotals = calculateSubtotalsByTaxCategory(items, taxMode);
@@ -987,15 +925,13 @@ class SalesCalculator {
 
   /// 相殺後の純税抜小計ベース源泉徴収税額（復興特別所得税含む・1円未満切捨）
   static double calculateWithholdingTax(
-    List<SalesItem> items,
+    List items,
     TaxCalculationMode taxMode, {
     bool isTaxIncludedBase = false,
   }) {
     double netTargetAmount = 0.0;
-
     for (final item in items) {
       if (!item.isWithholdingTarget) continue;
-
       double baseAmount = item.lineAmount;
       if (!isTaxIncludedBase &&
           taxMode == TaxCalculationMode.taxIncluded &&
@@ -1007,9 +943,7 @@ class SalesCalculator {
       }
       netTargetAmount += baseAmount;
     }
-
     if (netTargetAmount <= 0) return 0.0;
-
     if (netTargetAmount <= 1000000.0) {
       return TaxRoundingHelper.floorToUnit(netTargetAmount * 0.1021, 1);
     } else {
