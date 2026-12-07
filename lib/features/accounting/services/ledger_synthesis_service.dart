@@ -79,7 +79,6 @@ class LedgerSynthesisService {
           ),
         );
       }
-
       // 【仕訳② 現金主義】着金履歴ごとに合成
       double cumulativeSettled = 0.0;
       for (final p in s.paymentHistory) {
@@ -183,7 +182,6 @@ class LedgerSynthesisService {
           );
         }
       }
-
       // 外貨（USD）着金時の為替差損益
       if (s.exchangeGainLoss != 0) {
         final fxDate = s.actualPayDate ?? invDate;
@@ -221,24 +219,59 @@ class LedgerSynthesisService {
         }
       }
 
-      // 【取消反対仕訳（赤伝）】
+      // 【取消反対仕訳（赤伝）】税抜経理時は仮受消費税も分離して反対仕訳を起票
       if (s.salesStatus == SalesStatus.cancelled) {
         final cancelDate = s.cancelledAt ?? invDate;
-        entries.add(
-          LedgerEntry(
-            id: '${s.id}-cancel-accrual',
-            date: cancelDate,
-            debitAccount: '売上高',
-            debitAmount: grossTotal,
-            creditAccount: '売掛金',
-            creditAmount: grossTotal,
-            description:
-                '【赤伝取消】${s.clientSnapshot.clientName} (${s.displayCode})',
-            taxCategory: '対象外',
-            sourceModule: 'sales',
-            isReversal: true,
-          ),
-        );
+        if (isTaxExcluded && s.taxAmount > 0) {
+          if (s.subtotalAmount > 0) {
+            entries.add(
+              LedgerEntry(
+                id: '${s.id}-cancel-accrual-base',
+                date: cancelDate,
+                debitAccount: '売上高',
+                debitAmount: s.subtotalAmount,
+                creditAccount: '売掛金',
+                creditAmount: s.subtotalAmount,
+                description:
+                    '【赤伝取消】${s.clientSnapshot.clientName} (${s.displayCode})',
+                taxCategory: taxLabel,
+                sourceModule: 'sales',
+                isReversal: true,
+              ),
+            );
+          }
+          entries.add(
+            LedgerEntry(
+              id: '${s.id}-cancel-accrual-tax',
+              date: cancelDate,
+              debitAccount: '仮受消費税',
+              debitAmount: s.taxAmount,
+              creditAccount: '売掛金',
+              creditAmount: s.taxAmount,
+              description:
+                  '【赤伝取消・消費税】${s.clientSnapshot.clientName} (${s.displayCode})',
+              taxCategory: taxLabel,
+              sourceModule: 'sales',
+              isReversal: true,
+            ),
+          );
+        } else {
+          entries.add(
+            LedgerEntry(
+              id: '${s.id}-cancel-accrual',
+              date: cancelDate,
+              debitAccount: '売上高',
+              debitAmount: grossTotal,
+              creditAccount: '売掛金',
+              creditAmount: grossTotal,
+              description:
+                  '【赤伝取消】${s.clientSnapshot.clientName} (${s.displayCode})',
+              taxCategory: isTaxExcluded ? '対象外' : '税込',
+              sourceModule: 'sales',
+              isReversal: true,
+            ),
+          );
+        }
         if (s.actualReceivedAmount > 0) {
           entries.add(
             LedgerEntry(
@@ -399,7 +432,6 @@ class LedgerSynthesisService {
           ),
         );
       }
-
       // 年末調整過不足還流（プラス＝還付：預り金減額 ／ マイナス＝徴収：預り金増額）
       if (p.yearEndTaxAdjustment > 0) {
         entries.add(
@@ -432,6 +464,7 @@ class LedgerSynthesisService {
         );
       }
     }
+
     // 4. 特例ダイレクト仕訳 (`ManualJournalEntry`) の合成
     for (final m in manualJournals) {
       if (m.isDeleted) continue;
@@ -605,7 +638,6 @@ class LedgerSynthesisService {
     double receivedConsumptionTax = 0.0;
     final capitalStock = opening.capitalStock;
     final retainedOrCapital = opening.retainedEarningsOrProprietorCapital;
-
     void applyAccountDelta(String account, double delta) {
       switch (account) {
         case '普通預金':

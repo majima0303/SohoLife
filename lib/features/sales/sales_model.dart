@@ -96,7 +96,6 @@ class SalesItem {
   final double unitPrice;
   final SalesTaxCategory taxCategory;
   final bool isWithholdingTarget;
-
   SalesItem({
     required this.id,
     this.taskPresetId,
@@ -108,7 +107,9 @@ class SalesItem {
     this.isWithholdingTarget = false,
   });
 
-  double get lineAmount => (quantity * unitPrice).floorToDouble();
+  /// 行金額 (TaxRoundingHelper 1円未満切り捨て)
+  double get lineAmount =>
+      TaxRoundingHelper.floorToUnit(quantity * unitPrice, 1);
 
   SalesItem copyWith({
     String? id,
@@ -831,7 +832,7 @@ class SalesSettings {
                honorific: '御中',
                postalCode: '101-0021',
                address: '東京都千代田区外神田2-2-2',
-               email: 'yamada@https://example.com',
+               email: 'yamada@example.com',
                defaultPaymentTerm: '当月末締め翌月末払い',
                defaultWithholdingTax: true,
              ),

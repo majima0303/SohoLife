@@ -8,6 +8,7 @@ import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
+import '../../core/utils/record_helper.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
 import '../../core/widgets/soho_common_widgets.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
@@ -31,8 +32,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
 
   /// 画面表示ステータスラベル（見積中 / 受注済 / 請求待ち / 請求済 / 入金完了 / 取消済 / 貸倒済）でフィルタ
   String? _selectedStatusLabelFilter;
-
-  SalesStatus? _selectedStatusFilter;
 
   @override
   Widget build(BuildContext context) {
@@ -66,6 +65,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
       actualReceived += r.actualReceivedAmount;
       withholdingTotal += r.withholdingTaxAmount;
     }
+
     final filteredRecords = periodRecords.where((r) {
       if (_selectedStatusLabelFilter != null &&
           r.displayStatusLabel != _selectedStatusLabelFilter) {
@@ -97,7 +97,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
       }
       return true;
     }).toList();
-
     return Scaffold(
       backgroundColor: palette.background,
       appBar: SohoGlassAppBar(
@@ -368,6 +367,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
     if (record.salesStatus == SalesStatus.cancelled) {
       statusColor = Colors.grey;
     }
+
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
@@ -476,7 +476,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
             style: TextStyle(color: palette.textSecondary, fontSize: 11),
           ),
           const SizedBox(height: 8),
-
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -517,7 +516,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 ),
               ),
             ),
-
           const Divider(),
 
           Row(
@@ -641,9 +639,9 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
   }
 
   void _showPaymentDialog(SalesRecord record) {
-    final palette = AppThemePalette.fromMode(
-      ref.read(settingsProvider.select((s) => s.themeMode)),
-    );
+    final appSettings = ref.read(settingsProvider);
+    final accSettings = ref.read(accountingSettingsProvider);
+    final palette = AppThemePalette.fromMode(appSettings.themeMode);
     final remaining = record.remainingReceivableBalance;
 
     final receivedController = TextEditingController(
@@ -701,6 +699,13 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                         initialDate: paidDate,
                         firstDate: DateTime(2020),
                         lastDate: DateTime(2030),
+                        selectableDayPredicate: (day) =>
+                            !BusinessDayHelper.isClosedFiscalYear(
+                              targetDate: day,
+                              fiscalEndMonth:
+                                  appSettings.effectiveFiscalEndMonth,
+                              closedFiscalYears: accSettings.closedFiscalYears,
+                            ),
                       );
                       if (picked != null) {
                         setDialogState(() => paidDate = picked);
@@ -783,10 +788,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 onPressed: isExceeded
                     ? null
                     : () async {
-                        final appSettings = ref.read(settingsProvider);
-                        final accSettings = ref.read(
-                          accountingSettingsProvider,
-                        );
                         final isClosedPaidDate =
                             BusinessDayHelper.isClosedFiscalYear(
                               targetDate: paidDate,
@@ -804,7 +805,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                           return;
                         }
                         final entry = SalesPaymentEntry(
-                          id: 'PAY-${DateTime.now().millisecondsSinceEpoch}',
+                          id: RecordHelper.generateRecordId('pay'),
                           paidDate: paidDate,
                           receivedAmount: recAmt,
                           transferFee: feeAmt,
@@ -816,7 +817,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                             .recordPayment(record.id, entry, markAsReceived);
                         if (context.mounted) Navigator.pop(context);
                       },
-
                 child: const Text('消込確定'),
               ),
             ],
@@ -827,9 +827,9 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
   }
 
   void _showRedStubDialog(SalesRecord record) {
-    final palette = AppThemePalette.fromMode(
-      ref.read(settingsProvider.select((s) => s.themeMode)),
-    );
+    final appSettings = ref.read(settingsProvider);
+    final accSettings = ref.read(accountingSettingsProvider);
+    final palette = AppThemePalette.fromMode(appSettings.themeMode);
     final reasonController = TextEditingController();
     DateTime cancelledAt = DateTime.now();
 
@@ -866,6 +866,12 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                       initialDate: cancelledAt,
                       firstDate: DateTime(2020),
                       lastDate: DateTime(2030),
+                      selectableDayPredicate: (day) =>
+                          !BusinessDayHelper.isClosedFiscalYear(
+                            targetDate: day,
+                            fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
+                            closedFiscalYears: accSettings.closedFiscalYears,
+                          ),
                     );
                     if (picked != null) {
                       setDialogState(() => cancelledAt = picked);
@@ -923,7 +929,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
       ref.read(settingsProvider.select((s) => s.themeMode)),
     );
     final reasonController = TextEditingController();
-
     showDialog(
       context: context,
       builder: (context) => AlertDialog(

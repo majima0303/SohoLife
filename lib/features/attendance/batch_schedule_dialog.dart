@@ -1,26 +1,29 @@
 import 'dart:ui';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+
 import '../../core/theme/app_colors.dart';
 import '../settings/settings_provider.dart';
 import 'attendance_model.dart';
 import 'attendance_provider.dart';
 
 /// ⚡ 平日予定一括セットモーダルダイアログ (BatchScheduleDialog)
-/// 
-/// `spec_attendance-v5.md` & `spec_core-v3.md` 確定仕様に100%準拠。
+///
+/// `spec_attendance-v7.md` & `spec_core-v5.md` 確定仕様に100%準拠。
 /// - 対象月の全日程 (1日〜末日) に対し、平日の予定工数を一括設定。
 /// - 土日祝日は自動的に「公休・休日 (legalHoliday / 0.0h)」を割り当て。
-/// - 誤上書き保護スイッチ (初期値 OFF) により、個別に設定した有休・特別予定・既存予定を保護。
+/// - 誤上書き保護スイッチ (初期値 OFF) により、個別に設定した有休・特別休暇・特別予定を保護。
 /// - 実行前に「平日対象日数・合計時間」「休日数」「スキップ数」のリアルタイムプレビューを表示。
 class BatchScheduleDialog extends ConsumerStatefulWidget {
   final DateTime targetMonth;
   const BatchScheduleDialog({super.key, required this.targetMonth});
 
   @override
-  ConsumerState<BatchScheduleDialog> createState() => _BatchScheduleDialogState();
+  ConsumerState<BatchScheduleDialog> createState() =>
+      _BatchScheduleDialogState();
 }
 
 class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
@@ -45,7 +48,8 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
     for (int day = 1; day <= daysInMonth; day++) {
       final date = DateTime(year, month, day);
       final dateKey = DateFormat('yyyy-MM-dd').format(date);
-      final isWeekend = date.weekday == DateTime.saturday || date.weekday == DateTime.sunday;
+      final isWeekend =
+          date.weekday == DateTime.saturday || date.weekday == DateTime.sunday;
       final existingRecord = map[dateKey];
 
       if (isWeekend) {
@@ -53,8 +57,9 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
       } else {
         if (!_overwriteExisting &&
             existingRecord != null &&
-            existingRecord.expectedHours > 0.0) {
-          // 個別に有休や予定が設定済みで上書き保護OFFの場合はスキップ
+            (existingRecord.expectedHours > 0.0 ||
+                existingRecord.dayType != AttendanceDayType.work)) {
+          // 個別に有休・特別休暇や予定が設定済みで上書き保護OFFの場合はスキップ
           skippedCount++;
         } else {
           targetWeekdayCount++;
@@ -95,7 +100,11 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                     children: [
                       Row(
                         children: [
-                          const Icon(Icons.flash_on_rounded, color: AppColors.flightOrange, size: 22),
+                          const Icon(
+                            Icons.flash_on_rounded,
+                            color: AppColors.flightOrange,
+                            size: 22,
+                          ),
                           const SizedBox(width: 8),
                           Text(
                             '⚡ 平日予定一括セット',
@@ -108,16 +117,21 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                         ],
                       ),
                       IconButton(
-                        icon: Icon(Icons.close_rounded, color: palette.textSecondary),
+                        icon: Icon(
+                          Icons.close_rounded,
+                          color: palette.textSecondary,
+                        ),
                         onPressed: () => Navigator.pop(context),
                       ),
                     ],
                   ),
                   const Divider(height: 16),
-
                   // 対象月表示
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
                     decoration: BoxDecoration(
                       color: palette.background,
                       borderRadius: BorderRadius.circular(8),
@@ -128,7 +142,10 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                       children: [
                         const Text(
                           '対象月度',
-                          style: TextStyle(fontSize: 13, fontFamily: 'Monospace'),
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontFamily: 'Monospace',
+                          ),
                         ),
                         Text(
                           '${year}年${month.toString().padLeft(2, '0')}月 (全$daysInMonth日間)',
@@ -156,7 +173,10 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                   Row(
                     children: [
                       IconButton(
-                        icon: const Icon(Icons.remove_circle_outline, color: AppColors.flightOrange),
+                        icon: const Icon(
+                          Icons.remove_circle_outline,
+                          color: AppColors.flightOrange,
+                        ),
                         onPressed: _weekdayHours > 0.5
                             ? () => setState(() => _weekdayHours -= 0.5)
                             : null,
@@ -171,7 +191,10 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                         ),
                       ),
                       IconButton(
-                        icon: const Icon(Icons.add_circle_outline, color: AppColors.flightOrange),
+                        icon: const Icon(
+                          Icons.add_circle_outline,
+                          color: AppColors.flightOrange,
+                        ),
                         onPressed: _weekdayHours < 16.0
                             ? () => setState(() => _weekdayHours += 0.5)
                             : null,
@@ -188,7 +211,9 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                               style: TextStyle(
                                 fontFamily: 'Monospace',
                                 fontSize: 11,
-                                color: isSelected ? Colors.white : palette.textPrimary,
+                                color: isSelected
+                                    ? Colors.white
+                                    : palette.textPrimary,
                               ),
                             ),
                             selected: isSelected,
@@ -203,10 +228,12 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                     ],
                   ),
                   const SizedBox(height: 16),
-
                   // 既存予定の上書き保護スイッチ
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
                     decoration: BoxDecoration(
                       color: palette.background,
                       borderRadius: BorderRadius.circular(10),
@@ -241,27 +268,33 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                         CupertinoSwitch(
                           value: _overwriteExisting,
                           activeColor: AppColors.flightOrange,
-                          onChanged: (val) => setState(() => _overwriteExisting = val),
+                          onChanged: (val) =>
+                              setState(() => _overwriteExisting = val),
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(height: 16),
-
                   // 適用プレビュー表示
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
                       color: AppColors.flightOrange.withOpacity(0.1),
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AppColors.flightOrange.withOpacity(0.4)),
+                      border: Border.all(
+                        color: AppColors.flightOrange.withOpacity(0.4),
+                      ),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Row(
                           children: [
-                            Icon(Icons.analytics_outlined, color: AppColors.flightOrange, size: 16),
+                            Icon(
+                              Icons.analytics_outlined,
+                              color: AppColors.flightOrange,
+                              size: 16,
+                            ),
                             SizedBox(width: 6),
                             Text(
                               '適用結果プレビュー (リアルタイム試算)',
@@ -278,26 +311,64 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text('・平日対象:', style: TextStyle(color: palette.textPrimary, fontSize: 12, fontFamily: 'Monospace')),
-                            Text('$targetWeekdayCount 日間 (${totalWeekdayScheduledHours.toStringAsFixed(1)}h)',
-                                style: const TextStyle(fontFamily: 'Monospace', fontWeight: FontWeight.bold, color: AppColors.flightOrange)),
+                            Text(
+                              '・平日対象:',
+                              style: TextStyle(
+                                color: palette.textPrimary,
+                                fontSize: 12,
+                                fontFamily: 'Monospace',
+                              ),
+                            ),
+                            Text(
+                              '$targetWeekdayCount 日間 (${totalWeekdayScheduledHours.toStringAsFixed(1)}h)',
+                              style: const TextStyle(
+                                fontFamily: 'Monospace',
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.flightOrange,
+                              ),
+                            ),
                           ],
                         ),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text('・土日祝公休:', style: TextStyle(color: palette.textPrimary, fontSize: 12, fontFamily: 'Monospace')),
-                            Text('$targetHolidayCount 日間 (0.0h)',
-                                style: TextStyle(fontFamily: 'Monospace', color: palette.textSecondary)),
+                            Text(
+                              '・土日祝公休:',
+                              style: TextStyle(
+                                color: palette.textPrimary,
+                                fontSize: 12,
+                                fontFamily: 'Monospace',
+                              ),
+                            ),
+                            Text(
+                              '$targetHolidayCount 日間 (0.0h)',
+                              style: TextStyle(
+                                fontFamily: 'Monospace',
+                                color: palette.textSecondary,
+                              ),
+                            ),
                           ],
                         ),
                         if (skippedCount > 0)
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text('・保護スキップ:', style: TextStyle(color: palette.textPrimary, fontSize: 12, fontFamily: 'Monospace')),
-                              Text('$skippedCount 日間 (既存有休等)',
-                                  style: const TextStyle(fontFamily: 'Monospace', color: AppColors.warningOrange, fontWeight: FontWeight.bold)),
+                              Text(
+                                '・保護スキップ:',
+                                style: TextStyle(
+                                  color: palette.textPrimary,
+                                  fontSize: 12,
+                                  fontFamily: 'Monospace',
+                                ),
+                              ),
+                              Text(
+                                '$skippedCount 日間 (既存有休等)',
+                                style: const TextStyle(
+                                  fontFamily: 'Monospace',
+                                  color: AppColors.warningOrange,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
                             ],
                           ),
                       ],
@@ -312,11 +383,16 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                         child: OutlinedButton(
                           style: OutlinedButton.styleFrom(
                             side: BorderSide(color: palette.border),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
                             padding: const EdgeInsets.symmetric(vertical: 12),
                           ),
                           onPressed: () => Navigator.pop(context),
-                          child: Text('キャンセル', style: TextStyle(color: palette.textSecondary)),
+                          child: Text(
+                            'キャンセル',
+                            style: TextStyle(color: palette.textSecondary),
+                          ),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -325,11 +401,15 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.flightOrange,
                             foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
                             padding: const EdgeInsets.symmetric(vertical: 12),
                           ),
                           onPressed: () async {
-                            await ref.read(attendanceProvider.notifier).batchApplySchedule(
+                            await ref
+                                .read(attendanceProvider.notifier)
+                                .batchApplySchedule(
                                   targetMonth: widget.targetMonth,
                                   weekdayHours: _weekdayHours,
                                   overwriteExisting: _overwriteExisting,
@@ -340,7 +420,9 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                                 SnackBar(
                                   content: Text(
                                     '${widget.targetMonth.month}月度の平日予定 ($targetWeekdayCount 日間) を一括適用しました',
-                                    style: const TextStyle(fontFamily: 'Monospace'),
+                                    style: const TextStyle(
+                                      fontFamily: 'Monospace',
+                                    ),
                                   ),
                                   backgroundColor: AppColors.successGreen,
                                 ),

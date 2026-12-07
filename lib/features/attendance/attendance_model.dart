@@ -1,4 +1,5 @@
 import 'package:intl/intl.dart';
+
 import '../../core/models/base_record.dart';
 
 /// ⏱️ 端数丸め単位 Enum (0.1h = 6分単位, 0.5h = 30分単位)
@@ -16,12 +17,12 @@ enum TimeRoundingUnit {
   }
 }
 
-/// 📅 勤務区分 Enum (spec_attendance-v6.md 準拠)
+/// 📅 勤務区分 Enum (spec_attendance-v7.md 準拠)
 enum AttendanceDayType {
   work('work', '通常勤務', 8.0),
-  paidLeave('paidLeave', '有給休暇', 8.0),
+  paidLeave('paidLeave', '有給休暇', 0.0),
   halfPaidLeave('halfPaidLeave', '半日有休', 4.0),
-  specialLeave('specialLeave', '特別休暇', 8.0),
+  specialLeave('specialLeave', '特別休暇', 0.0),
   legalHoliday('legalHoliday', '公休・休日', 0.0),
   absent('absent', '欠勤', 0.0);
 
@@ -29,6 +30,13 @@ enum AttendanceDayType {
   final String code;
   final String label;
   final double defaultHours;
+
+  /// 予定工数を自動的に 0.0h とする終日休暇・休日・欠勤区分か
+  bool get isZeroExpectedHours =>
+      this == AttendanceDayType.paidLeave ||
+      this == AttendanceDayType.specialLeave ||
+      this == AttendanceDayType.legalHoliday ||
+      this == AttendanceDayType.absent;
 
   factory AttendanceDayType.fromCode(String? code) {
     return AttendanceDayType.values.firstWhere(
@@ -41,7 +49,7 @@ enum AttendanceDayType {
 /// 🏷️ 案件工数ソース種別
 enum TaskSourceType {
   preset, // 設定画面の案件プリセットマスタ由来
-  sales,  // 売上管理モジュールの案件データ由来
+  sales, // 売上管理モジュールの案件データ由来
 }
 
 /// 📊 案件別工数配分モデル
@@ -77,22 +85,21 @@ class TaskAllocation {
   }
 
   Map<String, dynamic> toJson() => {
-        'taskPresetId': taskPresetId,
-        'sourceType': sourceType.name,
-        'taskName': taskName,
-        'isBillable': isBillable,
-        'hours': hours,
-      };
-
+    'taskPresetId': taskPresetId,
+    'sourceType': sourceType.name,
+    'taskName': taskName,
+    'isBillable': isBillable,
+    'hours': hours,
+  };
   factory TaskAllocation.fromJson(Map<String, dynamic> json) => TaskAllocation(
-        taskPresetId: json['taskPresetId'] as String? ?? '',
-        sourceType: json['sourceType'] == 'sales'
-            ? TaskSourceType.sales
-            : TaskSourceType.preset,
-        taskName: json['taskName'] as String? ?? '',
-        isBillable: json['isBillable'] as bool? ?? true,
-        hours: (json['hours'] as num?)?.toDouble() ?? 0.0,
-      );
+    taskPresetId: json['taskPresetId'] as String? ?? '',
+    sourceType: json['sourceType'] == 'sales'
+        ? TaskSourceType.sales
+        : TaskSourceType.preset,
+    taskName: json['taskName'] as String? ?? '',
+    isBillable: json['isBillable'] as bool? ?? true,
+    hours: (json['hours'] as num?)?.toDouble() ?? 0.0,
+  );
 }
 
 /// 🏢 案件プリセットマスタ
@@ -124,18 +131,18 @@ class TaskPreset {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'isBillable': isBillable,
-        'isDeleted': isDeleted,
-      };
+    'id': id,
+    'name': name,
+    'isBillable': isBillable,
+    'isDeleted': isDeleted,
+  };
 
   factory TaskPreset.fromJson(Map<String, dynamic> json) => TaskPreset(
-        id: json['id'] as String? ?? '',
-        name: json['name'] as String? ?? '',
-        isBillable: json['isBillable'] as bool? ?? true,
-        isDeleted: json['isDeleted'] as bool? ?? false,
-      );
+    id: json['id'] as String? ?? '',
+    name: json['name'] as String? ?? '',
+    isBillable: json['isBillable'] as bool? ?? true,
+    isDeleted: json['isDeleted'] as bool? ?? false,
+  );
 }
 
 /// 📍 GPS職場拠点マスタ
@@ -175,22 +182,22 @@ class GpsPreset {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'latitude': latitude,
-        'longitude': longitude,
-        'radiusMeters': radiusMeters,
-        'isGpsEnabled': isGpsEnabled,
-      };
+    'id': id,
+    'name': name,
+    'latitude': latitude,
+    'longitude': longitude,
+    'radiusMeters': radiusMeters,
+    'isGpsEnabled': isGpsEnabled,
+  };
 
   factory GpsPreset.fromJson(Map<String, dynamic> json) => GpsPreset(
-        id: json['id'] as String? ?? '',
-        name: json['name'] as String? ?? '',
-        latitude: (json['latitude'] as num?)?.toDouble() ?? 0.0,
-        longitude: (json['longitude'] as num?)?.toDouble() ?? 0.0,
-        radiusMeters: (json['radiusMeters'] as num?)?.toDouble() ?? 100.0,
-        isGpsEnabled: json['isGpsEnabled'] as bool? ?? true,
-      );
+    id: json['id'] as String? ?? '',
+    name: json['name'] as String? ?? '',
+    latitude: (json['latitude'] as num?)?.toDouble() ?? 0.0,
+    longitude: (json['longitude'] as num?)?.toDouble() ?? 0.0,
+    radiusMeters: (json['radiusMeters'] as num?)?.toDouble() ?? 100.0,
+    isGpsEnabled: json['isGpsEnabled'] as bool? ?? true,
+  );
 }
 
 /// ⚙️ 勤怠モジュール設定モデル
@@ -211,10 +218,12 @@ class AttendanceSettings {
     this.defaultShiftHours = 8.0,
     this.gpsLocation,
     List<TaskPreset>? taskPresets,
-  }) : taskPresets = taskPresets ?? [
-          TaskPreset(id: 'TP-01', name: '受託案件開発', isBillable: true),
-          TaskPreset(id: 'TP-02', name: '社内業務・打合せ', isBillable: false),
-        ];
+  }) : taskPresets =
+           taskPresets ??
+           [
+             TaskPreset(id: 'TP-01', name: '受託案件開発', isBillable: true),
+             TaskPreset(id: 'TP-02', name: '社内業務・打合せ', isBillable: false),
+           ];
 
   AttendanceSettings copyWith({
     String? tenantId,
@@ -237,30 +246,34 @@ class AttendanceSettings {
   }
 
   Map<String, dynamic> toJson() => {
-        'tenantId': tenantId,
-        'userId': userId,
-        'autoPrefix': autoPrefix,
-        'roundingUnit': roundingUnit.value,
-        'defaultShiftHours': defaultShiftHours,
-        'gpsLocation': gpsLocation?.toJson(),
-        'taskPresets': taskPresets.map((t) => t.toJson()).toList(),
-      };
+    'tenantId': tenantId,
+    'userId': userId,
+    'autoPrefix': autoPrefix,
+    'roundingUnit': roundingUnit.value,
+    'defaultShiftHours': defaultShiftHours,
+    'gpsLocation': gpsLocation?.toJson(),
+    'taskPresets': taskPresets.map((t) => t.toJson()).toList(),
+  };
 
-  factory AttendanceSettings.fromJson(Map<String, dynamic> json) => AttendanceSettings(
-        tenantId: json['tenantId'] as String? ?? 'default-tenant',
-        userId: json['userId'] as String? ?? 'owner',
-        autoPrefix: json['autoPrefix'] as String? ?? 'ATT-',
-        roundingUnit: TimeRoundingUnit.fromValue(
-          (json['roundingUnit'] as num?)?.toDouble() ?? 0.1,
-        ),
-        defaultShiftHours: (json['defaultShiftHours'] as num?)?.toDouble() ?? 8.0,
-        gpsLocation: json['gpsLocation'] != null
-            ? GpsPreset.fromJson(Map<String, dynamic>.from(json['gpsLocation'] as Map))
-            : null,
-        taskPresets: (json['taskPresets'] as List?)
-            ?.map((t) => TaskPreset.fromJson(Map<String, dynamic>.from(t as Map)))
-            .toList(),
-      );
+  factory AttendanceSettings.fromJson(
+    Map<String, dynamic> json,
+  ) => AttendanceSettings(
+    tenantId: json['tenantId'] as String? ?? 'default-tenant',
+    userId: json['userId'] as String? ?? 'owner',
+    autoPrefix: json['autoPrefix'] as String? ?? 'ATT-',
+    roundingUnit: TimeRoundingUnit.fromValue(
+      (json['roundingUnit'] as num?)?.toDouble() ?? 0.1,
+    ),
+    defaultShiftHours: (json['defaultShiftHours'] as num?)?.toDouble() ?? 8.0,
+    gpsLocation: json['gpsLocation'] != null
+        ? GpsPreset.fromJson(
+            Map<String, dynamic>.from(json['gpsLocation'] as Map),
+          )
+        : null,
+    taskPresets: (json['taskPresets'] as List?)
+        ?.map((t) => TaskPreset.fromJson(Map<String, dynamic>.from(t as Map)))
+        .toList(),
+  );
 }
 
 /// 📅 勤怠明細レコード (spec_core-v3.md BaseRecord 実装)
@@ -335,11 +348,11 @@ class AttendanceRecord implements BaseRecord {
     this.siteLabel,
     this.isAutoClockedIn = false,
     this.memo,
-  })  : id = id ?? 'ATT-${dateKey.replaceAll('-', '')}',
-        displayCode = displayCode ?? 'ATT-${dateKey.replaceAll('-', '')}',
-        createdAt = createdAt ?? DateTime.now(),
-        updatedAt = updatedAt ?? DateTime.now(),
-        allocations = allocations ?? [];
+  }) : id = id ?? 'ATT-${dateKey.replaceAll('-', '')}',
+       displayCode = displayCode ?? 'ATT-${dateKey.replaceAll('-', '')}',
+       createdAt = createdAt ?? DateTime.now(),
+       updatedAt = updatedAt ?? DateTime.now(),
+       allocations = allocations ?? [];
 
   /// 出勤時刻の丸め単位切り上げ (Ceil)
   static DateTime roundClockIn(DateTime dt, TimeRoundingUnit unit) {
@@ -349,11 +362,17 @@ class AttendanceRecord implements BaseRecord {
     if (minutes % unitMin == 0 && seconds == 0) return dt;
     final remainder = minutes % unitMin;
     final addMin = unitMin - remainder;
-    return dt.add(Duration(minutes: addMin)).copyWith(second: 0, millisecond: 0, microsecond: 0);
+    return dt
+        .add(Duration(minutes: addMin))
+        .copyWith(second: 0, millisecond: 0, microsecond: 0);
   }
 
   /// 退勤時刻の丸め単位切り捨て (Floor)
-  static DateTime roundClockOut(DateTime dt, TimeRoundingUnit unit, {bool isOvernight = false, }) {
+  static DateTime roundClockOut(
+    DateTime dt,
+    TimeRoundingUnit unit, {
+    bool isOvernight = false,
+  }) {
     final unitMinutes = unit == TimeRoundingUnit.pointFive ? 30 : 6;
     var targetDt = dt;
     if (isOvernight) {
@@ -362,11 +381,12 @@ class AttendanceRecord implements BaseRecord {
     final totalSeconds = targetDt.minute * 60 + targetDt.second;
     final unitSeconds = unitMinutes * 60;
     final remainder = totalSeconds % unitSeconds;
-    return targetDt.subtract(Duration(
-      seconds: remainder,
-      milliseconds: targetDt.millisecond,
-      microseconds: targetDt.microsecond,
-    )
+    return targetDt.subtract(
+      Duration(
+        seconds: remainder,
+        milliseconds: targetDt.millisecond,
+        microseconds: targetDt.microsecond,
+      ),
     );
   }
 
@@ -381,7 +401,11 @@ class AttendanceRecord implements BaseRecord {
     if (clockIn == null || clockOut == null) return 0.0;
 
     final roundedIn = roundClockIn(clockIn, roundingUnit);
-    var roundedOut = roundClockOut(clockOut, roundingUnit, isOvernight: isOvernight);
+    var roundedOut = roundClockOut(
+      clockOut,
+      roundingUnit,
+      isOvernight: isOvernight,
+    );
 
     // 日跨ぎフラグがON、かつ日付差がまだ反映されていない場合の安全補正
     if (isOvernight && !roundedOut.isAfter(roundedIn)) {
@@ -394,8 +418,11 @@ class AttendanceRecord implements BaseRecord {
 
     return double.parse(netHours.toStringAsFixed(1));
   }
+
   /// 端数丸め対応の実労働時間計算
-  double calculateNetWorkHours({TimeRoundingUnit roundingUnit = TimeRoundingUnit.pointOne}) {
+  double calculateNetWorkHours({
+    TimeRoundingUnit roundingUnit = TimeRoundingUnit.pointOne,
+  }) {
     return calculateHours(
       clockIn: clockIn,
       clockOut: clockOut,
@@ -406,7 +433,8 @@ class AttendanceRecord implements BaseRecord {
   }
 
   /// デフォルト丸め単位 (0.1h単位) での実労働時間ゲッター
-  double get netWorkHours => calculateNetWorkHours(roundingUnit: TimeRoundingUnit.pointOne);
+  double get netWorkHours =>
+      calculateNetWorkHours(roundingUnit: TimeRoundingUnit.pointOne);
 
   /// 打刻中フラグ (出勤済みかつ未退勤)
   bool get isClockedIn => clockIn != null && clockOut == null;
@@ -466,33 +494,34 @@ class AttendanceRecord implements BaseRecord {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'displayCode': displayCode,
-        'tenantId': tenantId,
-        'userId': userId,
-        'status': status.code,
-        'createdBy': createdBy,
-        'updatedBy': updatedBy,
-        'createdAt': createdAt.toIso8601String(),
-        'updatedAt': updatedAt.toIso8601String(),
-        'version': version,
-        'isDeleted': isDeleted,
-        'dateKey': dateKey,
-        'dayType': dayType.code,
-        'clockIn': clockIn?.toIso8601String(),
-        'clockOut': clockOut?.toIso8601String(),
-        'breakHours': breakHours,
-        'expectedHours': expectedHours,
-        'isOvernight': isOvernight,
-        'allocations': allocations.map((a) => a.toJson()).toList(),
-        'siteId': siteId,
-        'siteLabel': siteLabel,
-        'isAutoClockedIn': isAutoClockedIn,
-        'memo': memo,
-      };
+    'id': id,
+    'displayCode': displayCode,
+    'tenantId': tenantId,
+    'userId': userId,
+    'status': status.code,
+    'createdBy': createdBy,
+    'updatedBy': updatedBy,
+    'createdAt': createdAt.toIso8601String(),
+    'updatedAt': updatedAt.toIso8601String(),
+    'version': version,
+    'isDeleted': isDeleted,
+    'dateKey': dateKey,
+    'dayType': dayType.code,
+    'clockIn': clockIn?.toIso8601String(),
+    'clockOut': clockOut?.toIso8601String(),
+    'breakHours': breakHours,
+    'expectedHours': expectedHours,
+    'isOvernight': isOvernight,
+    'allocations': allocations.map((a) => a.toJson()).toList(),
+    'siteId': siteId,
+    'siteLabel': siteLabel,
+    'isAutoClockedIn': isAutoClockedIn,
+    'memo': memo,
+  };
 
   factory AttendanceRecord.fromJson(Map<String, dynamic> json) {
-    final dateKey = json['dateKey'] as String? ??
+    final dateKey =
+        json['dateKey'] as String? ??
         DateFormat('yyyy-MM-DD').format(DateTime.now());
     final defaultCode = 'ATT-${dateKey.replaceAll('-', '')}';
 
@@ -514,13 +543,22 @@ class AttendanceRecord implements BaseRecord {
       isDeleted: json['isDeleted'] as bool? ?? false,
       dateKey: dateKey,
       dayType: AttendanceDayType.fromCode(json['dayType'] as String?),
-      clockIn: json['clockIn'] != null ? DateTime.tryParse(json['clockIn'] as String) : null,
-      clockOut: json['clockOut'] != null ? DateTime.tryParse(json['clockOut'] as String) : null,
+      clockIn: json['clockIn'] != null
+          ? DateTime.tryParse(json['clockIn'] as String)
+          : null,
+      clockOut: json['clockOut'] != null
+          ? DateTime.tryParse(json['clockOut'] as String)
+          : null,
       breakHours: (json['breakHours'] as num?)?.toDouble() ?? 1.0,
       expectedHours: (json['expectedHours'] as num?)?.toDouble() ?? 0.0,
       isOvernight: json['isOvernight'] as bool? ?? false,
-      allocations: (json['allocations'] as List?)
-              ?.map((item) => TaskAllocation.fromJson(Map<String, dynamic>.from(item as Map)))
+      allocations:
+          (json['allocations'] as List?)
+              ?.map(
+                (item) => TaskAllocation.fromJson(
+                  Map<String, dynamic>.from(item as Map),
+                ),
+              )
               .toList() ??
           [],
       siteId: json['siteId'] as String?,

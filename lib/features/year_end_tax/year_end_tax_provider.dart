@@ -60,6 +60,16 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
     _initLoad();
   }
 
+  bool _isYearClosed(int year) {
+    final appSettings = _ref.read(settingsProvider);
+    final accSettings = _ref.read(accountingSettingsProvider);
+    return BusinessDayHelper.isClosedFiscalYear(
+      targetDate: DateTime(year, 12, 31),
+      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
+      closedFiscalYears: accSettings.closedFiscalYears,
+    );
+  }
+
   Future<void> _initLoad() async {
     final loaded = await _repo.loadAllRecords();
     state = state.copyWith(records: loaded);
@@ -122,14 +132,23 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
       ),
     );
 
+    if (_isYearClosed(year) && existing != null) {
+      return;
+    }
+
     await _upsertRecord(updated);
     await _syncNotificationsForRecord(updated, yearlyPayrolls);
   }
 
   /// ① 下書き保存（入力中）
   Future<void> saveDraft(YearEndTaxRecord draftInput) async {
+    final year = int.tryParse(draftInput.yearKey) ?? DateTime.now().year;
+    if (_isYearClosed(year)) return;
+
+    final appSettings = _ref.read(settingsProvider);
     final calculated = YearEndTaxCalculator.calculate(
       draftInput.copyWith(
+        updatedBy: appSettings.userId,
         workflowStatus: YearEndTaxStatus.draft,
         status: ApprovalStatus.draft,
         clearRejectionReason: true,
@@ -142,8 +161,13 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
 
   /// ② 入力完了・提出（pendingApproval へ遷移し担当者へ通知）
   Future<void> submitForApproval(YearEndTaxRecord input) async {
+    final year = int.tryParse(input.yearKey) ?? DateTime.now().year;
+    if (_isYearClosed(year)) return;
+
+    final appSettings = _ref.read(settingsProvider);
     final calculated = YearEndTaxCalculator.calculate(
       input.copyWith(
+        updatedBy: appSettings.userId,
         workflowStatus: YearEndTaxStatus.pendingApproval,
         status: ApprovalStatus.pending,
         clearRejectionReason: true,
@@ -162,9 +186,17 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
   /// ③ 承認して完了 ＆ 12月または翌年1月給与の源泉徴収還付へ自動反映
   Future<void> approveAndReflectToPayroll(
     YearEndTaxRecord input, {
-    String approverUserId = 'owner',
+    String? approverUserId,
   }) async {
     final year = int.parse(input.yearKey);
+    if (_isYearClosed(year)) return;
+
+    final appSettings = _ref.read(settingsProvider);
+    final effectiveApproverId =
+        (approverUserId != null && approverUserId.isNotEmpty)
+        ? approverUserId
+        : appSettings.userId;
+
     final payrollState = _ref.read(payrollProvider);
     final payrollNotifier = _ref.read(payrollProvider.notifier);
 
@@ -207,11 +239,12 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
     );
 
     final completed = calculated.copyWith(
+      updatedBy: effectiveApproverId,
       workflowStatus: YearEndTaxStatus.completed,
       status: ApprovalStatus.approved,
       alreadyReflectedAmount: calculated.adjustmentAmount,
       targetMonth: targetMonth,
-      approvedByUserId: approverUserId,
+      approvedByUserId: effectiveApproverId,
       approvedAt: now,
       updatedAt: now,
       version: calculated.version + 1,
@@ -222,7 +255,12 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
 
   /// ④ 差し戻し（理由を添えて本人の入力中へ戻す）
   Future<void> rejectRecord(YearEndTaxRecord input, String reason) async {
+    final year = int.tryParse(input.yearKey) ?? DateTime.now().year;
+    if (_isYearClosed(year)) return;
+
+    final appSettings = _ref.read(settingsProvider);
     final rejected = input.copyWith(
+      updatedBy: appSettings.userId,
       workflowStatus: YearEndTaxStatus.rejected,
       status: ApprovalStatus.rejected,
       rejectionReason: reason,
@@ -237,19 +275,13 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
     YearEndTaxRecord completedRecord,
   ) async {
     final year = int.tryParse(completedRecord.yearKey) ?? DateTime.now().year;
-    final appSettings = _ref.read(settingsProvider);
-    final accSettings = _ref.read(accountingSettingsProvider);
-
-    final isClosed = BusinessDayHelper.isClosedFiscalYear(
-      targetDate: DateTime(year, 12, 31),
-      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-      closedFiscalYears: accSettings.closedFiscalYears,
-    );
-    if (isClosed) {
+    if (_isYearClosed(year)) {
       return '会計モジュールで年度末繰越が確定済みの年度のため、ロック解除・再年調はできません。';
     }
 
+    final appSettings = _ref.read(settingsProvider);
     final unlocked = completedRecord.copyWith(
+      updatedBy: appSettings.userId,
       workflowStatus: YearEndTaxStatus.draft,
       status: ApprovalStatus.draft,
       targetMonth: TaxAdjustmentTargetMonth.nextJanuaryPayroll,

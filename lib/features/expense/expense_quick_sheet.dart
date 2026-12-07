@@ -145,6 +145,16 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
       return;
     }
 
+    if (!_validateInvoiceNumber(invoiceNumber)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('インボイス登録番号は「T + 13桁の半角数字」または空欄で入力してください'),
+          backgroundColor: AppColors.warningOrange,
+        ),
+      );
+      return;
+    }
+
     final appSettings = ref.read(settingsProvider);
     final isCorporate = appSettings.businessMode == BusinessMode.corporate;
     final isNew = widget.initialRecord == null;
@@ -173,7 +183,6 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
     final List<ExpenseAuditLog> auditLogs = widget.initialRecord != null
         ? List<ExpenseAuditLog>.from(widget.initialRecord!.auditLogs)
         : [];
-
     if (!isNew && widget.initialRecord != null) {
       final beforeSnap = widget.initialRecord!.toJson()..['auditLogs'] = [];
       auditLogs.add(
@@ -265,7 +274,6 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
         duration: const Duration(seconds: 2),
       ),
     );
-
     if (keepForNext) {
       // spec_expense-v6.md 4.2節 項目保持ルール:
       // 証憑参照・IDのみクリアし、同一勘定科目が維持される間は全入力項目を保持
@@ -571,7 +579,6 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                   ],
                 ),
                 const SizedBox(height: 14),
-
                 // 4. 税込金額 ＆ 税率 ＆ 消費税額自動計算
                 Container(
                   padding: const EdgeInsets.all(12),
@@ -698,7 +705,6 @@ class _ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                   ),
                 ),
                 const SizedBox(height: 14),
-
                 // 5. インボイス登録番号 (T+13桁)
                 TextField(
                   controller: _invoiceController,

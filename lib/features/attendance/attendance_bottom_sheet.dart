@@ -95,7 +95,6 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
           )
           .toList();
     }
-
     final candidates = <_SelectableTaskItem>[];
 
     // 1. 売上モジュールの有効案件（取消・貸倒・論理削除以外、または既に工数割当済みの案件）
@@ -195,7 +194,6 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
       roundedOutStr =
           '${_isOvernight ? "翌" : ""}${DateFormat('HH:mm').format(rOut)}';
     }
-
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       child: BackdropFilter(
@@ -301,7 +299,6 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                   ],
                 ),
                 Divider(color: palette.border, height: 20),
-
                 if (isClosedYear) ...[
                   const SohoLockBanner(
                     message: '会計モジュールで年度末繰越が確定済みの過年度のため、勤怠の編集・削除はできません。',
@@ -356,11 +353,7 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                         if (val) {
                                           setState(() {
                                             _dayType = type;
-                                            if (type ==
-                                                    AttendanceDayType
-                                                        .legalHoliday ||
-                                                type ==
-                                                    AttendanceDayType.absent) {
+                                            if (type.isZeroExpectedHours) {
                                               _expectedHours = 0.0;
                                             } else if (type ==
                                                 AttendanceDayType
@@ -758,7 +751,6 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                   ),
                 ),
                 const SizedBox(height: 12),
-
                 // カード③：案件別工数配分 (売上モジュール連動対応)
                 Container(
                   padding: const EdgeInsets.all(14),

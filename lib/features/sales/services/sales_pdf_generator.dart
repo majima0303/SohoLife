@@ -5,11 +5,12 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import '../../../core/utils/tax_rounding_helper.dart';
 import '../../../core/vault/receipt_storage_repository.dart';
 import '../../settings/settings_provider.dart';
 import '../sales_model.dart';
 
-/// 📄 見積書・適格請求書 PDF 動的生成サービス (`spec_sales-v4.md` 3.5 準拠)
+/// 📄 見積書・適格請求書 PDF 動的生成サービス (`spec_sales-v5.md` 3.5 準拠)
 ///
 /// テキストスナップショット（SalesRecord / IssuerSnapshot / ClientSnapshot）と
 /// 分離ストレージの自社印影画像、アセット同梱 Noto Sans JP フォントから
@@ -85,7 +86,6 @@ class SalesPdfGenerator {
       fontSize: 9.5,
       color: PdfColors.grey900,
     );
-
     doc.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
@@ -419,7 +419,10 @@ class SalesPdfGenerator {
     required pw.TextStyle baseStyle,
     required pw.TextStyle boldStyle,
   }) {
-    final headers = ['品目・作業内容', '数量', '単位', '単価', '税率', '金額（税抜）'];
+    final amountHeader = record.taxMode == TaxCalculationMode.taxIncluded
+        ? '金額（税込）'
+        : '金額（税抜）';
+    final headers = ['品目・作業内容', '数量', '単位', '単価', '税率', amountHeader];
     final rows = record.items.map((item) {
       final rateLabel = item.taxCategory == SalesTaxCategory.reduced8
           ? '8%※'
@@ -473,21 +476,30 @@ class SalesPdfGenerator {
     required pw.TextStyle baseStyle,
     required pw.TextStyle boldStyle,
   }) {
+    // SalesCalculator & TaxRoundingHelper を用いて外税・内税どちらでも
     // 税率別（10% / 8% / 0%）の税抜対価合計と消費税額をインボイス要件通りに集計
-    double base10 = 0.0;
-    double base8 = 0.0;
-    double base0 = 0.0;
-    for (final item in record.items) {
-      if (item.taxCategory == SalesTaxCategory.standard10) {
-        base10 += item.lineAmount;
-      } else if (item.taxCategory == SalesTaxCategory.reduced8) {
-        base8 += item.lineAmount;
-      } else {
-        base0 += item.lineAmount;
-      }
-    }
-    final tax10 = (base10 * 0.10).floorToDouble();
-    final tax8 = (base8 * 0.08).floorToDouble();
+    final subtotals = SalesCalculator.calculateSubtotalsByTaxCategory(
+      record.items,
+      record.taxMode,
+    );
+    final base10 = subtotals[SalesTaxCategory.standard10] ?? 0.0;
+    final base8 = subtotals[SalesTaxCategory.reduced8] ?? 0.0;
+    final base0 = subtotals[SalesTaxCategory.exempt0] ?? 0.0;
+
+    final tax10 = base10 != 0
+        ? TaxRoundingHelper.calcConsumptionTax(
+            amount: base10,
+            rate: 0.10,
+            isTaxIncluded: false,
+          )
+        : 0.0;
+    final tax8 = base8 != 0
+        ? TaxRoundingHelper.calcConsumptionTax(
+            amount: base8,
+            rate: 0.08,
+            isTaxIncluded: false,
+          )
+        : 0.0;
     final grossTotal = record.subtotalAmount + record.taxAmount;
     final hasWithholding = record.withholdingTaxAmount > 0;
 

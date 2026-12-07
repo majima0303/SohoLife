@@ -5,12 +5,14 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/constants/module_type.dart';
 import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/vault/receipt_storage_repository.dart';
 import '../../core/widgets/soho_common_widgets.dart';
+import '../../core/widgets/soho_glass_app_bar.dart';
 import '../accounting/accounting_provider.dart';
 import '../payroll/payroll_provider.dart';
 import '../settings/settings_provider.dart';
@@ -50,10 +52,9 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
     if (record == null) {
       return Scaffold(
         backgroundColor: palette.background,
-        appBar: AppBar(
-          backgroundColor: palette.card,
-          foregroundColor: palette.textPrimary,
-          title: Text('年末調整 (${state.selectedYear}年分)'),
+        appBar: SohoGlassAppBar(
+          moduleType: ModuleType.yearEndTax,
+          title: '年末調整 (${state.selectedYear}年分)',
         ),
         body: const Center(child: CircularProgressIndicator()),
       );
@@ -66,16 +67,17 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
       closedFiscalYears: accSettings.closedFiscalYears,
     );
 
+    final maxYear = DateTime.now().year + 1;
+    final availableYears = <int>{
+      for (int y = 2024; y <= maxYear; y++) y,
+      state.selectedYear,
+    }.toList()..sort();
+
     return Scaffold(
       backgroundColor: palette.background,
-      appBar: AppBar(
-        backgroundColor: palette.card.withValues(alpha: 0.9),
-        foregroundColor: palette.textPrimary,
-        elevation: 0,
-        title: Text(
-          '年末調整・源泉徴収簿 (${state.selectedYear}年分)',
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-        ),
+      appBar: SohoGlassAppBar(
+        moduleType: ModuleType.yearEndTax,
+        title: '年末調整・源泉徴収簿 (${state.selectedYear}年分)',
         actions: [
           IconButton(
             tooltip: '給与実績と再同期',
@@ -99,7 +101,7 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
                   fontWeight: FontWeight.bold,
                   fontSize: 14,
                 ),
-                items: List.generate(4, (i) => DateTime.now().year - 2 + i)
+                items: availableYears
                     .map((y) => DropdownMenuItem(value: y, child: Text('$y年分')))
                     .toList(),
                 onChanged: (y) {
@@ -261,8 +263,13 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
             ),
           ),
           const SizedBox(height: 16),
+
           // ワークフロー操作ボタン
-          if (!record.isCompleted) ...[
+          if (isClosedYear) ...[
+            const SohoLockBanner(
+              message: '会計モジュールで年度末繰越が確定済みの過年度のため、年末調整の編集・承認・ロック解除はできません。',
+            ),
+          ] else if (!record.isCompleted) ...[
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
@@ -326,7 +333,10 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
                       style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                     onPressed: () async {
-                      await notifier.approveAndReflectToPayroll(record);
+                      await notifier.approveAndReflectToPayroll(
+                        record,
+                        approverUserId: appSettings.userId,
+                      );
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
@@ -339,10 +349,6 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
                   ),
                 ),
               ],
-            ),
-          ] else if (isClosedYear) ...[
-            const SohoLockBanner(
-              message: '会計モジュールで年度末繰越が確定済みの年度のため、ロック解除・再年調はできません。',
             ),
           ] else ...[
             SizedBox(

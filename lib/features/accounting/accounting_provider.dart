@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/utils/business_day_helper.dart';
+import '../../core/utils/record_helper.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
 import '../expense/expense_provider.dart';
 import '../payroll/payroll_provider.dart';
@@ -114,7 +115,7 @@ class AccountingSettingsNotifier extends StateNotifier<AccountingSettings> {
     );
 
     final auditLog = FiscalLockAuditLog(
-      id: 'LOCK-${DateTime.now().millisecondsSinceEpoch}',
+      id: RecordHelper.generateRecordId('lock'),
       timestamp: DateTime.now(),
       operatorUserId: operatorUserId,
       fiscalYear: fiscalYear,
@@ -156,7 +157,7 @@ class AccountingSettingsNotifier extends StateNotifier<AccountingSettings> {
     }
 
     final auditLog = FiscalLockAuditLog(
-      id: 'UNLOCK-${DateTime.now().millisecondsSinceEpoch}',
+      id: RecordHelper.generateRecordId('unlock'),
       timestamp: DateTime.now(),
       operatorUserId: operatorUserId,
       fiscalYear: fiscalYear,
@@ -195,7 +196,6 @@ class ManualJournalListNotifier
   ManualJournalListNotifier(this._repo, this._ref) : super([]) {
     load();
   }
-
   bool _isClosedDate(DateTime date) {
     final appSettings = _ref.read(settingsProvider);
     final accSettings = _ref.read(accountingSettingsProvider);

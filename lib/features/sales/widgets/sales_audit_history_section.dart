@@ -9,8 +9,8 @@ import '../../settings/settings_provider.dart';
 import '../sales_model.dart';
 import '../sales_provider.dart';
 
-/// 🛡️ 電子帳簿保存法・監査履歴 ＆ 過去版PDF再出力セクション (`spec_sales-v4.md` 準拠)
-class SalesAuditHistorySection extends ConsumerStatefulWidget {
+/// 🔒 電子帳簿保存法・改訂履歴セクション (SalesAuditHistorySection)
+class SalesAuditHistorySection extends ConsumerWidget {
   final SalesRecord currentRecord;
   final AppThemePalette palette;
 
@@ -19,16 +19,6 @@ class SalesAuditHistorySection extends ConsumerStatefulWidget {
     required this.currentRecord,
     required this.palette,
   });
-
-  @override
-  ConsumerState<SalesAuditHistorySection> createState() =>
-      _SalesAuditHistorySectionState();
-}
-
-class _SalesAuditHistorySectionState
-    extends ConsumerState<SalesAuditHistorySection> {
-  bool _isExpanded = false;
-  final DateFormat _dtFmt = DateFormat('yyyy/MM/dd HH:mm');
 
   String _actionLabel(String action) {
     switch (action) {
@@ -41,246 +31,226 @@ class _SalesAuditHistorySectionState
       case 'statusChange':
         return '入金完了消込';
       case 'cancel':
-        return '売上取消 (赤伝)';
+        return '売上取消（赤伝）';
       case 'badDebt':
         return '貸倒処理';
       default:
-        return action;
+        return '変更記録';
     }
   }
 
+  /// 内部UIDをユーザー表示名へ変換（UID完全非表示・未設定時は「管理者」）
+  String _resolveOperatorDisplayName(AppSettings settings) {
+    final fallbackName = settings.employeeName.trim();
+    return fallbackName.isNotEmpty ? fallbackName : '管理者';
+  }
+
   @override
-  Widget build(BuildContext context) {
-    final logs = widget.currentRecord.auditLogs;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final logs = currentRecord.auditLogs;
     if (logs.isEmpty) return const SizedBox.shrink();
 
-    final palette = widget.palette;
-    final currentVersion = logs.length + 1;
+    final appSettings = ref.watch(settingsProvider);
+    final totalVersions = logs.length + 1;
+    final operatorName = _resolveOperatorDisplayName(appSettings);
 
     return Container(
-      margin: const EdgeInsets.only(top: 12),
       decoration: BoxDecoration(
         color: palette.background.withValues(alpha: 0.6),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: _isExpanded ? AppColors.flightOrange : palette.border,
-          width: _isExpanded ? 1.2 : 1.0,
-        ),
+        border: Border.all(color: palette.border),
       ),
-      child: Column(
-        children: [
-          InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: () => setState(() => _isExpanded = !_isExpanded),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          leading: const Icon(
+            Icons.history_edu_rounded,
+            color: AppColors.flightOrange,
+            size: 18,
+          ),
+          title: Text(
+            '電子帳簿保存法・改訂履歴（現行: 第$totalVersions版 / 過去${logs.length}件）',
+            style: TextStyle(
+              color: palette.textPrimary,
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          children: [
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: palette.card,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: AppColors.flightOrange.withValues(alpha: 0.5),
+                ),
+              ),
               child: Row(
                 children: [
-                  const Icon(
-                    Icons.history_edu_rounded,
-                    size: 18,
-                    color: AppColors.flightOrange,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.flightOrange,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
                     child: Text(
-                      '電子帳簿保存法・改訂履歴 (全$currentVersion版 / ${logs.length}件)',
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontSize: 11,
+                      '第$totalVersions版 (現行)',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
                         fontWeight: FontWeight.bold,
                         fontFamily: 'Monospace',
                       ),
                     ),
                   ),
-                  Icon(
-                    _isExpanded ? Icons.expand_less : Icons.expand_more,
-                    size: 20,
-                    color: palette.textSecondary,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (_isExpanded) ...[
-            Divider(height: 1, color: palette.border),
-            Padding(
-              padding: const EdgeInsets.all(10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 現行版（最新版）カード
-                  _buildVersionTile(
-                    palette: palette,
-                    versionNumber: currentVersion,
-                    isCurrent: true,
-                    timestampText: _dtFmt.format(
-                      widget.currentRecord.updatedAt,
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '最終更新: ${DateFormat('yyyy/MM/dd HH:mm').format(currentRecord.updatedAt)}',
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 11,
+                        fontFamily: 'Monospace',
+                      ),
                     ),
-                    actionText: '現行保存版',
-                    reasonText: logs.last.reason ?? '',
-                    onPreviewPressed: () {
-                      final rec = widget.currentRecord;
-                      final docTitle = rec.isEstimateRecord ? '御見積書' : '適格請求書';
-                      Navigator.push(
-                        context,
-                        CupertinoPageRoute(
-                          builder: (_) => SohoDocumentPreviewPage(
-                            title: '$docTitle (${rec.displayCode})',
-                            pdfFileName:
-                                '${rec.displayCode}_v$currentVersion.pdf',
-                            buildPdf: (_) => ref
-                                .read(salesPdfGeneratorProvider)
-                                .generateDocumentPdf(
-                                  record: rec,
-                                  currentSettings: ref.read(settingsProvider),
-                                ),
-                          ),
-                        ),
-                      );
-                    },
                   ),
-                  // 過去版（新しい履歴から降順で表示: 第N-1版 -> 第1版）
-                  ...List.generate(logs.length, (revIdx) {
-                    final logIndex = logs.length - 1 - revIdx;
-                    final log = logs[logIndex];
-                    final versionNumber = logIndex + 1;
-
-                    return _buildVersionTile(
-                      palette: palette,
-                      versionNumber: versionNumber,
-                      isCurrent: false,
-                      timestampText: _dtFmt.format(log.timestamp),
-                      actionText: _actionLabel(log.action),
-                      reasonText: log.reason ?? '',
-                      onPreviewPressed: () {
-                        final pastRecord = SalesRecord.fromJson(
-                          log.snapshotBefore,
-                        );
-                        Navigator.push(
-                          context,
-                          CupertinoPageRoute(
-                            builder: (_) => SohoDocumentPreviewPage(
-                              title:
-                                  '履歴再現 第$versionNumber版 (${pastRecord.displayCode})',
-                              pdfFileName:
-                                  '${pastRecord.displayCode}_v$versionNumber.pdf',
-                              buildPdf: (_) => ref
-                                  .read(salesPdfGeneratorProvider)
-                                  .generateDocumentPdf(
-                                    record: pastRecord,
-                                    currentSettings: ref.read(settingsProvider),
-                                    historyVersionNumber: versionNumber,
-                                  ),
-                            ),
-                          ),
-                        );
-                      },
-                    );
-                  }),
                 ],
               ),
             ),
-          ],
-        ],
-      ),
-    );
-  }
+            ...logs.asMap().entries.toList().reversed.map((entry) {
+              final idx = entry.key;
+              final log = entry.value;
+              final versionNum = idx + 1;
 
-  Widget _buildVersionTile({
-    required AppThemePalette palette,
-    required int versionNumber,
-    required bool isCurrent,
-    required String timestampText,
-    required String actionText,
-    required String reasonText,
-    required VoidCallback onPreviewPressed,
-  }) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: palette.card,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: isCurrent
-              ? AppColors.flightOrange.withValues(alpha: 0.5)
-              : palette.border,
-        ),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+              return Container(
+                margin: const EdgeInsets.only(bottom: 6),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: palette.card,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: palette.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 1,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isCurrent
-                            ? AppColors.flightOrange
-                            : Colors.grey.withValues(alpha: 0.25),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        isCurrent
-                            ? '第$versionNumber版 (現行)'
-                            : '第$versionNumber版',
-                        style: TextStyle(
-                          color: isCurrent ? Colors.white : palette.textPrimary,
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          fontFamily: 'Monospace',
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: palette.textSecondary.withValues(
+                                  alpha: 0.15,
+                                ),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                '第$versionNum版',
+                                style: TextStyle(
+                                  color: palette.textPrimary,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  fontFamily: 'Monospace',
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              _actionLabel(log.action),
+                              style: TextStyle(
+                                color: palette.textPrimary,
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          icon: const Icon(
+                            Icons.picture_as_pdf_rounded,
+                            size: 13,
+                            color: AppColors.flightOrange,
+                          ),
+                          label: Text(
+                            '第$versionNum版再現',
+                            style: const TextStyle(fontSize: 10),
+                          ),
+                          onPressed: () {
+                            final pastRecord = SalesRecord.fromJson(
+                              log.snapshotBefore,
+                            );
+                            final docTitle = pastRecord.isEstimateRecord
+                                ? '御見積書'
+                                : '適格請求書';
+                            Navigator.push(
+                              context,
+                              CupertinoPageRoute(
+                                builder: (_) => SohoDocumentPreviewPage(
+                                  title:
+                                      '$docTitle (${pastRecord.displayCode} / 第$versionNum版)',
+                                  pdfFileName:
+                                      '${pastRecord.displayCode}_v$versionNum.pdf',
+                                  buildPdf: (_) => ref
+                                      .read(salesPdfGeneratorProvider)
+                                      .generateDocumentPdf(
+                                        record: pastRecord,
+                                        currentSettings: ref.read(
+                                          settingsProvider,
+                                        ),
+                                      ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(height: 4),
                     Text(
-                      '$timestampText / $actionText',
+                      '${DateFormat('yyyy/MM/dd HH:mm').format(log.timestamp)}  (操作者: $operatorName)',
                       style: TextStyle(
                         color: palette.textSecondary,
                         fontSize: 10,
                         fontFamily: 'Monospace',
                       ),
                     ),
+                    if (log.reason != null &&
+                        log.reason!.trim().isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        '理由: ${log.reason}',
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  '理由: ${reasonText.isEmpty ? "記録なし" : reasonText}',
-                  style: TextStyle(color: palette.textPrimary, fontSize: 11),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              side: BorderSide(
-                color: isCurrent ? AppColors.flightOrange : palette.border,
-              ),
-            ),
-            onPressed: onPreviewPressed,
-            icon: Icon(
-              Icons.picture_as_pdf_rounded,
-              size: 14,
-              color: isCurrent ? AppColors.flightOrange : palette.textPrimary,
-            ),
-            label: Text(
-              isCurrent ? '現行PDF' : '第$versionNumber版再現',
-              style: TextStyle(
-                fontSize: 10,
-                color: isCurrent ? AppColors.flightOrange : palette.textPrimary,
-              ),
-            ),
-          ),
-        ],
+              );
+            }),
+          ],
+        ),
       ),
     );
   }

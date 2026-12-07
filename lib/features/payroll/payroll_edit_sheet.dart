@@ -7,6 +7,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/soho_common_widgets.dart';
+import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import 'payroll_calculator.dart';
 import 'payroll_model.dart';
@@ -210,6 +211,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
     final payrollState = ref.watch(payrollProvider);
     final notifier = ref.read(payrollProvider.notifier);
     final appSettings = ref.watch(settingsProvider);
+    final accSettings = ref.watch(accountingSettingsProvider);
     final palette = AppThemePalette.of(context, appSettings.themeMode);
 
     final recordIndex = payrollState.records.indexWhere(
@@ -221,10 +223,15 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
     final record = payrollState.records[recordIndex];
     _initFromRecord(record);
 
+    final effectiveClosedYears = widget.closedFiscalYears.isNotEmpty
+        ? widget.closedFiscalYears
+        : accSettings.closedFiscalYears;
+    final effectiveFiscalEnd = appSettings.effectiveFiscalEndMonth;
+
     final isClosedYear = BusinessDayHelper.isClosedFiscalYear(
       targetDate: record.scheduledPayDate,
-      fiscalEndMonth: widget.fiscalEndMonth,
-      closedFiscalYears: widget.closedFiscalYears,
+      fiscalEndMonth: effectiveFiscalEnd,
+      closedFiscalYears: effectiveClosedYears,
     );
     final isEditable =
         !isClosedYear && record.payrollStatus == PayrollStatus.planned;
@@ -279,6 +286,8 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
         notifier: notifier,
         appSettings: appSettings,
         isClosedYear: isClosedYear,
+        effectiveClosedYears: effectiveClosedYears,
+        effectiveFiscalEnd: effectiveFiscalEnd,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -553,6 +562,8 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
     required PayrollNotifier notifier,
     required AppSettings appSettings,
     required bool isClosedYear,
+    required List<int> effectiveClosedYears,
+    required int effectiveFiscalEnd,
   }) {
     if (isClosedYear) {
       return SizedBox(
@@ -575,6 +586,15 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                 ),
               ),
               onPressed: () async {
+                if (draft.netPay < 0) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('差引手取支給額がマイナスになっているため保存できません'),
+                      backgroundColor: AppColors.errorRed,
+                    ),
+                  );
+                  return;
+                }
                 await notifier.saveRecord(
                   draft,
                   applyToFuturePlannedMonths: _applyToFuturePlanned,
@@ -605,6 +625,15 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               onPressed: () async {
+                if (draft.netPay < 0) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('差引手取支給額がマイナスになっているため振込予約へ進めません'),
+                      backgroundColor: AppColors.errorRed,
+                    ),
+                  );
+                  return;
+                }
                 await notifier.saveRecord(
                   draft,
                   applyToFuturePlannedMonths: _applyToFuturePlanned,
@@ -612,8 +641,8 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                 final err = await notifier.transitionStatus(
                   recordId: record.id,
                   nextStatus: PayrollStatus.reserved,
-                  closedFiscalYears: widget.closedFiscalYears,
-                  fiscalEndMonth: widget.fiscalEndMonth,
+                  closedFiscalYears: effectiveClosedYears,
+                  fiscalEndMonth: effectiveFiscalEnd,
                 );
                 if (!context.mounted) return;
                 if (err != null) {
@@ -656,8 +685,8 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                 final err = await notifier.transitionStatus(
                   recordId: record.id,
                   nextStatus: PayrollStatus.paid,
-                  closedFiscalYears: widget.closedFiscalYears,
-                  fiscalEndMonth: widget.fiscalEndMonth,
+                  closedFiscalYears: effectiveClosedYears,
+                  fiscalEndMonth: effectiveFiscalEnd,
                 );
                 if (!context.mounted) return;
                 if (err != null) {
@@ -679,8 +708,8 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                 await notifier.transitionStatus(
                   recordId: record.id,
                   nextStatus: PayrollStatus.planned,
-                  closedFiscalYears: widget.closedFiscalYears,
-                  fiscalEndMonth: widget.fiscalEndMonth,
+                  closedFiscalYears: effectiveClosedYears,
+                  fiscalEndMonth: effectiveFiscalEnd,
                 );
               },
               child: const Text(
@@ -711,8 +740,8 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                 await notifier.transitionStatus(
                   recordId: record.id,
                   nextStatus: PayrollStatus.planned,
-                  closedFiscalYears: widget.closedFiscalYears,
-                  fiscalEndMonth: widget.fiscalEndMonth,
+                  closedFiscalYears: effectiveClosedYears,
+                  fiscalEndMonth: effectiveFiscalEnd,
                 );
               },
             ),

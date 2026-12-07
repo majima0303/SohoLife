@@ -5,6 +5,7 @@ import '../../core/models/base_record.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
+import '../accounting/accounting_provider.dart';
 import '../expense/expense_model.dart';
 import '../expense/expense_provider.dart';
 import '../settings/settings_provider.dart';
@@ -75,6 +76,16 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     loadAll();
   }
 
+  bool _isClosedPayDate(DateTime payDate) {
+    final appSettings = _ref.read(settingsProvider);
+    final accSettings = _ref.read(accountingSettingsProvider);
+    return BusinessDayHelper.isClosedFiscalYear(
+      targetDate: payDate,
+      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
+      closedFiscalYears: accSettings.closedFiscalYears,
+    );
+  }
+
   Future<void> loadAll() async {
     final loaded = await _repository.loadAll();
     state = state.copyWith(
@@ -137,6 +148,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
         master: master,
         appSettings: appSettings,
       );
+      if (_isClosedPayDate(record.scheduledPayDate)) continue;
       updatedRecords.add(record);
       createdCount++;
     }
@@ -166,6 +178,10 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
       appSettings: appSettings,
     );
 
+    if (_isClosedPayDate(created.scheduledPayDate)) {
+      return created;
+    }
+
     final updatedRecords = List<PayrollRecord>.from(state.records)
       ..add(created);
     updatedRecords.sort((a, b) => a.monthKey.compareTo(b.monthKey));
@@ -179,6 +195,8 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     PayrollRecord record, {
     bool applyToFuturePlannedMonths = false,
   }) async {
+    if (_isClosedPayDate(record.scheduledPayDate)) return;
+
     final appSettings = _ref.read(settingsProvider);
     final updatedRecords = state.records.map((r) {
       if (r.id == record.id) {
@@ -188,7 +206,8 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
           !r.isDeleted &&
           r.userId == record.userId &&
           r.monthKey.compareTo(record.monthKey) > 0 &&
-          r.payrollStatus == PayrollStatus.planned) {
+          r.payrollStatus == PayrollStatus.planned &&
+          !_isClosedPayDate(r.scheduledPayDate)) {
         // 未来の planned 月には固定項目のみ反映（残業代・立替経費・年調は保護）
         return r.copyWith(
           updatedBy: appSettings.userId,
@@ -222,12 +241,18 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     if (index == -1) return '対象の給与明細が見つかりません';
     final target = state.records[index];
     final appSettings = _ref.read(settingsProvider);
+    final accSettings = _ref.read(accountingSettingsProvider);
+
+    final effectiveClosedYears = closedFiscalYears.isNotEmpty
+        ? closedFiscalYears
+        : accSettings.closedFiscalYears;
+    final effectiveFiscalEnd = appSettings.effectiveFiscalEndMonth;
 
     // 1. 過年度ロックガード
     if (BusinessDayHelper.isClosedFiscalYear(
       targetDate: target.scheduledPayDate,
-      fiscalEndMonth: fiscalEndMonth,
-      closedFiscalYears: closedFiscalYears,
+      fiscalEndMonth: effectiveFiscalEnd,
+      closedFiscalYears: effectiveClosedYears,
     )) {
       return '年度末繰越済みの確定年度のため変更できません';
     }
@@ -310,6 +335,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
       targetUserId: targetUserId,
       monthKey: monthKey,
     );
+    if (_isClosedPayDate(record.scheduledPayDate)) return;
     if (record.payrollStatus != PayrollStatus.planned) return;
 
     final appSettings = _ref.read(settingsProvider);
@@ -334,6 +360,12 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     required String expenseId,
     bool isRejected = false,
   }) async {
+    final index = state.records.indexWhere((r) => r.id == payrollRecordId);
+    if (index != -1 &&
+        _isClosedPayDate(state.records[index].scheduledPayDate)) {
+      return;
+    }
+
     final appSettings = _ref.read(settingsProvider);
     if (!appSettings.isModuleEnabled(ModuleType.expense)) return;
 
@@ -354,6 +386,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     final index = state.records.indexWhere((r) => r.id == payrollRecordId);
     if (index == -1) return;
     final target = state.records[index];
+    if (_isClosedPayDate(target.scheduledPayDate)) return;
 
     final appSettings = _ref.read(settingsProvider);
     if (!appSettings.isModuleEnabled(ModuleType.expense)) return;
@@ -439,6 +472,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
       targetUserId: targetUserId,
       monthKey: monthKey,
     );
+    if (_isClosedPayDate(record.scheduledPayDate)) return;
     if (record.payrollStatus != PayrollStatus.planned) return;
 
     final appSettings = _ref.read(settingsProvider);

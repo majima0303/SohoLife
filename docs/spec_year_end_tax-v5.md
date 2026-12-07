@@ -1,10 +1,10 @@
 ##### SOHO LIFE 仕様書 07：年末調整モジュール確定仕様書 (spec_year_end_tax-v5.md)
-*  ※前提となる共通基盤規則（3軸カラー統治、5パターン動的テーマ AppThemePalette、iOS風UI・Inset Grouped・すりガラス規則、9領域Vault仕様、BaseRecord V3メタデータ規約、論理削除、OSローカル通知基盤、先祖返り防止バックアップ、共通ヘルパー BusinessDayHelper / TaxRoundingHelper / RecordHelper、共通プレビュー SohoDocumentPreviewPage、ユーザー識別表示統制）は spec_core-v5.md を参照のこと。
+*  ※前提となる共通基盤規則（3軸カラー統治、5パターン動的テーマ AppThemePalette、iOS風UI・Inset Grouped・すりガラス規則、9領域Vault仕様、BaseRecord V3メタデータ規約、論理削除、OSローカル通知基盤、先祖返り防止バックアップ、共通ヘルパー BusinessDayHelper / TaxRoundingHelper / RecordHelper、共通ヘッダー SohoGlassAppBar、共通プレビュー SohoDocumentPreviewPage、ユーザー識別表示統制）は spec_core-v5.md を参照のこと。
 
 --------------------------------------------------------------------------------
 
 ###### 📑 年末調整モジュール (features/year_end_tax/) 【Phase 6 確定統合仕様】
-1人法人モード（および将来の複数従業員・承認ワークフロー拡張）に対応した暦年（1月1日〜12月31日）固定集計モジュール。給与モジュール（vault_payroll）の当該暦年（1〜12月）の支払実績（総支給額・社会保険料控除累計・既源泉徴収税額累計）のリアルタイム自動集計＋源泉徴収簿の必要項目（前職分給与・社会保険料・源泉税合算、本人人的控除、配偶者・扶養親族・16歳未満年少扶養・特定親族特別控除の詳細区分、控除額または証明書支払額に基づく自動計算、住宅借入金等特別控除）の入力、年度別税制パラメータテーブル（TaxRuleTableByYear：令和7年・令和8年税制改正対応）による税制改正追従、3段階ステータス遷移（入力中 ➔ 入力完了・承認待ち ➔ 完了）、12月給与支払日の5営業日前（BusinessDayHelper.subtractBusinessDays）を最終締め切りとする還付・徴収管理、12月給与（締切超過・再年調時は翌年1月給与）の源泉徴収還付への過不足額自動還流、および「給与所得の源泉徴収票」＋「給与所得・退職所得に対する源泉徴収簿」完全オフラインA4 PDF動的生成（アセットフォント rootBundle ＋ 自社印影 companySealId 自動合成 ＋ SohoDocumentPreviewPage 連携）を備える。
+1人法人モード（および将来の複数従業員・承認ワークフロー拡張）に対応した暦年（1月1日〜12月31日）固定集計モジュール。給与モジュール（vault_payroll）の当該暦年（1〜12月）の支払実績（総支給額・社会保険料控除累計・既源泉徴収税額累計）のリアルタイム自動集計＋源泉徴収簿の必要項目（前職分給与・社会保険料・源泉税合算、本人人的控除、配偶者・扶養親族・16歳未満年少扶養・特定親族特別控除の詳細区分、控除額または証明書支払額に基づく自動計算、住宅借入金等特別控除）の入力、年度別税制パラメータテーブル（TaxRuleTableByYear：令和7年・令和8年税制改正対応）による税制改正追従、3段階ステータス遷移（入力中 ➔ 入力完了・承認待ち ➔ 完了）、12月給与支払日の5営業日前（BusinessDayHelper.subtractBusinessDays）を最終締め切りとする還付・徴収管理、12月給与（締切超過・再年調時は翌年1月給与）の源泉徴収還付への過不足額自動還流、確定済み過年度ロック保護、および「給与所得の源泉徴収票」＋「給与所得・退職所得に対する源泉徴収簿」完全オフラインA4 PDF動的生成（アセットフォント rootBundle ＋ 自社印影 companySealId 自動合成 ＋ SohoDocumentPreviewPage 連携）を備える。
 
 --------------------------------------------------------------------------------
 
@@ -89,8 +89,7 @@
     *  ステータスが pendingApproval（入力完了・承認待ち）になると、担当者（accountant / admin 権限）へ通知（ID: 4002）が送信される（1人法人モードで本人が admin 権限を兼ねる場合は「承認して完了・給与へ反映」の1タップ操作が可能）。
 *   **給与モジュール（`vault_payroll`）への自動還流 (`approveAndReflectToPayroll`)** :
     *  承認日が  **BusinessDayHelper.subtractBusinessDays(decemberPayDate, 5)（12月給与支払予定日の5営業日前）以前**  **かつ**  12月給与が未確定（`PayrollStatus.planned`）の場合は  **12月給与（`decemberPayroll` / `'YYYY-12'`）**  へ、締め切り超過・12月給与確定済・再年調時は  **翌年1月給与（`nextJanuaryPayroll` / `'YYYY+1-01'`）**  の源泉徴収還付（`yearEndTaxAdjustment`）へ過不足額（`pendingReflectionDelta`）を自動反映する（源泉徴収票の法定交付期限である翌年1月31日までロック解除・再年調可能）。
-*   **過年度ロック (closedFiscalYears) 連動** : 会計モジュールで該当年度が繰越確定済みの場合はロック解除不可（BusinessDayHelper.isClosedFiscalYear）。
-
+*   **過年度ロック (closedFiscalYears) 連動** : 会計モジュールで該当年度が繰越確定済みの場合は `SohoLockBanner` を表示し、下書き保存・提出・承認・差し戻し・ロック解除のすべてを不可とする（BusinessDayHelper.isClosedFiscalYear）。
 --------------------------------------------------------------------------------
 
 ###### 4. 帳票PDF出力 ＆ OSローカル通知仕様
@@ -203,7 +202,7 @@ class YearEndTaxRecord implements BaseRecord {
   final int version;                // バージョン番号
   @override
   final bool isDeleted;             // 論理削除フラグ
-
+~~~
   final String employeeName;        // 受給者氏名スナップショット (源泉徴収票・源泉徴収簿印字用)
   final String yearKey;             // 対象暦年 (YYYY)
   final YearEndTaxStatus workflowStatus; // 年調ワークフローステータス (draft/pendingApproval/rejected/completed)
@@ -310,9 +309,9 @@ class YearEndTaxRecord implements BaseRecord {
 *   **6.1 年末調整ホームカード (YearEndTaxHomeCard)** :
     *  対象暦年・過不足予定額（+¥15,000 等幅 Monospace）、ワークフローステータスバッジ、12月給与還流締切カウントダウン、収入・税額サマリー、[ 控除申告・証明書を入力 ] リンク。
 *   **6.2 年末調整詳細・計算結果画面 (YearEndTaxDetailPage)** :
-    *  すりガラスヘッダー（SohoGlassAppBar）、右上 [ 給与実績と再同期 ] ボタン、暦年セレクター（2025年 / 2026年 等）、マルチユーザー時対象者切替ピル（admin / accountant かつ有効ユーザー2名以上時のみ、UIDではなく表示名［氏名］のみを表示）。
+    *  すりガラスヘッダー（`SohoGlassAppBar` / `ModuleType.yearEndTax`）、右上 [ 給与実績と再同期 ] ボタン、暦年セレクター（2024年〜翌年まで動的拡張）、マルチユーザー時対象者切替ピル（admin / accountant かつ有効ユーザー2名以上時のみ、UIDではなく表示名［氏名］のみを表示）。
     *  源泉徴収簿サマリーカード（本社給与自動集計＋前職分＋控除内訳＋年調年税額＋還付/徴収差額のリアルタイム内訳表示）。
-    *  ステータス別アクションバー（控除申告・証明書入力シート起動、差し戻しダイアログ、承認して完了・給与へ反映ボタン、ロック解除・再年調ボタン［過年度ロック保護付き］）。
+    *  ステータス別アクションバー（過年度ロック時は `SohoLockBanner` を優先表示して全操作をロック。未完了かつ当期・未来年時は控除申告・証明書入力シート起動、差し戻しダイアログ、承認して完了・給与へ反映ボタン。完了済かつ当期時はロック解除・再年調ボタン）。
     *  下部帳票PDF出力ボタン（[ 源泉徴収票 PDF ] / [ 源泉徴収簿 PDF ] ➔ アセットフォント＋自社印影合成の完全オフラインPDF生成 ➔ SohoDocumentPreviewPage 起動）。
 *   **6.3 源泉徴収簿・控除入力シート (YearEndTaxEditSheet)** :
     *  すりガラスモーダル、ステップ別アコーディオン構成：

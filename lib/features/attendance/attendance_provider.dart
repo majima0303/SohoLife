@@ -96,14 +96,15 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
       final dateObj = DateTime(targetMonth.year, targetMonth.month, day);
       final dateKey =
           '${targetMonth.year}-${targetMonth.month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
-
       final isHolidayOrWeekend = !BusinessDayHelper.isBusinessDay(dateObj);
       final existing = updatedMap[dateKey];
+      final isUnsetWorkDay =
+          existing == null ||
+          (existing.dayType == AttendanceDayType.work &&
+              existing.expectedHours == 0.0);
 
       if (isHolidayOrWeekend) {
-        if (existing == null ||
-            overwriteExisting ||
-            existing.expectedHours == 0.0) {
+        if (overwriteExisting || isUnsetWorkDay) {
           final rec = (existing ?? AttendanceRecord(dateKey: dateKey)).copyWith(
             dayType: AttendanceDayType.legalHoliday,
             expectedHours: 0.0,
@@ -113,9 +114,7 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
           await _repository.saveRecord(rec);
         }
       } else {
-        if (existing == null ||
-            overwriteExisting ||
-            existing.expectedHours == 0.0) {
+        if (overwriteExisting || isUnsetWorkDay) {
           final rec = (existing ?? AttendanceRecord(dateKey: dateKey)).copyWith(
             dayType: AttendanceDayType.work,
             expectedHours: weekdayHours,

@@ -1,32 +1,31 @@
-import 'dart:ui';
-
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/constants/module_type.dart';
+import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_theme.dart';
+import '../../core/utils/business_day_helper.dart';
+import '../../core/widgets/soho_common_widgets.dart';
+import '../../core/widgets/soho_glass_app_bar.dart';
+import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import 'attendance_bottom_sheet.dart';
 import 'attendance_model.dart';
 import 'attendance_provider.dart';
 import 'batch_schedule_dialog.dart';
-import '../../core/presentation/soho_document_preview_page.dart';
-import '../../core/widgets/soho_glass_app_bar.dart';
-import '../../core/constants/module_type.dart';
-import '../../core/utils/business_day_helper.dart';
 
 /// 📅 勤怠明細 ＆ 月次集計詳細画面 UI (AttendanceDetailPage)
 ///
-/// `spec_attendance-v6.md` 確定仕様 ＆ 共通仕様 V3 (`spec_core-v3.md`) に100%準拠。
+/// `spec_attendance-v7.md` 確定仕様 ＆ 共通仕様 V5 (`spec_core-v5.md`) に100%準拠。
 /// - 出勤切り上げ (Ceil: 0.1h/0.5h) ＆ 退勤切り捨て (Floor: 0.1h/0.5h) に基づく正確な純労働時間集計
 /// - 論理削除 (`isDeleted == true`) レコードの完全フィルタ除外
+/// - 確定済み過年度ロック (`SohoLockBanner` 表示 ＆ 一括予定セット制限)
 /// - 管理識別コード (`displayCode` / `id`) のフライトオレンジバッジ表示
 /// - 月選択ピッカー (前月/次月切替 ＆ CupertinoDatePicker ドラムロール)
 /// - 予実差異 (予定 vs 実績) ＆ 月次 KPI メトリクスカード (Monospace)
 /// - `[ ⚡ 予定一括 ]` ダイアログ (`BatchScheduleDialog`) 起動アクション
-/// - 5パターン ＋ OS自動追従の動的カラーテーマガバナンス
 class AttendanceDetailPage extends ConsumerStatefulWidget {
   const AttendanceDetailPage({super.key});
 
@@ -69,12 +68,19 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
   Widget build(BuildContext context) {
     final attendanceMap = ref.watch(attendanceProvider);
     final settings = ref.watch(attendanceSettingsProvider);
-    final themeMode = ref.watch(settingsProvider.select((s) => s.themeMode));
-    final palette = AppThemePalette.fromMode(themeMode);
+    final appSettings = ref.watch(settingsProvider);
+    final accSettings = ref.watch(accountingSettingsProvider);
+    final palette = AppThemePalette.fromMode(appSettings.themeMode);
 
     final year = _selectedMonth.year;
     final month = _selectedMonth.month;
     final daysInMonth = DateTime(year, month + 1, 0).day;
+
+    final isClosedYear = BusinessDayHelper.isClosedFiscalYear(
+      targetDate: DateTime(year, month, 15),
+      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
+      closedFiscalYears: accSettings.closedFiscalYears,
+    );
 
     // 月間有効レコードの抽出 ＆ 正確な集計計算 (isDeleted == true は完全除外)
     final List<AttendanceRecord> monthlyRecords = [];
@@ -92,7 +98,6 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
       if (record != null && !record.isDeleted) {
         monthlyRecords.add(record);
         totalExpectedHours += record.expectedHours;
-
         final net = record.calculateNetWorkHours(
           roundingUnit: settings.roundingUnit,
         );
@@ -106,7 +111,7 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
               (p) => p.id == alloc.taskPresetId,
               orElse: () => TaskPreset(id: '', name: '', isBillable: false),
             );
-            if (preset.isBillable) {
+            if (preset.isBillable || alloc.isBillable) {
               totalBillableHours += alloc.hours;
             }
           }
@@ -121,9 +126,6 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     }
 
     final diffHours = totalActualNetHours - totalExpectedHours;
-    final avgHoursPerDay = totalWorkDays > 0
-        ? totalActualNetHours / totalWorkDays
-        : 0.0;
     final billableRatio = totalActualNetHours > 0
         ? (totalBillableHours / totalActualNetHours * 100)
         : 0.0;
@@ -148,21 +150,22 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
               settings: settings,
             ),
           ),
-          IconButton(
-            icon: const Icon(
-              Icons.flash_on_rounded,
-              color: AppColors.flightOrange,
-              size: 22,
+          if (!isClosedYear)
+            IconButton(
+              icon: const Icon(
+                Icons.flash_on_rounded,
+                color: AppColors.flightOrange,
+                size: 22,
+              ),
+              tooltip: '平日予定一括セット',
+              onPressed: () {
+                showDialog(
+                  context: context,
+                  builder: (_) =>
+                      BatchScheduleDialog(targetMonth: _selectedMonth),
+                );
+              },
             ),
-            tooltip: '平日予定一括セット',
-            onPressed: () {
-              showDialog(
-                context: context,
-                builder: (_) =>
-                    BatchScheduleDialog(targetMonth: _selectedMonth),
-              );
-            },
-          ),
         ],
       ),
       body: ListView(
@@ -230,6 +233,12 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
               ],
             ),
           ),
+          if (isClosedYear) ...[
+            const SizedBox(height: 10),
+            const SohoLockBanner(
+              message: '会計モジュールで年度末繰越が確定済みの過年度のため、勤怠の編集・一括予定セット・削除はロックされています。',
+            ),
+          ],
           const SizedBox(height: 16),
 
           // ==========================================
@@ -433,14 +442,14 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
               margin: const EdgeInsets.only(bottom: 8),
               decoration: BoxDecoration(
                 color: isToday
-                    ? AppColors.flightOrange.withOpacity(0.08)
+                    ? AppColors.flightOrange.withValues(alpha: 0.08)
                     : palette.card,
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(
                   color: isToday
                       ? AppColors.flightOrange
                       : (isWeekend
-                            ? palette.border.withOpacity(0.5)
+                            ? palette.border.withValues(alpha: 0.5)
                             : palette.border),
                   width: isToday ? 1.5 : 1.0,
                 ),
@@ -458,9 +467,9 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
                       color: dateObj.weekday == DateTime.sunday
-                          ? AppColors.errorRed.withOpacity(0.5)
+                          ? AppColors.errorRed.withValues(alpha: 0.5)
                           : (dateObj.weekday == DateTime.saturday
-                                ? AppColors.infoBlue.withOpacity(0.5)
+                                ? AppColors.infoBlue.withValues(alpha: 0.5)
                                 : palette.border),
                     ),
                   ),
@@ -541,10 +550,10 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                         vertical: 1.5,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.flightOrange.withOpacity(0.15),
+                        color: AppColors.flightOrange.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(4),
                         border: Border.all(
-                          color: AppColors.flightOrange.withOpacity(0.4),
+                          color: AppColors.flightOrange.withValues(alpha: 0.4),
                           width: 0.8,
                         ),
                       ),
@@ -639,8 +648,8 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
         color: isPrimary
-            ? AppColors.flightOrange.withOpacity(0.12)
-            : palette.background.withOpacity(0.5),
+            ? AppColors.flightOrange.withValues(alpha: 0.12)
+            : palette.background.withValues(alpha: 0.5),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: isPrimary ? AppColors.flightOrange : palette.border,
@@ -722,7 +731,7 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                 child: CupertinoDatePicker(
                   mode: CupertinoDatePickerMode.date,
                   initialDateTime: _selectedMonth,
-                  maximumDate: DateTime.now().add(const Duration(days: 365)),
+                  maximumDate: DateTime(2035, 12, 31),
                   minimumDate: DateTime(2020, 1, 1),
                   onDateTimeChanged: (newDate) {
                     setState(() {
