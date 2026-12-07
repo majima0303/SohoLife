@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import '../../expense/expense_model.dart';
 import '../../payroll/payroll_model.dart';
 import '../../sales/sales_model.dart';
+import '../../tax_payment/tax_payment_model.dart';
 import '../accounting_model.dart';
 
 /// 📒 複式簿記仕訳合成 ＆ PL/BS・通帳ビュー集計エンジン (`LedgerSynthesisService`)
@@ -14,6 +15,7 @@ class LedgerSynthesisService {
     required List<SalesRecord> salesRecords,
     required List<ExpenseRecord> expenseRecords,
     required List<PayrollRecord> payrollRecords,
+    List<TaxPaymentRecord> taxRecords = const [],
     required List<ManualJournalEntry> manualJournals,
     required bool isTaxExcluded,
     required bool isCorporate,
@@ -355,7 +357,6 @@ class LedgerSynthesisService {
         );
 
         // 個別精算完了（settled かつ individual）時は精算日に役員借入金消込
-        // ※給与合算精算（payroll）分は給与側仕訳で一括精算するため二重計上しない
         if (e.settlementStatus == SettlementStatus.settled &&
             e.settlementMethod == 'individual') {
           entries.add(
@@ -381,7 +382,6 @@ class LedgerSynthesisService {
       if (p.isDeleted) continue;
       if (p.payrollStatus != PayrollStatus.paid) continue;
 
-      // 借方①：役員報酬・給料手当
       if (p.grossPay > 0) {
         entries.add(
           LedgerEntry(
@@ -399,7 +399,6 @@ class LedgerSynthesisService {
         );
       }
 
-      // 貸方①：各種預り金（社会保険料・源泉所得税・住民税・その他控除）
       if (p.totalDeductions > 0) {
         entries.add(
           LedgerEntry(
@@ -416,7 +415,6 @@ class LedgerSynthesisService {
         );
       }
 
-      // 借方②：給与合算精算された立替経費（役員借入金/事業主借の消込）
       if (p.reimbursedExpenseTotal > 0) {
         entries.add(
           LedgerEntry(
@@ -432,7 +430,7 @@ class LedgerSynthesisService {
           ),
         );
       }
-      // 年末調整過不足還流（プラス＝還付：預り金減額 ／ マイナス＝徴収：預り金増額）
+
       if (p.yearEndTaxAdjustment > 0) {
         entries.add(
           LedgerEntry(
@@ -464,8 +462,119 @@ class LedgerSynthesisService {
         );
       }
     }
+    // 4. 納税モジュール (`vault_tax_payment`) の2段階複式簿記仕訳合成
+    for (final t in taxRecords) {
+      if (t.isDeleted || !t.isApplicable) continue;
 
-    // 4. 特例ダイレクト仕訳 (`ManualJournalEntry`) の合成
+      final isWithholding = t.taxCategory == TaxCategory.withholdingIncomeTax;
+      final isConsumption = t.taxCategory == TaxCategory.consumptionTax;
+      final isCorporateIncomeGroup =
+          t.taxCategory == TaxCategory.corporateTax ||
+          t.taxCategory == TaxCategory.corporateInhabitantTax;
+      final isOwnerPrivateTax =
+          !isCorporate &&
+          (t.taxCategory == TaxCategory.personalIncomeTax ||
+              t.taxCategory == TaxCategory.personalInhabitantTax);
+
+      // ① 中間納付完了時
+      if (t.paymentType == TaxPaymentType.interim &&
+          t.isPaid &&
+          t.paidDate != null &&
+          t.actualTaxAmount > 0) {
+        final interimDebit = isCorporateIncomeGroup
+            ? '仮払法人税等'
+            : isConsumption
+            ? (isTaxExcluded ? '仮払消費税' : '租税公課')
+            : '事業主貸';
+        entries.add(
+          LedgerEntry(
+            id: '${t.id}-tax-interim',
+            date: t.paidDate!,
+            debitAccount: interimDebit,
+            debitAmount: t.actualTaxAmount,
+            creditAccount: '普通預金',
+            creditAmount: t.actualTaxAmount,
+            description: '${t.taxCategory.label} 中間納付 (${t.displayCode})',
+            taxCategory: '対象外',
+            sourceModule: 'tax',
+          ),
+        );
+      }
+
+      // ② 決算確定時の未払計上
+      if (t.paymentType == TaxPaymentType.finalReturn &&
+          t.isTaxConfirmed &&
+          t.fiscalClosingDate != null &&
+          !isOwnerPrivateTax) {
+        final expenseAcc = isCorporateIncomeGroup ? '法人税、住民税及び事業税' : '租税公課';
+        final payableAcc = isConsumption ? '未払消費税等' : '未払法人税等';
+
+        if (t.interimDeductedTax > 0) {
+          final interimCredit = isConsumption ? '仮払消費税' : '仮払法人税等';
+          entries.add(
+            LedgerEntry(
+              id: '${t.id}-tax-interim-offset',
+              date: t.fiscalClosingDate!,
+              debitAccount: expenseAcc,
+              debitAmount: t.interimDeductedTax,
+              creditAccount: interimCredit,
+              creditAmount: t.interimDeductedTax,
+              description:
+                  '${t.taxCategory.label} 決算確定・中間控除振替 (${t.displayCode})',
+              taxCategory: '対象外',
+              sourceModule: 'tax',
+            ),
+          );
+        }
+
+        if (t.actualTaxAmount > 0 && !(isConsumption && isTaxExcluded)) {
+          entries.add(
+            LedgerEntry(
+              id: '${t.id}-tax-accrual',
+              date: t.fiscalClosingDate!,
+              debitAccount: expenseAcc,
+              debitAmount: t.actualTaxAmount,
+              creditAccount: payableAcc,
+              creditAmount: t.actualTaxAmount,
+              description: '${t.taxCategory.label} 決算未払計上 (${t.displayCode})',
+              taxCategory: '対象外',
+              sourceModule: 'tax',
+            ),
+          );
+        }
+      }
+
+      // ③ 期末確定・定期納付完了時
+      if (t.paymentType != TaxPaymentType.interim &&
+          t.isPaid &&
+          t.paidDate != null &&
+          t.actualTaxAmount > 0) {
+        final debitAcc = isWithholding
+            ? '預り金'
+            : isOwnerPrivateTax
+            ? '事業主貸'
+            : isConsumption
+            ? (isTaxExcluded ? '未払消費税等' : '租税公課')
+            : isCorporateIncomeGroup
+            ? '未払法人税等'
+            : '租税公課';
+
+        entries.add(
+          LedgerEntry(
+            id: '${t.id}-tax-paid',
+            date: t.paidDate!,
+            debitAccount: debitAcc,
+            debitAmount: t.actualTaxAmount,
+            creditAccount: '普通預金',
+            creditAmount: t.actualTaxAmount,
+            description: '${t.taxCategory.label} 納付 (${t.displayCode})',
+            taxCategory: '対象外',
+            sourceModule: 'tax',
+          ),
+        );
+      }
+    }
+    // 5. 特例ダイレクト仕訳 (`ManualJournalEntry`) の合成
     for (final m in manualJournals) {
       if (m.isDeleted) continue;
       entries.add(
@@ -577,7 +686,7 @@ class LedgerSynthesisService {
     required List<LedgerEntry> allEntries,
   }) {
     final startMonth = (fiscalEndMonth % 12) + 1;
-    final startYear = fiscalYear; // 2026年度（3月決算）なら 2026年4月開始 〜 2027年3月終了
+    final startYear = fiscalYear;
 
     final rows = <MonthlyPassbookRow>[];
     double runningBalance = bankOpeningBalance;
@@ -626,7 +735,6 @@ class LedgerSynthesisService {
     double corporateTaxes = 0.0;
     final expenseBreakdown = <String, double>{};
 
-    // BS科目残高（期首残高を起点に増減）
     double bank = opening.bankOpeningBalance;
     double ar = opening.accountsReceivable;
     double prepaidTax = opening.prepaidTax;
@@ -698,7 +806,6 @@ class LedgerSynthesisService {
           corporateTaxes += delta;
           break;
         default:
-          // その他の経費科目（旅費交通費・通信費・法定福利費・支払手数料・減価償却費 等）
           expenseBreakdown[account] =
               (expenseBreakdown[account] ?? 0.0) + delta;
           break;
@@ -805,7 +912,7 @@ class LedgerSynthesisService {
         break;
       case AccountingExportFormat.moneyForward:
         buf.writeln(
-          '取引No,取引日,借方勘定科目,借方補助科目,借方税区分,借方金額(円),貸方勘定科目,貸方補助科目,貸方税区分,貸方金額(円),摘要',
+          '取引No,取引日,借方勘定科目,借方補助科目,借方税区分,借方金額(円),貸方勘定科目,借方補助科目,貸方税区分,貸方金額(円),摘要',
         );
         for (int i = 0; i < entries.length; i++) {
           final e = entries[i];

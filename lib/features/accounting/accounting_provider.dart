@@ -7,6 +7,7 @@ import '../expense/expense_provider.dart';
 import '../payroll/payroll_provider.dart';
 import '../sales/sales_provider.dart';
 import '../settings/settings_provider.dart';
+import '../tax_payment/tax_payment_provider.dart';
 import 'accounting_model.dart';
 import 'accounting_repository.dart';
 import 'services/accounting_pdf_service.dart';
@@ -196,6 +197,7 @@ class ManualJournalListNotifier
   ManualJournalListNotifier(this._repo, this._ref) : super([]) {
     load();
   }
+
   bool _isClosedDate(DateTime date) {
     final appSettings = _ref.read(settingsProvider);
     final accSettings = _ref.read(accountingSettingsProvider);
@@ -279,6 +281,7 @@ final fiscalYearLedgerEntriesProvider = Provider<List<LedgerEntry>>((ref) {
   final sales = ref.watch(salesRecordListProvider);
   final expenses = ref.watch(expenseProvider).values.toList();
   final payrolls = ref.watch(payrollProvider).records;
+  final taxes = ref.watch(taxPaymentProvider).records;
   final manuals = ref.watch(manualJournalListProvider);
   final isTaxExcluded = ref.watch(effectiveIsTaxExcludedProvider);
   final isCorporate = ref.watch(isCorporateBusinessModeProvider);
@@ -287,6 +290,7 @@ final fiscalYearLedgerEntriesProvider = Provider<List<LedgerEntry>>((ref) {
     salesRecords: sales,
     expenseRecords: expenses,
     payrollRecords: payrolls,
+    taxRecords: taxes,
     manualJournals: manuals,
     isTaxExcluded: isTaxExcluded,
     isCorporate: isCorporate,
@@ -314,6 +318,49 @@ final fiscalYearFinancialStatementsProvider = Provider<FinancialStatements>((
     isCorporate: isCorporate,
   );
 });
+
+/// 📒 納税モジュールの仮試算用（指定年度の税引前 PL/BS Provider・循環参照防止）
+final preTaxFinancialStatementsByYearProvider =
+    Provider.family<FinancialStatements, int>((ref, fiscalYear) {
+      final service = ref.watch(ledgerSynthesisServiceProvider);
+      final endMonth = ref.watch(
+        settingsProvider.select((s) => s.effectiveFiscalEndMonth),
+      );
+      final bounds = FiscalYearHelper.getRangeBounds(
+        fiscalYear: fiscalYear,
+        fiscalEndMonth: endMonth,
+        startIndex: 0,
+        endIndex: 11,
+      );
+
+      final sales = ref.watch(salesRecordListProvider);
+      final expenses = ref.watch(expenseProvider).values.toList();
+      final payrolls = ref.watch(payrollProvider).records;
+      final manuals = ref.watch(manualJournalListProvider);
+      final isTaxExcluded = ref.watch(effectiveIsTaxExcludedProvider);
+      final isCorporate = ref.watch(isCorporateBusinessModeProvider);
+      final accSettings = ref.watch(accountingSettingsProvider);
+      final opening = accSettings.getOpeningBalanceForYear(fiscalYear);
+
+      final preTaxEntries = service.synthesizeEntries(
+        salesRecords: sales,
+        expenseRecords: expenses,
+        payrollRecords: payrolls,
+        taxRecords: const [],
+        manualJournals: manuals,
+        isTaxExcluded: isTaxExcluded,
+        isCorporate: isCorporate,
+        periodStart: bounds.start,
+        periodEnd: bounds.end,
+      );
+
+      return service.buildFinancialStatements(
+        fiscalYear: fiscalYear,
+        opening: opening,
+        periodEntries: preTaxEntries,
+        isCorporate: isCorporate,
+      );
+    });
 
 /// 📊 閲覧専用 12ヶ月通帳ビュー Provider
 final fiscalYearPassbookRowsProvider = Provider<List<MonthlyPassbookRow>>((

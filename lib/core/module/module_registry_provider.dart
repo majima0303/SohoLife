@@ -1,13 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../features/attendance/attendance_module.dart';
 import '../../features/Expense/Expense_module.dart';
-import '../../features/sales/sales_module.dart';
 import '../../features/Payroll/payroll_module.dart';
 import '../../features/accounting/accounting_module.dart';
+import '../../features/attendance/attendance_module.dart';
+import '../../features/sales/sales_module.dart';
+import '../../features/tax_payment/tax_payment_module.dart';
+import '../../features/year_end_tax/year_end_tax_module.dart';
 import '../constants/module_type.dart';
 import 'soho_module.dart';
-import '../../features/year_end_tax/year_end_tax_module.dart';
 
 /// 🔌 プラグインモジュール レジストリ Notifier
 ///
@@ -22,7 +23,7 @@ class ModuleRegistryNotifier
         ModuleType.sales: const SalesModule(),
         ModuleType.accounting: const AccountingModule(),
         ModuleType.yearEndTax: YearEndTaxModule(),
-        // ModuleType.taxPayment: const TaxPaymentModule(),
+        ModuleType.taxPayment: const TaxPaymentModule(),
       });
 
   /// モジュールの動的登録
