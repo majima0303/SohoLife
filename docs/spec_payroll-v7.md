@@ -1,11 +1,11 @@
 ##### SOHO LIFE 仕様書 04：給与モジュール確定仕様書 (spec_payroll-v7.md)
 *  ※前提となる共通基盤規則（3軸カラー統治、5パターン動的テーマ AppThemePalette、iOS風UI・Inset Grouped・すりガラス規則、9領域Vault仕様、BaseRecord V3 メタデータ規約、論理削除、OSローカル通知基盤、先祖返り防止バックアップ、共通ヘルパー BusinessDayHelper / CurrencyFormatter / RecordHelper、共通UI FiscalPeriodSelector / SohoDocumentPreviewPage / SohoLockBanner、ユーザー識別表示統制）は spec_core-v5.md および spec_home-v2.md を参照のこと。
-*  ※レスポンシブ・マルチフォームファクタ（Breakpoints: compact / medium / expanded、Pattern C 中央カラムコンテナ `SohoResponsiveContainer`、適応型モーダル `showSohoAdaptiveSheet` ワイド2カラムレイアウト、`textScaler` クランプ、`FittedBox` 桁あふれ防止、状態保持、キーボード・マウス対応）は spec_responsive-v1.md に準拠する。
+*  ※レスポンシブ・マルチフォームファクタ（Breakpoints: compact / medium / expanded、Master-Detail 2ペイン分割 `SohoMasterDetailLayout`、統一右ペインヘッダー `SohoDetailPaneHeader`、適応型モーダル `showSohoAdaptiveSheet` ワイド2カラムレイアウト、`textScaler` クランプ、`FittedBox` 桁あふれ防止、状態保持、キーボード・マウス対応）は spec_responsive-v1.md に準拠する。
 
 --------------------------------------------------------------------------------
 
 ###### 👔 給与モジュール (features/payroll/) 【Phase 3 確定統合仕様】
-1人法人モード専用（将来マルチユーザー拡張対応）の役員報酬・従業員給与の支給計算、ユーザー共通設定（UserSettings）連動の扶養親族等数管理、ユーザー別固定控除・住民税12ヶ月分事前マスタ、電算機計算の特例による源泉所得税自動算出、対象年月選択による支払日自動確定（BusinessDayHelper による土日祝前倒し補正）、単月詳細ビュー＋12ヶ月横スクロール切替（SohoSingleMonthBar）、レスポンシブ Pattern C 中央幅制約コンテナ（maxWidth: 840pt）＆ 適応型モーダル（showSohoAdaptiveSheet ワイド860pt 2カラム）、閲覧画面と編集・確定シートの権限分離、経費モジュールとの双方向検索紐づけ・一括申請承認フロー（1人法人自動承認／マルチ担当者承認）、3ステップ状態遷移（計画 ➔ 振込予約 ➔ 支払完了）、支払日7営業日前ローカル通知、給与支払明細書PDF動的生成（PayrollPdfGenerator ＋ SohoDocumentPreviewPage）、および確定済み過年度ロックを備えた完全独立モジュール。
+1人法人モード専用（将来マルチユーザー拡張対応）の役員報酬・従業員給与の支給計算、ユーザー共通設定（UserSettings）連動の扶養親族等数管理、ユーザー別固定控除・住民税12ヶ月分事前マスタ、電算機計算の特例による源泉所得税自動算出、対象年月選択による支払日自動確定（BusinessDayHelper による土日祝前倒し補正）、年度KPI・12ヶ月タイムラインと右ペイン明細詳細のレスポンシブ2ペイン分割（`SohoMasterDetailLayout` ＋ `SohoDetailPaneHeader`）＆ 適応型モーダル（`showSohoAdaptiveSheet` ワイド860pt 2カラム）、閲覧画面と編集・確定シートの権限分離、経費モジュールとの双方向検索紐づけ・一括申請承認フロー（1人法人自動承認／マルチ担当者承認）、3ステップ状態遷移（計画 ➔ 振込予約 ➔ 支払完了）、支払日7営業日前ローカル通知、給与支払明細書PDF動的生成（PayrollPdfGenerator ＋ SohoDocumentPreviewPage）、および確定済み過年度ロックを備えた完全独立モジュール。
 
 --------------------------------------------------------------------------------
 
@@ -18,13 +18,15 @@
 *   **BaseRecord V3 メタデータ規約** : すべての給与明細レコードおよびユーザー別給与マスタは id（RecordHelper.generateRecordId）, displayCode（RecordHelper.generateMonthlyDisplayCode / generateMasterDisplayCode）, tenantId, userId, status (ApprovalStatus), createdBy, updatedBy, createdAt, updatedAt, version, isDeleted を保持する。
 
 ###### 1.2 レスポンシブ・マルチフォームファクタ適応規約 (`spec_responsive-v1.md` 統合)
-*   **Pattern C：中央カラムコンテナ ＆ KPIグリッド (`SohoResponsiveContainer`)** :
-    *   給与詳細画面 (`PayrollDetailPage`) は、フォームや単月明細カードがタブレット・PCなどの広幅画面 (`width >= 900pt`) で横に不自然に間延びするのを防ぐため、全体を `Center` + `ConstrainedBox(maxWidth: 840pt)` で中央配置する。
-    *   画面上部の給与サマリーカード群およびKPI内訳ブロックは、`width < 600pt` (compact) では1カラム縦積み、`width >= 600pt` (medium / expanded) では2カラムグリッド配置へ自動切り替えする。
+*   **Master-Detail 2ペイン分割 (`SohoMasterDetailLayout` / `SohoDetailPaneHeader`)** :
+    *   **`width >= 760pt`（タブレット横・デスクトップ・広幅環境）**:
+        *   **左ペイン（幅 `420pt` 固定）**: 事業年度切替ヘッダー・年度KPI4指標（課税総支給累計 / 社保・税控除計 / 立替経費精算累計 / 差引手取支給計）・未精算立替経費一括合算バナー・12ヶ月月別給与タイムライン一覧を描画（選択中の月はフライトオレンジ枠線で強調）。
+        *   **右ペイン（残り幅・上寄せ `Alignment.topCenter`・最大 `760pt`）**: 共通3段ヘッダー（`SohoDetailPaneHeader`：ステータスバッジ・月別タイトル＆控えめ管理ID・左寄せ「金額・ステータス編集」ボタン）＋ 選択月の差引手取支給額サマリー・支給/控除2カラム内訳テーブル・紐づけ済み立替経費一覧（解除操作可）・メモを常時表示する（未作成月は右ペインからワンタップでマスタ初期作成可能）。
+    *   **`width < 760pt`（スマホ縦・折り畳み閉・半画面分割）**: 1カラム縦スクロールとし、月カードタップで `PayrollEditSheet` を起動する。
 *   **適応型入力モーダル (`showSohoAdaptiveSheet`) 2段階変形** :
     *   **外枠変形** : `width < 600pt` では画面下端から出現するすりガラスボトムシート（高さ最大 90%）、`width >= 600pt` では画面中央に浮かぶすりガラスモーダルダイアログへ変形する。
     *   **給与編集シート (`PayrollEditSheet`) のワイド2カラム化** : `width >= 720pt` の大画面環境では `maxWidth: 860pt` のワイドモーダルとして展開され、**「左カラム：基本給・残業代・各種手当入力 ＆ 電算機計算の特例による所得税リアルタイム試算プレビュー」「右カラム：社会保険料4項目・住民税・その他控除編集 ＆ 承認待ち立替経費一覧」「下部固定：3ステップステータス遷移ボタンバー」** の左右2列にレイアウトを自動最適化する。
-*   **12ヶ月横スクロールバー (`SohoSingleMonthBar`) のレスポンシブ短縮** :
+   **12ヶ月横スクロールバー (`SohoSingleMonthBar`) のレスポンシブ短縮** :
     *   画面幅や分割ウィンドウの狭幅時 (`width < 360pt`) は、月ラベル（例: `12月` ➔ `12`）を自動短縮し、文字折り返しや水平食い出しを防止する。
 *   **アクセシビリティ・文字桁あふれガード ＆ 状態保持** :
     *   `MediaQuery.textScaler.clamp(minScaleFactor: 0.85, maxScaleFactor: 1.30)` によりOSの文字サイズ拡大に追従しつつUI破綻をガードする。
@@ -77,14 +79,13 @@
 3. **非課税実費精算（立替経費 reimbursedExpenseTotal）** :
    *  立替経費の精算は現物・実費弁償扱いのため **課税総支給額および源泉所得税計算には一切影響させず** 、手取り算出時にそのまま加算する。
 
-###### 3.3 単月詳細ビュー ＆ 年月選択による支給日自動確定（BusinessDayHelper 連携）
-*   **単月詳細ビュー ＋ 12ヶ月横スクロール切替（SohoSingleMonthBar）** :
-    *  給与詳細画面（PayrollDetailPage）では12ヶ月の一覧表示や年間累計サマリーを配置せず、選択された1ヶ月分の給与明細のみを集中表示する。
-    *  画面上部に事業年度セレクター（例: 2026年度）と **12ヶ月横スクロールバー (SohoSingleMonthBar)** （各月チップにステータスインジケーター：緑＝支払完了 / オレンジ＝振込予約 / グレー＝計画を表示、width < 360pt 時は月表示短縮）を配置し、タップで対象月を即時切り替える。
+###### 3.3 12ヶ月タイムライン ＆ 選択月詳細ビュー・支給日自動確定（BusinessDayHelper 連携）
+*   **年度KPI ＋ 12ヶ月タイムライン ＆ 選択月詳細ビュー** :
+    *   画面上部に事業年度切替ヘッダー（例: 2026年度）および年度累計KPI4指標を配置し、その下に12ヶ月分の月別給与タイムライン（緑＝支払完了 / オレンジ＝銀行振込予約済 / グレー＝計画・未作成）を表示する。大画面（`width >= 760pt`）では左ペインで月を選択し、右ペインで支給・控除・立替精算・年調調整の詳細内訳を即時確認できる。
 *   **土日祝前倒し補正** : 対象年月（monthKey: YYYY-MM）と支払日ルール（例: 当月25日払い / 翌月10日払い / 末日払い）から支給予定日 (scheduledPayDate) を自動算出し、土曜日・日曜日および日本の祝日（holiday_jp / BusinessDayHelper）に該当する場合は **直前の営業日（平日）へ自動前倒し算出** して確定する。
 *   **年間12ヶ月分一括生成 ＆ 未来月反映ガード** :
-    *  年度開始時に12ヶ月分の給与枠（planned）を一括生成可能（確定済み過年度に該当する月は自動スキップ）。
-    *  マスタや当月明細を変更した際は「当月のみ更新」または「未来の未支払（planned）明細へ一括反映」を選択でき、すでに reserved / paid となっている月および確定済み過年度月は保護ロックする。
+    *   年度開始時に AppBar の `[ ⚡ 12ヶ月生成 ]` から12ヶ月分の給与枠（planned）を一括生成可能（確定済み過年度に該当する月は自動スキップ）。
+    *   マスタや当月明細を変更した際は「当月のみ更新」または「未来の未支払（planned）明細へ一括反映」を選択でき、すでに reserved / paid となっている月および確定済み過年度月は保護ロックする。
 
 --------------------------------------------------------------------------------
 
@@ -295,14 +296,16 @@ class PayrollRecord implements BaseRecord {
 ###### 7. UIコンポーネント構成・レスポンシブレイアウト (features/payroll/)
 *   **7.1 給与ホームカード (PayrollHomeCard)** :
     *  差引手取支給額（Monospace / FittedBox）、3ステップステータスバッジ、承認待ち立替経費警告バナー（オレンジ強調）、内訳サマリー（width >= 600pt 時は2カラムグリッド）、`[ 給与詳細・明細確認 ＞ ]` リンク。
-*   **7.2 給与詳細・閲覧画面 (PayrollDetailPage - Pattern C 適用)** :
-    *  `SohoResponsiveContainer` により全体幅を `maxWidth: 840pt` で中央配置。
-    *  共通すりガラスヘッダー（`SohoGlassAppBar` / `ModuleType.payroll` / `admin`・`accountant` のみ右上に `[ 編集・確定 ]` ボタン表示）。
+*   **7.2 給与詳細・閲覧画面 (PayrollDetailPage - Master-Detail 2ペイン適用)** :
+    *   共通すりガラスヘッダー（`SohoGlassAppBar` / `ModuleType.payroll` / `admin`・`accountant` のみ右上に `[ ⚡ 12ヶ月生成 ]` ボタン表示）。
+    *   `SohoMasterDetailLayout`（`masterWidth: 420pt`, `maxDetailWidth: 760pt`）により、`width >= 760pt` では左ペインに「事業年度ヘッダー・年度KPI4指標・未精算立替経費一括合算バナー・12ヶ月タイムライン一覧」、右ペインに「`SohoDetailPaneHeader`（ステータスバッジ・月別タイトル＆控えめID・左寄せ `[ 金額・ステータス編集 ]` ボタン）・差引手取支給額サマリー・支給/控除2カラム内訳・紐づけ済み立替経費一覧・メモ」を常時表示する（未作成月選択時は右ペインからワンタップでマスタ初期作成）。
+    *   `width < 760pt` では1カラム縦スクロールとし、月カードタップで `PayrollEditSheet` を起動する。
     *  条件付き対象ユーザー切替ピル（`admin` / `accountant` かつ有効ユーザー2名以上時のみ表示・UID非表示・表示名のみ描画）。
     *  事業年度セレクター ＋ 12ヶ月横スクロールバー (`SohoSingleMonthBar` / width < 360pt 時月表示自動短縮)。
     *  支給・控除・立替精算・年調・差引手取額の明細カード (手取り金額に FittedBox スケール適用)。
     *  立替経費連動セクション（`planned` 時は `[ ＋ 未精算経費を取り込む ]` 検索モーダル起動および選択中経費の承認ステータス表示・解除操作、`reserved` 以降はロック閲覧）。
     *  下部 `[ 給与支払明細書 PDF 出力 ]` ボタン（`PayrollPdfGenerator` ＋ `SohoDocumentPreviewPage` 起動）。
+*   
 *   **7.3 給与入力・確定専用シート (PayrollEditSheet - showSohoAdaptiveSheet Wide Modal 適用)** :
     *  `showSohoAdaptiveSheet` 経由で呼び出し。`width < 600pt` では下端ボトムシート、`width >= 600pt` では中央ダイアログ、`width >= 720pt` では `maxWidth: 860pt` の左右2カラム構造へ自動拡張。
     *  **左カラム (width >= 720pt 時)** : 基本給・残業手当（金額直接入力）・各種手当入力、電算機計算の特例による源泉所得税自動計算リアルタイム試算プレビュー、マスタ転記アクション。
