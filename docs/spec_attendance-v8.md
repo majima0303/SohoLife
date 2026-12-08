@@ -1,7 +1,7 @@
 ##### SOHO LIFE 仕様書 02：勤怠モジュール確定仕様書 (spec_attendance-v8.md)
-*  ※前提となる共通基盤規則（3軸カラー統治、5パターンUIテーマ、3階層ストレージ・8領域Vault仕様、BaseRecord V3メタデータ拡張、共通削除アラート SohoConfirmDeleteDialog、OSローカル通知基盤、共通ヘルパー BusinessDayHelper / RecordHelper、ユーザー識別表示統制）は spec_core-v5.md に準拠する。
+*  ※前提となる共通基盤規則（3軸カラー統治、5パターンUIテーマ、3階層ストレージ・8領域Vault仕様、BaseRecord V3メタデータ拡張、共通削除アラート SohoConfirmDeleteDialog、OSローカル通知基盤、共通ヘルパー BusinessDayHelper / RecordHelper、ユーザー識別表示統制）は spec_core-v5.md に、レスポンシブ2ペイン分割および統一明細タイル規則は spec_responsive-v1.md に準拠する。
 ###### 📌 勤怠モジュール (features/attendance/) 【Phase 1 確定仕様】
-カレンダー基準（毎月1日〜末日）の予実統合明細管理、事前一括予定登録（BusinessDayHelper.isBusinessDay による土日祝自動判定）、出勤切り上げ・退勤切り捨ての端数丸め演算、GPS自動出勤、売上モジュール連動型の案件別工数配分、BaseRecord V3メタデータ管理（RecordHelper 採番統一・論理削除フィルター・確認アラート）、確定済み過年度ロック保護、およびRiverpodライフサイクル防護と動的テーマガバナンスを備えた完全独立モジュール。
+カレンダー基準（毎月1日〜末日）の予実統合明細管理、事前一括予定登録（BusinessDayHelper.isBusinessDay による土日祝自動判定）、出勤切り上げ・退勤切り捨ての端数丸め演算、GPS自動出勤 ＆ 打刻位置スナップショット記録（`AttendanceLocationSnapshot`）、レスポンシブ2ペイン分割による「左：勤怠一覧 ＋ 右：GPS稼働マップ＆タイムラインビュー」、売上モジュール連動型の案件別工数配分、BaseRecord V3メタデータ管理（RecordHelper 採番統一・論理削除フィルター・確認アラート）、確定済み過年度ロック保護、およびRiverpodライフサイクル防護と動的テーマガバナンスを備えた完全独立モジュール。
 
 --------------------------------------------------------------------------------
 
@@ -9,7 +9,7 @@
 コックピットメイン画面（スタート画面）に配置される勤怠ホームカードの表示および操作仕様は以下の通りである。
 *   **外観・テーマ規則** : 角丸14ptカード（Inset Groupedスタイル）。未完了タスクあり（hasPendingTask == true：前日以前の退勤漏れ、または月末最終営業日付近での月次未締めが存在する状態）時は枠線をフライトオレンジ（0xFFF18F01, 1.5pt）へ変更し、アプリ起動時に最上部へ固定・自動強制展開する。
 *   **タイトル** : 📌 勤怠管理
-*   **メイン数値** : 本日の計算純労働時間（9.9h 等幅 Monospace、小文字 h 表記）
+*   **メイン数値** : 本日の計算純労働時間（9.9h 等幅 Monospace、小文字 h 表記、`FittedBox` 桁あふれ防止）
 *   **アコーディオン部** :
     *  前日未退勤・打刻漏れ警告バナー（すりガラス BackdropFilter 適用、フライトオレンジ強調）
     *   **出退勤時刻サマリー行（横幅比率 2 : 2 : 1）** : 「出勤時刻」「退勤時刻」「休憩時間」の 3 タイルを Expanded の比率 2 : 2 : 1 で配置し、視認性とレイアウトバランスを最適化する。
@@ -17,17 +17,17 @@
     *   **進捗バーの非表示（廃止）** : 旧仕様の「今週の予定 vs 実績比較バー」は画面のシンプル化のため廃止・非表示とする。
     *  右下詳細リンク: [ 勤怠詳細画面へ ＞ ]（CupertinoPageRoute で遷移）
 *   **常時アクションバー（下部固定）** :
-    *   **[出勤打刻] ボタン** : 未出勤かつ未退勤状態（clockIn == null && clockOut == null）のときのみ活性化。
-    *   **[退勤打刻] ボタン** : 出勤中状態（clockIn != null && clockOut == null）のときのみ活性化。
+    *   **[出勤打刻] ボタン** : 未出勤かつ未退勤状態（clockIn == null && clockOut == null）のときのみ活性化。打刻時にGPS位置情報（`clockInLocation`）を取得・記録する。
+    *   **[退勤打刻] ボタン** : 出勤中状態（clockIn != null && clockOut == null）のときのみ活性化。打刻時にGPS位置情報（`clockOutLocation`）を取得・記録する。
     *   **退勤完了後の二重打刻防止ロック** : 退勤打刻が完了して clockOut != null となった後は、 **「出勤打刻」「退勤打刻」の両ボタンを非活性（ロック）状態** にし、表示を「出勤完了」「退勤完了」に切り替えて誤操作を防ぐ。
-    *   **打刻調整アシストボタン (Icons.tune_rounded)** : 右端に配置し、タップにより AttendanceBottomSheet を起動して時刻手動補完や工数調整を行う。
+    *   **打刻調整アシストボタン (Icons.tune_rounded)** : 右端に配置し、タップにより `showSohoAdaptiveSheet` 経由で `AttendanceBottomSheet` を起動して時刻手動補完や工数調整を行う。
 
 --------------------------------------------------------------------------------
 
 ###### 2. 予実統合レコード設計 ＆ 予定初期値・一括登録仕様
 ###### 2.1 同一レコードによる予実管理（1日1レコード・事前明細方式）
 *   **事前明細生成** : 出退勤のたびにレコードを生成するのではなく、対象月の  **1日〜末日までの全日程がカレンダー枠として事前生成・表示**  される。IDおよび管理コード（ATT-YYYYMMDD）は RecordHelper（generateRecordId / generateDailyDisplayCode）を用いて採番する。
-*   **上書き蓄積** : 同一日付レコード（dateKey: "YYYY-MM-DD"）内の「予定枠（dayType, expectedHours）」に対し、当日または事後に「実績枠（clockIn, clockOut, allocations）」を上書き記録する。
+*   **上書き蓄積** : 同一日付レコード（dateKey: "YYYY-MM-DD"）内の「予定枠（dayType, expectedHours）」に対し、当日または事後に「実績枠（clockIn, clockOut, clockInLocation, clockOutLocation, allocations）」を上書き記録する。
 ###### 2.2 予定工数の初期値・区分自動設定ルール（0.0h 自動セットの統一）
 *   **未設定日の扱い** : カレンダー初期枠生成時、予定工数（expectedHours）の初期値は  **0.0h**  とし、UI上は  **予定: 未設定**  と表示する。無条件に 8.0h などの固定値を自動割り当てしない。
 *   **土日・祝日の自動判定 (BusinessDayHelper.isBusinessDay)** : 土曜日・日曜日および holiday_jp で判定される日本の祝日は、!BusinessDayHelper.isBusinessDay(date) により初期作成時に自動で「公休・休日（legalHoliday / 0.0h）」をセットする。
@@ -40,15 +40,17 @@
 
 --------------------------------------------------------------------------------
 
-###### 3. 時間計算・端数丸め・勤務区分ロジック
+###### 3. 時間計算・端数丸め・勤務区分・GPS位置記録ロジック
 ###### 3.1 出勤切り上げ ＆ 退勤切り捨ての端数丸め規則
 *   **出勤時刻 (clockIn)** : 設定された丸め単位（0.1h = 6分 / 0.5h = 30分）の次の単位へ  **切り上げ（Ceil）**  する。（例: 0.5h単位設定時、08:22打刻 ➔ 08:30切り上げ）
 *   **退勤時刻 (clockOut)** : 設定された丸め単位の前の単位へ  **切り捨て（Floor）**  する。（例: 0.5h単位設定時、18:16打刻 ➔ 18:00切り捨て）
 *   **計算純労働時間公式** : netWorkHours = ((切り捨て退勤時刻 - 切り上げ出勤時刻) in minutes / 60.0) - breakHours  *(例: 出勤 08:22 ➔ 08:30, 退勤 18:16 ➔ 18:00, 休憩 1.0h の場合: 9.5h - 1.0h = 8.5h)*
 *   **日跨ぎ勤務 (isOvernight)** : 深夜0時を跨ぐ勤務は出勤日のレコードに紐付け、UI上は 翌03:00 と表示して差分時間を試算する。
-*   **時刻消去対応** : copyWith(clearClockIn: true) および copyWith(clearClockOut: true) により、出退勤時刻を null（未打刻状態）へリセット保存可能とする。
+*   **時刻消去対応** : copyWith(clearClockIn: true) および copyWith(clearClockOut: true) により、出退勤時刻（および対応するGPS位置スナップショット）を null（未打刻状態）へリセット保存可能とする。
 ###### 3.2 勤務区分と自動出勤・リマインドミュート
 *  paidLeave（有給休暇）、halfPaidLeave（半日有休）、specialLeave（特別休暇）、legalHoliday（公休・休日）、absent（欠勤）が選択された日、および !BusinessDayHelper.isBusinessDay(date)（土日祝）は、GPS自動出勤打刻および打刻漏れリマインド通知を自動ミュートする。
+###### 3.3 打刻時GPS位置スナップショット記録 (`AttendanceLocationSnapshot`)
+*  出勤打刻（`clockIn`）および退勤打刻（`clockOut`）の実行時、端末のGPS位置許可が有効な場合は現在地の緯度・経度を取得し、登録済み職場拠点（`GpsPreset`）の半径内であれば拠点名（`locationLabel`）を、拠点外であれば逆ジオコーディング住所または「外出先打刻」をスナップショット記録する（GPS未許可・取得タイムアウト時は打刻処理をブロックせず `null` のまま正常打刻を完了する）。
 
 --------------------------------------------------------------------------------
 
@@ -120,6 +122,21 @@ class TaskAllocation {
   });
 }
 
+/// 📍 打刻地点スナップショット（AttendanceLocationSnapshot）
+class AttendanceLocationSnapshot {
+  final double latitude;            // 緯度
+  final double longitude;           // 経度
+  final String? locationLabel;      // 拠点名（一致した GpsPreset.name、または逆ジオコーディング住所）
+  final DateTime capturedAt;        // 取得日時
+
+  const AttendanceLocationSnapshot({
+    required this.latitude,
+    required this.longitude,
+    this.locationLabel,
+    required this.capturedAt,
+  });
+}
+
 class AttendanceRecord implements BaseRecord {
   @override
   final String id;                 // UUID シリアル (RecordHelper.generateRecordId)
@@ -149,6 +166,8 @@ class AttendanceRecord implements BaseRecord {
   final double expectedHours;      // 予定工数
   final DateTime? clockIn;         // 実績：出勤日時
   final DateTime? clockOut;        // 実績：退勤日時
+  final AttendanceLocationSnapshot? clockInLocation;  // 出勤打刻時のGPS位置スナップショット
+  final AttendanceLocationSnapshot? clockOutLocation; // 退勤打刻時のGPS位置スナップショット
   final double breakHours;         // 実績：休憩時間
   final bool isOvernight;          // 日跨ぎフラグ
   final List<TaskAllocation> allocations; // 案件別工数配分
@@ -164,30 +183,35 @@ class AttendanceRecord implements BaseRecord {
 ```
 ###### 5.2 StateNotifier API 契約規約 (attendance_provider.dart)
 
-| Notifier クラス                | メソッド名 ＆ パラメータ定義                                                                                       | 役割 ＆ 挙動仕様                                                                      |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
-| **AttendanceNotifier**         | ensureMonthRecordsExist(DateTime month)                                                                            | 指定月の1日〜末日までの未存在日付に対しカレンダー枠を事前生成する。                   |
-| **AttendanceNotifier**         | batchApplySchedule({required DateTime targetMonth, required double weekdayHours, required bool overwriteExisting}) | 指定月の平日（BusinessDayHelper.isBusinessDay）に対し予定工数を一括反映する。         |
-| **AttendanceNotifier**         | clockIn({DateTime? customTime})                                                                                    | 出勤打刻を記録し、メタデータ（updatedAt, version）を更新保存する。                    |
-| **AttendanceNotifier**         | clockOut({DateTime? customTime})                                                                                   | 退勤打刻を記録し、メタデータを更新保存する。                                          |
-| **AttendanceNotifier**         | updateRecord(AttendanceRecord record)                                                                              | 勤怠レコードを更新保存する。                                                          |
-| **AttendanceNotifier**         | deleteRecord(String dateKey)                                                                                       | SohoConfirmDeleteDialog 承認後、レコードの isDeleted を true に変更（論理削除）する。 |
-| **AttendanceSettingsNotifier** | updateRoundingUnit(TimeRoundingUnit unit)                                                                          | 端数丸め単位（0.1h / 0.5h）を更新保存する。                                           |
-| **AttendanceSettingsNotifier** | updateGpsLocation(GpsPreset? location)                                                                             | GPS自動打刻の職場拠点を更新保存する。                                                 |
-| **AttendanceSettingsNotifier** | addTaskPreset(TaskPreset preset)                                                                                   | RecordHelper で採番し、案件プリセットマスタに新規追加する。                           |
+| Notifier クラス                | メソッド名 ＆ パラメータ定義                                                                                       | 役割 ＆ 挙動仕様                                                                            |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| **AttendanceNotifier**         | ensureMonthRecordsExist(DateTime month)                                                                            | 指定月の1日〜末日までの未存在日付に対しカレンダー枠を事前生成する。                         |
+| **AttendanceNotifier**         | batchApplySchedule({required DateTime targetMonth, required double weekdayHours, required bool overwriteExisting}) | 指定月の平日（BusinessDayHelper.isBusinessDay）に対し予定工数を一括反映する。               |
+| **AttendanceNotifier**         | clockIn({DateTime? customTime, AttendanceLocationSnapshot? location})                                              | 出勤打刻とGPS位置スナップショットを記録し、メタデータ（updatedAt, version）を更新保存する。 |
+| **AttendanceNotifier**         | clockOut({DateTime? customTime, AttendanceLocationSnapshot? location})                                             | 退勤打刻とGPS位置スナップショットを記録し、メタデータを更新保存する。                       |
+| **AttendanceNotifier**         | updateRecord(AttendanceRecord record)                                                                              | 勤怠レコードを更新保存する。                                                                |
+| **AttendanceNotifier**         | deleteRecord(String dateKey)                                                                                       | SohoConfirmDeleteDialog 承認後、レコードの isDeleted を true に変更（論理削除）する。       |
+| **AttendanceSettingsNotifier** | updateRoundingUnit(TimeRoundingUnit unit)                                                                          | 端数丸め単位（0.1h / 0.5h）を更新保存する。                                                 |
+| **AttendanceSettingsNotifier** | updateGpsLocation(GpsPreset? location)                                                                             | GPS自動打刻の職場拠点を更新保存する。                                                       |
+| **AttendanceSettingsNotifier** | addTaskPreset(TaskPreset preset)                                                                                   | RecordHelper で採番し、案件プリセットマスタに新規追加する。                                 |
 
 --------------------------------------------------------------------------------
 
-###### 6. UIコンポーネント構成 ＆ 描画ライフサイクル防護規則
+###### 6. UIコンポーネント構成 ＆ レスポンシブ2ペイン・描画ライフサイクル防護規則
 ###### 6.1 描画ライフサイクル防護規則 (Riverpod Safe Lifecycle Rule)
 Flutter/Riverpod において build() 内での同期的状態変更によるクラッシュを防ぐため、初期化時のカレンダー自動補完は必ず  **WidgetsBinding.instance.addPostFrameCallback((_) { ... })**  経由で実行する。
-###### 6.2 勤怠詳細画面 (AttendanceDetailPage)
-*   **月度切替・月次サマリー (KPI)** : カレンダー月切替、月間予定合計・実績合計・予実差異・出勤日数・有休取得日数を Monospace フォントで表示。 **論理削除データ (isDeleted == true) は自動除外** 。会計モジュールで確定済みの過年度（`BusinessDayHelper.isClosedFiscalYear`）を選択した場合は `SohoLockBanner` を表示し、一括予定セット・編集・削除をロックする。マルチユーザー時は対象者切替ピルにUIDではなく表示名（氏名）のみを表示。
-*   **日別明細リスト** : 各行に displayCode バッジ（ATT-YYYYMMDD）、勤務区分、出勤切り上げ・退勤切り捨て適用後の時刻 ＆ 純労働時間を表示。
-###### 6.3 入力・打刻モーダル (AttendanceBottomSheet)
-*   **角丸16pt・すりガラスブラー構造** :
+###### 6.2 勤怠詳細画面 (AttendanceDetailPage / `spec_responsive-v1.md` 準拠)
+*   **画面幅に応じた適応レイアウト (`width >= 760pt` で 2ペイン分割)**:
+    *   **モバイル・狭幅 (`width < 760pt`)**: 1カラム縦スクロールで「月度切替・月次KPIサマリー ＋ 日別明細リスト」を表示。日付行タップで `showSohoAdaptiveSheet` 経由の `AttendanceBottomSheet` を起動する。
+    *   **タブレット・PC大画面 (`width >= 760pt`)**:
+        *   **左ペイン（幅 `360pt〜400pt`）**: 月度切替・月次KPIサマリー・日別明細リスト（選択中の日付行はフライトオレンジ `1.5pt` 枠線で強調）。
+        *   **右ペイン（残り全幅：GPS稼働マップ ＆ タイムラインビュー）**: 記録されたGPS位置スナップショット（`clockInLocation` / `clockOutLocation`）をもとに「いつ・どこで・何時〜何時まで勤務したか」を地図とすりガラスフライトログカードで可視化。上部ピルで **「📍 選択日フォーカスモード」**（出退勤ピン・勤務時間・案件別工数・打刻編集フォーム）と **「🗓️ 月間全稼働マップモード」**（全稼働日ピン一覧・拠点別集計・ピンクリックで左ペイン連動）を切替可能（GPS未記録日は `📍 拠点未記録（手動打刻）` としてタイムラインと編集フォームを表示）。
+*   **月度切替・月次サマリー (KPI)** : カレンダー月切替、月間予定合計・実績合計・予実差異・出勤日数・有休取得日数を Monospace フォント（`FittedBox` 桁あふれ防止）で表示。 **論理削除データ (isDeleted == true) は自動除外** 。会計モジュールで確定済みの過年度（`BusinessDayHelper.isClosedFiscalYear`）を選択した場合は `SohoLockBanner` を表示し、一括予定セット・編集・削除をロックする。マルチユーザー時は対象者切替ピルにUIDではなく表示名（氏名）のみを表示。
+*   **日別明細リスト (`SohoAdaptiveRecordTile` 準拠)** : コンテナ幅に応じて「3行（`maxWidth < 420pt`） ⇔ 2行（`maxWidth >= 420pt`）」へ自動変形し、管理コード（`ATT-YYYYMMDD`）、統一ステータスバッジ（`SohoStatusBadge`）、出勤切り上げ・退勤切り捨て適用後の時刻 ＆ 純労働時間を表示。
+###### 6.3 入力・打刻モーダル (AttendanceBottomSheet / `showSohoAdaptiveSheet` 準拠)
+*   **適応型すりガラスモーダル構造**（`< 600pt` は下端ボトムシート、`>= 600pt` は中央ダイアログ `maxWidth: 520pt`）：
     1. 勤務区分 ＆ 予定工数調整（有給休暇・特別休暇・公休・欠勤選択時は `0.0h` を自動設定 ＋ ステッパー ＋ クイックチップ [8.0h] [4.0h] [0.0h]）
-    2. 実績打刻（切り上げ/切り捨て適用後時刻プレビュー表示）＋ 時刻クリア [×] ＋ 休憩スライダー
+    2. 実績打刻（切り上げ/切り捨て適用後時刻プレビュー表示）＋ 時刻クリア [×] ＋ 休憩スライダー ＋ 当日GPS打刻地点ミニ確認
     3. 案件別工数配分（[ ⚡ 100% ] 一括配分ボタン付き）
     4. ゴミ箱アイコンによる確認アラート（SohoConfirmDeleteDialog）経由の論理削除実行アクション（確定済み過年度時は `SohoLockBanner` を表示し全操作ロック）
 ###### 6.4 設定画面セクション (AttendanceSettingsSection)

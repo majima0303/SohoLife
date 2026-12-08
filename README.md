@@ -45,3 +45,21 @@ Apple HIG（Inset Grouped カード・すりガラス `BackdropFilter`・等幅�
 3. `oled`（漆黒 OLED Black）
 4. `slate`（スレートグレー）
 5. `light`（クリーンライト）
+
+## 📂 推奨ディレクトリ構成例
+
+```text
+docs/
+├── README.md                        # 本ファイル（仕様書インデックス）
+├── spec_core-v5.md                  # 01: 共通基盤確定仕様書
+├── spec_home-v2.md                  # 01-2: ホーム画面仕様書
+├── spec_settings-v2.md              # 01-3: 共通基盤設定画面確定仕様書
+├── spec_attendance-v8.md            # 02: 勤怠モジュール確定仕様書
+├── spec_expense-v6.md               # 03: 経費モジュール確定仕様書
+├── spec_payroll-v6.md               # 04: 給与モジュール確定仕様書
+├── spec_sales-v6.md                 # 05: 販売・売上入金管理モジュール確定仕様書
+├── spec_accounting-v6.md            # 06: 会計モジュール確定仕様書
+├── spec_year_end_tax-v5.md          # 07: 年末調整モジュール確定仕様書
+├── spec_tax_payment-v6.md           # 08: 納税モジュール確定仕様書
+└── spec_multiuser_roadmap-v1.md     # 09: マルチユーザー・マルチデバイス移行計画書
+```

@@ -1,10 +1,10 @@
 ##### SOHO LIFE 仕様書 06：会計モジュール確定仕様書 (spec_accounting-v6.md)
-*  ※前提となる共通基盤規則（3軸カラー統治、5パターン動的テーマ AppThemePalette、iOS風UI・Inset Grouped・すりガラス規則、9領域Vault仕様、BaseRecord V3メタデータ規約、論理削除、先祖返り防止バックアップ、共通ヘルパー BusinessDayHelper / TaxRoundingHelper / RecordHelper / CurrencyFormatter、共通UI FiscalPeriodSelector / SohoDocumentPreviewPage、ユーザー識別表示統制）は spec_core-v5.md を参照のこと。
+*  ※前提となる共通基盤規則（3軸カラー統治、5パターン動的テーマ AppThemePalette、iOS風UI・Inset Grouped・すりガラス規則、9領域Vault仕様、BaseRecord V3メタデータ規約、論理削除、先祖返り防止バックアップ、共通ヘルパー BusinessDayHelper / TaxRoundingHelper / RecordHelper / CurrencyFormatter、共通UI FiscalPeriodSelector / SohoDocumentPreviewPage、ユーザー識別表示統制）は spec_core-v5.md を、マルチフォームファクタ・2ペイン分割・統一明細タイル規則は spec_responsive-v1.md を参照のこと。
 
 --------------------------------------------------------------------------------
 
 ###### 📒 会計モジュール (features/accounting/) 【Phase 5 確定統合仕様】
-売上（発生主義・現金主義2段階仕訳・赤伝［税抜経理時の仮受消費税分離反対仕訳対応］・貸倒）・経費（法定福利費・固定費含む）・給与・役員報酬（支払完了 paid 仕訳自動合成）・納税モジュール（`vault_tax_payment` の申告確定未払計上および納付完了仕訳）の確定トランザクションからのリアルタイム動的合成（Single Source of Truth）に加え、期末残高通知代・受取利息・減価償却・決算整理等の特例ダイレクト振替伝票（ManualJournalEntry）、主要BS科目の期首残高設定＆翌期自動引き継ぎ（繰越自動設定時の編集ロック保護付き）、共通事業年度セレクター（FiscalPeriodSelector / AppSettings.effectiveFiscalEndMonth 完全連動）、閲覧専用12ヶ月通帳ビュー (AnnualLedgerSheet)、実口座残高差額検証、外部会計ソフト互換CSVエクスポート、PL/BS/仕訳帳A4 PDF動的生成（SohoDocumentPreviewPage 連携）、および監査ログ付き年度末繰越ロック・再オープンを備えた統合会計モジュール。
+売上（発生主義・現金主義2段階仕訳・赤伝［税抜経理時の仮受消費税分離反対仕訳対応］・貸倒）・経費（法定福利費・固定費含む）・給与・役員報酬（支払完了 paid 仕訳自動合成）・納税モジュール（`vault_tax_payment` の申告確定未払計上および納付完了仕訳）の確定トランザクションからのリアルタイム動的合成（Single Source of Truth）に加え、期末残高通知代・受取利息・減価償却・決算整理等の特例ダイレクト振替伝票（ManualJournalEntry）、主要BS科目の期首残高設定＆翌期自動引き継ぎ（繰越自動設定時の編集ロック保護付き）、共通事業年度セレクター（FiscalPeriodSelector / AppSettings.effectiveFiscalEndMonth 完全連動）、レスポンシブ2ペイン分割（SohoMasterDetailLayout）および統一明細タイル（SohoAdaptiveRecordTile）によるマルチフォームファクタ最適化、閲覧専用12ヶ月通帳ビュー (AnnualLedgerSheet)、実口座残高差額検証、外部会計ソフト互換CSVエクスポート、PL/BS/仕訳帳A4 PDF動的生成（SohoDocumentPreviewPage 連携）、および監査ログ付き年度末繰越ロック・再オープンを備えた統合会計モジュール。
 
 --------------------------------------------------------------------------------
 
@@ -37,7 +37,7 @@
 ###### 2. カード表示項目 (AccountingHomeCard / CockpitModuleCard 準拠)
 *   **外観・テーマ規則** : 角丸14ptカード（Inset Groupedスタイル）。未完了タスク（hasPendingTask == true: 期首残高未設定、実口座残高との不一致差額あり、または決算月接近）時は枠線をフライトオレンジ (0xFFF18F01, 1.5pt) で強調し、アプリ起動時に最上部へ自動ピン留め・強制展開する。
 *   **タイトル** : 📒 会計・決算 // 今期累計損益
-*   **メイン数値** : 当期累計純利益（例: ¥3,500,000 等幅 Monospace）
+*   **メイン数値** : 当期累計純利益（例: ¥3,500,000 等幅 Monospace、`FittedBox` 桁あふれ防止）
 *   **アコーディオン部** :
     *  簡易 PL/BS サマリー（当期売上高、当期経費高、役員報酬・給与高、当期純利益）
     *  通帳残高一致バッジ（実残高差額ゼロ時: 成功グリーン OK）
@@ -232,12 +232,14 @@ class LedgerEntry {
 
 --------------------------------------------------------------------------------
 
-###### 5. UIコンポーネント構成 (features/accounting/)
-*   **5.1 会計・決算詳細画面 (AccountingDetailPage)** :
+###### 5. UIコンポーネント構成 ＆ レスポンシブ適応仕様 (features/accounting/ / spec_responsive-v1.md 準拠)
+*   **5.1 会計・決算詳細画面 (AccountingDetailPage / `SohoMasterDetailLayout` 適用)** :
     *  すりガラス BackdropFilter ヘッダー、共通部品 `FiscalPeriodSelector`（事業年度切替＋12ヶ月範囲指定）、損益計算書 (PL) サマリーカード、貸借対照表 (BS) サマリーカード、統合仕訳元帳リスト（発生元バッジ・赤伝バッジ・元伝票へのドリルダウン対応）、特例ダイレクト仕訳追加ボタン、外部会計ソフト互換 CSV エクスポート（汎用 / 弥生 / freee / MFクラウド）＆ 帳票PDFプレビュー起動（`SohoDocumentPreviewPage`／共通設定 `AppSettings` の事業者名・郵便番号・所在地・電話番号・インボイス登録番号をヘッダー統一印字）、最下部 `[ 年度末繰越を実行 ]` アクションバー。
+    *  **レスポンシブ2ペイン分割（`width >= 760pt`）** : 画面幅 `760pt` 以上では `SohoMasterDetailLayout` により左右2列に分割し、**左ペイン（幅 `360pt` 固定）**に `FiscalPeriodSelector`・キーワード/勘定科目/発生源フィルタ・仕訳元帳リスト（選択中はフライトオレンジ `1.5pt` 枠線）を、**右ペイン（残り幅・最大 `720pt`）**に期間PL/BSサマリーKPIおよび選択中仕訳の貸借対照詳細・発生元モジュール伝票へのワンタップ参照リンク（またはPL/BS比較テーブル・12ヶ月通帳ビュー）をインライン常時表示する。`width < 760pt` では1カラム縦スクロールとし、仕訳行タップで `showSohoAdaptiveSheet` を起動する。
+    *  **統一明細タイル（`SohoAdaptiveRecordTile` ＆ `SohoStatusBadge`）** : 仕訳元帳リストの各行は描画幅に応じて「3行（`maxWidth < 420pt`：1行目＝日付・`[売上]`/`[赤伝]`タグ・統一税区分バッジ `SohoStatusBadge`［高さ `22pt`・最小横幅 `68pt`］、2行目＝`借方科目 ／ 貸方科目` 最大2行、3行目＝摘要テキスト・管理コード ＋ 右端に仕訳金額 `17pt` Monospace `FittedBox`） ⇔ 2行（`maxWidth >= 420pt`）」へ自動変形する。
 *   **5.2 閲覧専用12ヶ月通帳ビュー (AnnualLedgerSheet)** :
-    *  AccountingHomeCard および AccountingDetailPage からのみ遷移する完全閲覧専用シート。期首普通預金残高からの12ヶ月入出金・月末推算残高推移表（Monospace）および実口座残高（actualBalance）入力による差額一致照合バッジを表示。
-*   **5.3 特例ダイレクト仕訳モーダル (ManualJournalSheet)** :
-    *  すりガラスモーダル。過年度ロック（closedFiscalYears）内の日付選択不可ガード付き日付ピッカー、借方・貸方勘定科目選択、金額（貸借一致バリデーション）、消費税区分、摘要、決算整理仕訳トグル、削除時の確認アラート（`SohoConfirmDeleteDialog`）。
+    *  AccountingHomeCard および AccountingDetailPage からのみ遷移する完全閲覧専用シート（大画面時は `SohoResponsiveContainer(maxWidth: 840pt)` または右ペイン内表示対応）。期首普通預金残高からの12ヶ月入出金・月末推算残高推移表（Monospace）および実口座残高（actualBalance）入力による差額一致照合バッジを表示。
+*   **5.3 特例ダイレクト仕訳モーダル (ManualJournalSheet / `showSohoAdaptiveSheet` 適用)** :
+    *  適応型すりガラスモーダル（`< 600pt` は下端ボトムシート、`>= 600pt` は中央すりガラスダイアログ `maxWidth: 520pt`）。過年度ロック（closedFiscalYears）内の日付選択不可ガード付き日付ピッカー、借方・貸方勘定科目選択、金額（貸借一致バリデーション）、消費税区分、摘要、決算整理仕訳トグル、削除時の確認アラート（`SohoConfirmDeleteDialog`）。
 *   **5.4 設定画面セクション (AccountingSettingsSection)** :
     *  対象年度切替セレクター（前年度 `<` / 次年度 `>`：`selectedAccountingFiscalYearProvider` 連動）、年度別・主要BS科目期首残高設定（`isAutoCarriedOver == true` 時は読み取り専用ロック表示）、確定完了年度リスト管理（admin 権限時の理由入力必須再オープン機能＋`FiscalLockAuditLog` 履歴表示）。

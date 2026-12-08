@@ -1,6 +1,6 @@
 # SOHO LIFE 仕様書 01：共通基盤確定仕様書 (spec_core-v5.md)
 
-カレンダー基準での連続運用、マルチプラットフォーム（iOS/Android/Windows/macOS）完全対応、将来のクラウド移行・マルチテナント拡張を見据えたSOHO LIFEの共通基盤・統一リファレンス仕様書。
+カレンダー基準での連続運用、マルチプラットフォーム（iOS/Android/Windows/macOS）およびマルチフォームファクタ（スマホ縦横・折り畳み端末開閉・タブレット・PC大画面）完全対応、将来のクラウド移行・マルチテナント拡張を見据えたSOHO LIFEの共通基盤・統一リファレンス仕様書。
 
 ---
 
@@ -15,7 +15,7 @@
 
 ### 1.2 5パターン UI テーマ (AppThemeMode)
 ユーザーは設定画面より以下の5種類のカラーテーマを選択可能。
-1. **OSデフォルト (`system`)**: OSのシステムライト/ダークモード設定に完全自動追従。
+1. **OSデフォルト (`system`)**: OSのシステムライト/ダークモード設定に完全自動追従（`MediaQuery.platformBrightnessOf(context)` 監視により回転・折り畳み開閉時も即時再描画）。
 2. **ディープネイビー (`navy`)**: 標準のダークテーマ。深みのあるネイビー基調。
 3. **OLEDブラック (`oled`)**: 完全漆黒背景 (`0xFF000000`)。省電力および高コントラスト環境に最適。
 4. **スレートグレー (`slate`)**: シックで落ち着いたダークグレー基調 (`0xFF1E293B`)。
@@ -24,10 +24,12 @@
 ### 1.3 動的テーマパレット (`AppThemePalette`)
 すべての画面・UIコンポーネントは、ハードコードされた色指定を廃し、`AppThemePalette.fromMode(themeMode)` または `AppThemePalette.of(context, themeMode)` から動的に取得されるカラー（`background`, `card`, `border`, `textPrimary`, `textSecondary`）を使用して描画を行わなければならない。
 
-### 1.4 iOS風 UI ＆ すりガラス構造 (Apple HIG)
+### 1.4 iOS風 UI ＆ すりガラス構造 ＆ レスポンシブ適応 (Apple HIG / spec_responsive-v1.md 準拠)
 * **Inset Grouped スタイル**: カード類は角丸 14pt / 16pt の浮遊カードデザインを採用し、背景色との境界を Border (1.0pt) で明瞭に分離。
 * **すりガラス効果 (`BackdropFilter`)**: AppBar、モーダルボトムシート、ダイアログ背景等に Blur (`sigmaX: 10〜16, sigmaY: 10〜16`) を適用。
-* **Monospace タイポグラフィ**: 日付、数値、金額、労働時間、コード表示には等幅フォント（Monospace）を適用し、縦ラインの整列と視認性を保証。
+* **Monospace タイポグラフィ ＆ 桁あふれ防止**: 日付、数値、金額、労働時間、コード表示には等幅フォント（Monospace）を適用し、メイン数値には `FittedBox(fit: BoxFit.scaleDown)` を適用して縦ラインの整列と視認性を保証。
+* **OS文字サイズ追従（クランプガード）**: `MaterialApp` の `builder` にて `MediaQuery.textScaler.clamp(minScaleFactor: 0.85, maxScaleFactor: 1.30)` を適用し、アクセシビリティ拡大率に追従しつつUI破綻を防止。
+* **マルチフォームファクタ適応（`spec_responsive-v1.md`）**: `compact`（`< 600pt`）・`medium`（`600〜899pt`）・`expanded`（`>= 900pt`）の3段階ブレイクポイントに基づき、大画面での Master-Detail 2ペイン分割（`width >= 760pt`）、1明細の「3行 ⇔ 2行」自動変形（`maxWidth < 420pt`）、モーダルの中央ダイアログ化、およびデスクトップ操作（`Esc` キー閉じ・マウスホバー）を統一制御する。
 
 ---
 
@@ -37,19 +39,19 @@
 
 ### 2.1 メタデータ項目構造
 
-| 項目名        | 型               | 説明・制約                                                                           |
-| :------------ | :--------------- | :----------------------------------------------------------------------------------- |
-| `id`          | `String`         | 全システム内で一意なUUID/自動採番シリアルID (`RecordHelper.generateRecordId`)        |
-| `displayCode` | `String`         | ユーザー可読な管理コード（例: `ATT-20261201`, `EXP-20261201-01`, `INV-20261201-01`） |
-| `tenantId`    | `String`         | 組織・テナント識別ID（標準: `'default-tenant'`）                                     |
-| `userId`      | `String`         | レコード所有ユーザーID（内部識別用・UI完全非表示）                                   |
-| `status`      | `ApprovalStatus` | ワークフロー承認ステータス（標準: `ApprovalStatus.approved`）                        |
-| `createdBy`   | `String`         | 作成者ユーザーID（内部識別用）                                                       |
-| `updatedBy`   | `String`         | 最終更新者ID（内部識別用）                                                           |
-| `createdAt`   | `DateTime`       | レコードの新規作成日時                                                               |
-| `updatedAt`   | `DateTime`       | レコードの最終更新日時（更新のたびに自動更新）                                       |
-| `version`     | `int`            | リビジョン番号（楽観的ロック・同期衝突防止用、初期値: 1）                            |
-| `isDeleted`   | `bool`           | 論理削除フラグ（初期値: `false`）。物理削除せずゴミ箱保管                            |
+| 項目名        | 型               | 説明・制約                                                                                     |
+| :------------ | :--------------- | :--------------------------------------------------------------------------------------------- |
+| `id`          | `String`         | 全システム内で一意なUUID/自動採番シリアルID (`RecordHelper.generateRecordId`)                  |
+| `displayCode` | `String`         | ユーザー可読な管理コード（例: `ATT-20261201`, `EXP-20261201-01`, `INV-20261201-01`）           |
+| `tenantId`    | `String`         | 組織・テナント識別ID（標準: `'default-tenant'`）                                               |
+| `userId`      | `String`         | レコード所有ユーザーID（内部識別用・UI完全非表示）                                             |
+| `status`      | `ApprovalStatus` | ワークフロー承認ステータス（標準: `ApprovalStatus.approved` / 仮登録: `ApprovalStatus.draft`） |
+| `createdBy`   | `String`         | 作成者ユーザーID（内部識別用）                                                                 |
+| `updatedBy`   | `String`         | 最終更新者ID（内部識別用）                                                                     |
+| `createdAt`   | `DateTime`       | レコードの新規作成日時                                                                         |
+| `updatedAt`   | `DateTime`       | レコードの最終更新日時（更新のたびに自動更新）                                                 |
+| `version`     | `int`            | リビジョン番号（楽観的ロック・同期衝突防止用、初期値: 1）                                      |
+| `isDeleted`   | `bool`           | 論理削除フラグ（初期値: `false`）。物理削除せずゴミ箱保管                                      |
 
 ### 2.2 ユーザー識別子の表示統制（UID完全非表示・氏名表示統一）
 * **画面・帳票上のUID非表示原則**: すべての画面UI（ヘッダー、メンバー切替ピル、監査履歴、承認者欄、設定画面）および出力帳票PDFにおいて、認証基盤の内部識別子（`userId`, `operatorUserId`, `approvedByUserId`, `createdBy`, `updatedBy` 等のUID文字列）を**ユーザーへ直接表示してはならない**。
@@ -66,7 +68,6 @@
 
 ---
 ## 3. 3層ストレージ構造 ＆ 9領域 Vault 仕様
-
 ローカルファーストの強固な永続化を実現するため、データストレージは3つの概念階層および9つの独立Vault領域へ分割管理される。
 
 ### 3.1 3層ストレージ階層構造 ＆ 帳票発行者情報・決算月の一元管理
@@ -78,8 +79,8 @@
 データモデルの肥大化を防ぎ、モジュールごとの独立性と高速アクセスを保証するため、以下の9つのVault識別キーで完全分離保持する。
 
 1. `vault_settings`: アプリ全体共通設定・帳票発行者情報・決算月・自社印影参照ID（`AppSettings`）・メンバーマスタ・有効化モジュール一覧・機能別通知ルール設定（`NotificationRuleConfig`）
-2. `vault_attendance`: 勤怠明細・シフト予定・打刻拠点・案件プリセット
-3. `vault_expenses`: 経費明細・領収書画像参照・監査履歴
+2. `vault_attendance`: 勤怠明細・シフト予定・打刻拠点・GPS位置スナップショット・案件プリセット
+3. `vault_expenses`: 経費明細（OCR仮登録・重複警告除外フラグ含む）・領収書画像参照・監査履歴
 4. `vault_fixed_costs`: 定額固定費マスタ・自動起票設定
 5. `vault_sales`: 売上明細・取引先スナップショット・入金履歴・監査履歴（`auditLogs`）
 6. `vault_payroll`: 給与明細・役員報酬・ユーザー別控除・住民税12ヶ月マスタ
@@ -88,7 +89,7 @@
 9. `vault_tax_payment`: 確定申告・納税スケジュール・納付履歴
 
 * **バイナリ分離ストレージ (`ReceiptStorageRepository` / `core/vault/receipt_storage_repository.dart`)**:
-  * 経費領収書画像、自社印影透過PNG画像（`companySealId`）、および帳票出力用のアセット日本語フォント（`assets/fonts/NotoSansJP-Regular.ttf` / `Bold.ttf`）はVaultのJSON本体を肥大化させないよう、テナント単位の分離ファイルシステム（`soho_vault_binaries/<tenantId>/<blobId>`、Web/メモリ環境フォールバック対応）で管理する。
+  * 経費領収書画像（連続撮影レシート含む）、自社印影透過PNG画像（`companySealId`）、および帳票出力用のアセット日本語フォント（`assets/fonts/NotoSansJP-Regular.ttf` / `Bold.ttf`）はVaultのJSON本体を肥大化させないよう、テナント単位の分離ファイルシステム（`soho_vault_binaries/<tenantId>/<blobId>`、Web/メモリ環境フォールバック対応）で管理する。
   * 統合バックアップ実行時は `ReceiptStorageRepository` 内の実体バイナリを自動的にBase64テキスト変換して同梱し、リストア時に復元・再紐づけする。
 
 ---
@@ -123,20 +124,23 @@
 * **`RecordHelper` (`record_helper.dart`)**:
   * `generateRecordId(modulePrefix)`: 衝突防止の一意内部主キー（`id`）生成。
   * `generateDailyDisplayCode` / `generateMonthlyDisplayCode` / `generateYearlyDisplayCode` / `generateMasterDisplayCode` / `getNextSequenceNumber`: BaseRecord V3 準拠の連番管理コード採番。
+* **`ResponsiveHelper` (`responsive_helper.dart` / `spec_responsive-v1.md` 準拠)**:
+  * `SohoBreakpoint`（`compact` `< 600pt` / `medium` `600〜899pt` / `expanded` `>= 900pt`）判定および画面幅に応じた適応レイアウト制御。
 
-### 5.2 共通UIコンポーネント ＆ 帳票プレビュー基盤 (`core/widgets/`)
+### 5.2 共通UIコンポーネント ＆ レスポンシブ・帳票プレビュー基盤 (`core/widgets/`)
 * **`SohoDocumentPreviewPage` (`soho_document_preview_page.dart`)**:
   * 販売管理（見積書・適格請求書・監査履歴過去版再現）、給与（給与明細）、年末調整（源泉徴収票・源泉徴収簿）、会計（PL・BS・仕訳元帳）の全帳票PDFで統一使用する共通プレビュー・印刷・PDF保存・共有画面。
 * **`FiscalPeriodSelector` (`fiscal_period_selector.dart`)**:
   * 事業年度セレクター（`effectiveFiscalEndMonth` 連動）＋12ヶ月均等フィット期間指定バー（単月・連続範囲・全月リセット対応／販売・会計共通）。
 * **`SohoSingleMonthBar` (`soho_common_widgets.dart`)**:
-  * 事業年度セレクター＋12ヶ月均等フィット単月切替バー（`Row` + `Expanded` により画面幅変更時も12ヶ月すべてが画面内に収まって連動伸縮）。
-* **`SohoConfirmDeleteDialog` / `SohoGlassBottomSheet` / `SohoGroupedCard` / `SohoSectionHeader` / `SohoKeyValueRow` / `SohoStatusBadge` / `SohoLockBanner` (`soho_common_widgets.dart`)**:
-  * iOS HIG 準拠のすりガラス削除確認ダイアログ、すりガラスモーダル、Inset Grouped カード、等幅金額行、統一ステータスバッジ、ロック警告バナー。
+  * 事業年度セレクター＋12ヶ月均等フィット単月切替バー（`Row` + `Expanded` により画面幅変更時も12ヶ月すべてが画面内に収まって連動伸縮。狭幅 `width < 360pt` 時は月数字のみ短縮表示）。
+* **`SohoResponsiveContainer` / `SohoMasterDetailLayout` / `showSohoAdaptiveSheet` / `SohoAdaptiveRecordTile` / `SohoStatusBadge` (`soho_responsive_widgets.dart` / `spec_responsive-v1.md` 準拠)**:
+  * 大画面での Master-Detail 2ペイン分割（`width >= 760pt`）、最大幅制限中央コンテナ（`maxWidth: 840pt`〜`1080pt`）、モーダル適応変形（ボトムシート ⇔ 中央ダイアログ）、1明細の「3行 ⇔ 2行」自動変形タイル（`maxWidth < 420pt` 閾値）、および統一寸法ステータスバッジ（高さ `22pt`・最小横幅 `68pt`）。
+* **`SohoConfirmDeleteDialog` / `SohoGlassBottomSheet` / `SohoGroupedCard` / `SohoSectionHeader` / `SohoKeyValueRow` / `SohoLockBanner` (`soho_common_widgets.dart`)**:
+  * iOS HIG 準拠のすりガラス削除確認ダイアログ、すりガラスモーダル、Inset Grouped カード、等幅金額行、ロック警告バナー。
 
 ---
 ## 6. プラグイン DI アーキテクチャ (`SohoModule`) ＆ 機能間連携マトリクス
-
 アプリの機能をモジュール単位で自由に着脱可能なプラグインアーキテクチャを採用する。
 
 ### 6.1 モジュール独立性 ＆ 運営形態連動制御
@@ -149,7 +153,7 @@
 * `ModuleRegistry` プロバイダを通じて、有効化されたモジュールのUIカード（`buildCockpitCard`）および設定セクション（`buildSettingsSection`）が自動レンダリングされる。
 
 ### 6.3 共通基盤設定画面 (`SettingsPage`) のプラグイン的セクション分割
-設定画面の肥大化を防ぎ保守性を高めるため、グループA（事業者・共通基盤設定）の各設定ブロックを `features/settings/sections/` 配下の独立ウィジェットへ分割配置し、`SettingsPage` はアコーディオンメニューの統括と描画のみを担う。
+設定画面の肥大化を防ぎ保守性を高めるため、グループA（事業者・共通基盤設定）の各設定ブロックを `features/settings/sections/` 配下の独立ウィジェットへ分割配置し、`SettingsPage` はアコーディオンメニューの統括と描画のみを担う。大画面時は `SohoResponsiveContainer`（`maxWidth: 840pt`）で中央配置し、横間延びを防止する。
 1. `GeneralTenantSection` (`sections/general_tenant_section.dart`): 基本情報（事業者/法人名、運営形態切替、事業年度決算月［法人1〜12月選択・個人12月固定］）、テーマカラー（5パターン）、通貨記号、メンバー表示名・権限管理（※通帳ビュー `AnnualLedgerSheet` への遷移導線は会計・決算機能側へ移管）。
 2. `IssuerSealSection` (`sections/issuer_seal_section.dart`): 帳票発行者情報（インボイス登録番号 `T+13桁`、郵便番号、所在地、電話番号、振込先口座情報）および自社印影透過PNG登録・プレビュー・削除（`ReceiptStorageRepository` 連携）。
 3. `NotificationSettingsSection` (`sections/notification_settings_section.dart`): 機能別OSリマインド通知ルール（`NotificationRuleConfig`）の一元管理。
@@ -161,8 +165,8 @@
 | :--------------- | :------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **📌 勤怠**       | **💰 販売・売上**     | 課金案件（`isBillable == true`）の月間実績工数を提供。時間単価契約時の売上額算出 ＆ 採算分析リンク（`taskPresetId`）。                                                       |
 | **📌 勤怠**       | **📒 会計・決算**     | 月間総労働時間を労務原価・稼働率として年間元帳へ参考投影。                                                                                                                   |
-| **📸 経費**       | **👔 給与**           | 未精算の個人立替経費（`isReimbursable && !isSettled`）を給与確定時に参照。給与ID刻印 ＆ 自動一括消込。                                                                       |
-| **📸 経費**       | **📒 会計・決算**     | 会社払い確定・立替精算済（`settled`）明細を費用仕訳として動的合成。未精算の個人立替経費はBS「役員借入金」へ自動マッピング。                                                  |
+| **📸 経費**       | **👔 給与**           | 未精算の個人立替経費（`status == approved && isReimbursable && !isSettled`）を給与確定時に参照。給与ID刻印 ＆ 自動一括消込（OCR仮登録 `draft` は除外）。                     |
+| **📸 経費**       | **📒 会計・決算**     | 会社払い確定・立替精算済（`settled`）明細を費用仕訳として動的合成（OCR仮登録 `draft` は除外）。未精算の個人立替経費はBS「役員借入金」へ自動マッピング。                      |
 | **👔 給与**       | **📸 経費**           | 給与確定（支払完了）時に対象立替経費の精算ステータスを `settled` へ自動更新。                                                                                                |
 | **👔 給与**       | **📒 会計・決算**     | 役員報酬・給与（費用）、預り金/法定福利費（負債）、銀行出金を年間元帳へ自動仕訳。                                                                                            |
 | **👔 給与**       | **📑 年調 / 🏛️ 納税**  | 1〜12月年間支給額・社会保険料・源泉徴収税額を年末調整へ供給し、源泉所得税額を納税スケジュールへ反映。                                                                        |
@@ -230,16 +234,15 @@ class NotificationRuleConfig {
     int? businessDaysBefore,
     int? notifyHour,
     int? notifyMinute,
-  }) {
-    return NotificationRuleConfig(
-      notificationId: notificationId,
-      moduleKey: moduleKey,
-      title: title,
-      isEnabled: isEnabled ?? this.isEnabled,
-      businessDaysBefore: businessDaysBefore ?? this.businessDaysBefore,
-      notifyHour: notifyHour ?? this.notifyHour,
-      notifyMinute: notifyMinute ?? this.notifyMinute,
-    );
+    }) {
+        return NotificationRuleConfig(
+        notificationId: notificationId,
+        moduleKey: moduleKey,
+        title: title,
+        isEnabled: isEnabled ?? this.isEnabled,
+        businessDaysBefore: businessDaysBefore ?? this.businessDaysBefore,
+        notifyHour: notifyHour ?? this.notifyHour,
+        notifyMinute: notifyMinute ?? this.notifyMinute,
+      );
+    }
   }
-}
-```
