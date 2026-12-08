@@ -1,16 +1,19 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/module_type.dart';
 import '../../core/module/module_registry_provider.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/soho_responsive_widgets.dart';
 import 'sections/data_management_section.dart';
 import 'sections/general_tenant_section.dart';
 import 'sections/issuer_seal_section.dart';
 import 'sections/notification_settings_section.dart';
 import 'settings_provider.dart';
 
-/// ⚙️ プラグイン設定画面 UI (`spec_core-v5.md` 準拠)
+/// ⚙️ プラグイン設定画面 UI (`spec_core-v5.md` / `spec_responsive-v1.md` 準拠)
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
 
@@ -39,16 +42,9 @@ class SettingsPage extends ConsumerWidget {
     final settings = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
     final registry = ref.watch(moduleRegistryProvider);
+    final palette = AppThemePalette.of(context, settings.themeMode);
     final isSoleProprietor =
         settings.businessMode == BusinessMode.soleProprietor;
-
-    const List<Widget> groupASections = [
-      GeneralTenantSection(),
-      SizedBox(height: 12),
-      IssuerSealSection(),
-      SizedBox(height: 12),
-      NotificationSettingsSection(),
-    ];
 
     // 個人事業主モード時は「給与・役員報酬」「年末調整」を完全非表示
     final visibleModules = ModuleType.values.where((type) {
@@ -59,7 +55,146 @@ class SettingsPage extends ConsumerWidget {
       return true;
     }).toList();
 
+    final children = List<Widget>.empty(growable: true);
+    children.add(_buildGroupHeader('グループA：事業者・共通基盤設定'));
+    children.add(const GeneralTenantSection());
+    children.add(const SizedBox(height: 12));
+    children.add(const IssuerSealSection());
+    children.add(const SizedBox(height: 12));
+    children.add(const NotificationSettingsSection());
+    children.add(const SizedBox(height: 24));
+
+    children.add(_buildGroupHeader('グループB：機能モジュール管理（プラグインDI）'));
+    children.add(
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12, left: 4, right: 4),
+        child: Text(
+          '初期値はすべてOFFです。ONにした機能だけがスタート画面および設定画面で活性化します。',
+          style: TextStyle(
+            fontSize: 12,
+            height: 1.4,
+            color: palette.textSecondary,
+          ),
+        ),
+      ),
+    );
+    for (final type in visibleModules) {
+      final isRegistered = registry.containsKey(type);
+      final isEnabled = settings.activeModules.contains(type);
+      final modulePlugin = registry[type];
+      final settingsSection =
+          (isEnabled && isRegistered && modulePlugin != null)
+          ? modulePlugin.buildSettingsSection(context)
+          : null;
+
+      final cardChildren = List<Widget>.empty(growable: true);
+      cardChildren.add(
+        SwitchListTile(
+          value: isEnabled && isRegistered,
+          onChanged: isRegistered
+              ? (val) => notifier.toggleModule(type, val)
+              : null,
+          activeThumbColor: Colors.white,
+          activeTrackColor: AppColors.flightOrange,
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: AppColors.flightOrange.withValues(
+                    alpha: isRegistered ? 0.18 : 0.08,
+                  ),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(
+                  _getModuleIcon(type),
+                  color: isRegistered
+                      ? AppColors.flightOrange
+                      : palette.textSecondary,
+                  size: 18,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Flexible(
+                child: Text(
+                  type.title,
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: isRegistered
+                        ? palette.textPrimary
+                        : palette.textSecondary,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (!isRegistered) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: palette.textSecondary.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: palette.border, width: 0.8),
+                  ),
+                  child: Text(
+                    '準備中 (${type.phaseName})',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontFamily: 'Monospace',
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              type.subtitle,
+              style: TextStyle(fontSize: 11, color: palette.textSecondary),
+            ),
+          ),
+        ),
+      );
+      if (settingsSection != null) {
+        cardChildren.add(Divider(height: 1, color: palette.border));
+        cardChildren.add(
+          Padding(padding: const EdgeInsets.all(12), child: settingsSection),
+        );
+      }
+
+      children.add(
+        Card(
+          color: palette.card,
+          margin: const EdgeInsets.only(bottom: 12),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(
+              color: (isEnabled && isRegistered)
+                  ? AppColors.flightOrange
+                  : palette.border,
+              width: (isEnabled && isRegistered) ? 1.5 : 1.0,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: cardChildren,
+          ),
+        ),
+      );
+    }
+
+    children.add(const SizedBox(height: 24));
+    children.add(_buildGroupHeader('グループC：データ統合管理 (Single Source of Truth)'));
+    children.add(const DataManagementSection());
+    children.add(const SizedBox(height: 32));
+
     return Scaffold(
+      backgroundColor: palette.background,
       appBar: AppBar(
         title: const Text(
           '⚙️ 設定・環境構築',
@@ -68,121 +203,24 @@ class SettingsPage extends ConsumerWidget {
             fontWeight: FontWeight.bold,
           ),
         ),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          _buildGroupHeader('グループA：事業者・共通基盤設定'),
-          ...groupASections,
-          const SizedBox(height: 24),
-
-          _buildGroupHeader('グループB：機能モジュール管理（プラグインDI）'),
-          const Padding(
-            padding: EdgeInsets.only(bottom: 12),
-            child: Text(
-              '初期値はすべてOFFです。ONにした機能だけがスタート画面および設定画面で活性化します。',
-              style: TextStyle(fontSize: 12, height: 1.4),
-            ),
+        backgroundColor: palette.card.withValues(alpha: 0.85),
+        elevation: 0,
+        flexibleSpace: ClipRect(
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+            child: Container(color: Colors.transparent),
           ),
-
-          ...visibleModules.map((type) {
-            final isRegistered = registry.containsKey(type);
-            final isEnabled = settings.activeModules.contains(type);
-            final modulePlugin = registry[type];
-            return Card(
-              margin: const EdgeInsets.only(bottom: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(
-                  color: isEnabled
-                      ? AppColors.flightOrange
-                      : AppColors.borderNavy,
-                  width: isEnabled ? 1.5 : 1.0,
-                ),
-              ),
-              child: Column(
-                children: [
-                  SwitchListTile(
-                    value: isEnabled && isRegistered,
-                    onChanged: isRegistered
-                        ? (val) => notifier.toggleModule(type, val)
-                        : null,
-                    activeColor: AppColors.flightOrange,
-                    title: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            color: AppColors.flightOrange.withValues(
-                              alpha: isRegistered ? 0.2 : 0.08,
-                            ),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Icon(
-                            _getModuleIcon(type),
-                            color: isRegistered
-                                ? AppColors.flightOrange
-                                : Colors.grey,
-                            size: 18,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Flexible(
-                          child: Text(
-                            type.title,
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: isRegistered ? null : Colors.grey,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        if (!isRegistered)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.grey.withValues(alpha: 0.3),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              '準備中 (${type.phaseName})',
-                              style: const TextStyle(
-                                fontSize: 10,
-                                fontFamily: 'Monospace',
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    subtitle: Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Text(
-                        type.subtitle,
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                    ),
-                  ),
-                  if (isEnabled && isRegistered && modulePlugin != null) ...[
-                    const Divider(height: 1),
-                    Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: modulePlugin.buildSettingsSection(context),
-                    ),
-                  ],
-                ],
-              ),
-            );
-          }),
-          const SizedBox(height: 24),
-
-          _buildGroupHeader('グループC：データ統合管理 (Single Source of Truth)'),
-          const DataManagementSection(),
-          const SizedBox(height: 32),
-        ],
+        ),
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: SohoResponsiveContainer(
+          maxWidth: 840.0,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: children,
+          ),
+        ),
       ),
     );
   }

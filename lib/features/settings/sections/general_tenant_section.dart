@@ -8,76 +8,89 @@ import '../settings_provider.dart';
 class GeneralTenantSection extends ConsumerWidget {
   const GeneralTenantSection({super.key});
 
+  InputDecoration _buildInputDecoration(
+    AppThemePalette palette, {
+    String? hintText,
+    EdgeInsetsGeometry contentPadding = const EdgeInsets.symmetric(
+      horizontal: 12,
+      vertical: 10,
+    ),
+  }) {
+    return InputDecoration(
+      hintText: hintText,
+      hintStyle: TextStyle(color: palette.textSecondary.withValues(alpha: 0.7)),
+      filled: true,
+      fillColor: palette.background,
+      contentPadding: contentPadding,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: palette.border, width: 1.2),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: palette.border, width: 1.2),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: AppColors.flightOrange, width: 1.6),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
+    final palette = AppThemePalette.of(context, settings.themeMode);
     final isCorporate = settings.businessMode == BusinessMode.corporate;
 
+    final labelStyle = TextStyle(
+      color: palette.textSecondary,
+      fontSize: 12,
+      fontWeight: FontWeight.w600,
+      fontFamily: 'Monospace',
+    );
+
     return Card(
+      color: palette.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: palette.border, width: 1.0),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              '事業者名 / 会社名',
-              style: TextStyle(
-                color: Theme.of(context).textTheme.bodyMedium?.color,
-                fontSize: 12,
-                fontFamily: 'Monospace',
-              ),
-            ),
+            Text('事業者名 / 会社名', style: labelStyle),
             const SizedBox(height: 6),
             TextFormField(
               initialValue: settings.companyName,
-              style: const TextStyle(fontFamily: 'Monospace'),
-              decoration: const InputDecoration(
-                filled: true,
-                border: OutlineInputBorder(),
-                contentPadding: EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
+              style: TextStyle(
+                fontFamily: 'Monospace',
+                color: palette.textPrimary,
+                fontWeight: FontWeight.w600,
               ),
+              decoration: _buildInputDecoration(palette),
               onChanged: (val) => notifier.updateCompanyName(val),
             ),
             const SizedBox(height: 16),
 
-            Text(
-              '受給者氏名 / 担当者名（給与明細・源泉徴収票・帳票印字用）',
-              style: TextStyle(
-                color: Theme.of(context).textTheme.bodyMedium?.color,
-                fontSize: 12,
-                fontFamily: 'Monospace',
-              ),
-            ),
+            Text('受給者氏名 / 担当者名（給与明細・源泉徴収票・帳票印字用）', style: labelStyle),
             const SizedBox(height: 6),
             TextFormField(
               initialValue: settings.employeeName,
-              style: const TextStyle(fontSize: 13),
-              decoration: const InputDecoration(
-                hintText: '例: 山田 太郎',
-                filled: true,
-                border: OutlineInputBorder(),
-                contentPadding: EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
+              style: TextStyle(
+                fontSize: 13,
+                color: palette.textPrimary,
+                fontWeight: FontWeight.w600,
               ),
+              decoration: _buildInputDecoration(palette, hintText: '例: 山田 太郎'),
               onChanged: (val) =>
                   notifier.updateEmployeeTaxProfile(employeeName: val),
             ),
             const SizedBox(height: 16),
-
-            Text(
-              '操作権限ロール (RBAC)',
-              style: TextStyle(
-                color: Theme.of(context).textTheme.bodyMedium?.color,
-                fontSize: 12,
-                fontFamily: 'Monospace',
-              ),
-            ),
+            Text('操作権限ロール (RBAC)', style: labelStyle),
             const SizedBox(height: 6),
             SizedBox(
               width: double.infinity,
@@ -98,14 +111,7 @@ class GeneralTenantSection extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 16),
-            Text(
-              '運営形態モード',
-              style: TextStyle(
-                color: Theme.of(context).textTheme.bodyMedium?.color,
-                fontSize: 12,
-                fontFamily: 'Monospace',
-              ),
-            ),
+            Text('運営形態モード', style: labelStyle),
             const SizedBox(height: 6),
             SizedBox(
               width: double.infinity,
@@ -128,28 +134,26 @@ class GeneralTenantSection extends ConsumerWidget {
             ),
             const SizedBox(height: 14),
 
-            // 事業年度 決算月設定（1人法人: 1〜12月選択 / 個人事業主: 12月固定）
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  '事業年度 決算月',
-                  style: TextStyle(
-                    color: Theme.of(context).textTheme.bodyMedium?.color,
-                    fontSize: 12,
-                    fontFamily: 'Monospace',
-                  ),
-                ),
+                Text('事業年度 決算月', style: labelStyle),
                 if (isCorporate)
                   SizedBox(
-                    width: 130,
+                    width: 136,
                     child: DropdownButtonFormField<int>(
-                      value: settings.fiscalEndMonth,
+                      initialValue: settings.fiscalEndMonth,
                       isDense: true,
-                      decoration: const InputDecoration(
-                        filled: true,
-                        border: OutlineInputBorder(),
-                        contentPadding: EdgeInsets.symmetric(
+                      dropdownColor: palette.card,
+                      style: TextStyle(
+                        fontFamily: 'Monospace',
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                        color: palette.textPrimary,
+                      ),
+                      decoration: _buildInputDecoration(
+                        palette,
+                        contentPadding: const EdgeInsets.symmetric(
                           horizontal: 10,
                           vertical: 8,
                         ),
@@ -160,10 +164,11 @@ class GeneralTenantSection extends ConsumerWidget {
                               value: m,
                               child: Text(
                                 '$m月決算',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontFamily: 'Monospace',
                                   fontSize: 13,
                                   fontWeight: FontWeight.bold,
+                                  color: palette.textPrimary,
                                 ),
                               ),
                             ),
@@ -181,10 +186,10 @@ class GeneralTenantSection extends ConsumerWidget {
                       vertical: 6,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.flightOrange.withValues(alpha: 0.12),
+                      color: AppColors.flightOrange.withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
-                        color: AppColors.flightOrange.withValues(alpha: 0.4),
+                        color: AppColors.flightOrange.withValues(alpha: 0.5),
                       ),
                     ),
                     child: const Text(
@@ -201,14 +206,7 @@ class GeneralTenantSection extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
 
-            Text(
-              'カラーテーマ / ダークモード選択',
-              style: TextStyle(
-                color: Theme.of(context).textTheme.bodyMedium?.color,
-                fontSize: 12,
-                fontFamily: 'Monospace',
-              ),
-            ),
+            Text('カラーテーマ / ダークモード選択', style: labelStyle),
             const SizedBox(height: 6),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,

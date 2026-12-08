@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
+import '../../core/widgets/soho_responsive_widgets.dart';
 import '../settings/settings_provider.dart';
 import 'expense_model.dart';
 import 'expense_provider.dart';
@@ -36,6 +37,35 @@ class _ExpenseSettingsSectionState
     super.dispose();
   }
 
+  InputDecoration _buildInputDecoration(
+    AppThemePalette palette, {
+    String? labelText,
+    String? hintText,
+  }) {
+    return InputDecoration(
+      labelText: labelText,
+      labelStyle: TextStyle(color: palette.textSecondary, fontSize: 12),
+      hintText: hintText,
+      hintStyle: TextStyle(color: palette.textSecondary.withValues(alpha: 0.7)),
+      isDense: true,
+      filled: true,
+      fillColor: palette.background,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: palette.border, width: 1.2),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: palette.border, width: 1.2),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: AppColors.flightOrange, width: 1.6),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final expenseSettings = ref.watch(expenseSettingsProvider);
@@ -45,7 +75,7 @@ class _ExpenseSettingsSectionState
     final expensesMap = ref.watch(expenseProvider);
     final appSettings = ref.watch(settingsProvider);
     final isCorporate = appSettings.businessMode == BusinessMode.corporate;
-    final palette = AppThemePalette.fromMode(appSettings.themeMode);
+    final palette = AppThemePalette.of(context, appSettings.themeMode);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -53,6 +83,10 @@ class _ExpenseSettingsSectionState
         // 1. 自動採番プレフィックス ＆ 優先精算モード
         Card(
           color: palette.card,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: palette.border),
+          ),
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(
@@ -89,13 +123,7 @@ class _ExpenseSettingsSectionState
                               fontSize: 13,
                               color: palette.textPrimary,
                             ),
-                            decoration: const InputDecoration(
-                              border: OutlineInputBorder(),
-                              contentPadding: EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 8,
-                              ),
-                            ),
+                            decoration: _buildInputDecoration(palette),
                             onChanged: (val) =>
                                 settingsNotifier.updateAutoPrefix(val),
                           ),
@@ -157,6 +185,10 @@ class _ExpenseSettingsSectionState
         // 2. 定額固定費マスタ管理 (自動起票元)
         Card(
           color: palette.card,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: palette.border),
+          ),
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(
@@ -180,7 +212,7 @@ class _ExpenseSettingsSectionState
                         color: AppColors.flightOrange,
                         size: 22,
                       ),
-                      onPressed: () => _showFixedCostDialog(
+                      onPressed: () => _showFixedCostSheet(
                         context,
                         null,
                         isCorporate,
@@ -217,8 +249,8 @@ class _ExpenseSettingsSectionState
                       margin: const EdgeInsets.only(bottom: 8),
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: palette.background.withValues(alpha: 0.5),
-                        borderRadius: BorderRadius.circular(8),
+                        color: palette.background,
+                        borderRadius: BorderRadius.circular(10),
                         border: Border.all(color: palette.border),
                       ),
                       child: Row(
@@ -255,7 +287,7 @@ class _ExpenseSettingsSectionState
                                   size: 18,
                                   color: palette.textPrimary,
                                 ),
-                                onPressed: () => _showFixedCostDialog(
+                                onPressed: () => _showFixedCostSheet(
                                   context,
                                   fc,
                                   isCorporate,
@@ -288,6 +320,10 @@ class _ExpenseSettingsSectionState
         // 3. 勘定科目マスタ管理
         Card(
           color: palette.card,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: palette.border),
+          ),
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(
@@ -308,7 +344,6 @@ class _ExpenseSettingsSectionState
                   style: TextStyle(fontSize: 10, color: palette.textSecondary),
                 ),
                 const SizedBox(height: 10),
-
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
@@ -338,11 +373,20 @@ class _ExpenseSettingsSectionState
                         alpha: 0.2,
                       ),
                       backgroundColor: palette.background,
+                      side: BorderSide(
+                        color: !isHidden
+                            ? AppColors.flightOrange.withValues(alpha: 0.5)
+                            : palette.border,
+                      ),
                       onSelected: (_) {
                         settingsNotifier.toggleCategoryVisibility(cat);
                       },
                       avatar: isHidden
-                          ? const Icon(Icons.visibility_off_outlined, size: 14)
+                          ? Icon(
+                              Icons.visibility_off_outlined,
+                              size: 14,
+                              color: palette.textSecondary,
+                            )
                           : const Icon(
                               Icons.visibility_outlined,
                               size: 14,
@@ -361,10 +405,10 @@ class _ExpenseSettingsSectionState
                               await settingsNotifier.removeCategory(cat);
                             },
                       deleteIcon: isUsed
-                          ? const Icon(
+                          ? Icon(
                               Icons.lock_outline_rounded,
                               size: 13,
-                              color: Colors.grey,
+                              color: palette.textSecondary,
                             )
                           : const Icon(
                               Icons.close_rounded,
@@ -375,7 +419,6 @@ class _ExpenseSettingsSectionState
                   }).toList(),
                 ),
                 const SizedBox(height: 12),
-                // 新規勘定科目追加
                 Row(
                   children: [
                     Expanded(
@@ -385,14 +428,9 @@ class _ExpenseSettingsSectionState
                           fontSize: 12,
                           color: palette.textPrimary,
                         ),
-                        decoration: const InputDecoration(
+                        decoration: _buildInputDecoration(
+                          palette,
                           hintText: '新しい勘定科目名を追加',
-                          isDense: true,
-                          border: OutlineInputBorder(),
-                          contentPadding: EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 8,
-                          ),
                         ),
                       ),
                     ),
@@ -400,6 +438,7 @@ class _ExpenseSettingsSectionState
                     ElevatedButton(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.flightOrange,
+                        foregroundColor: Colors.white,
                       ),
                       onPressed: () {
                         final cat = _newCategoryController.text.trim();
@@ -408,10 +447,7 @@ class _ExpenseSettingsSectionState
                           _newCategoryController.clear();
                         }
                       },
-                      child: const Text(
-                        '追加',
-                        style: TextStyle(color: Colors.white),
-                      ),
+                      child: const Text('追加'),
                     ),
                   ],
                 ),
@@ -423,7 +459,7 @@ class _ExpenseSettingsSectionState
     );
   }
 
-  void _showFixedCostDialog(
+  void _showFixedCostSheet(
     BuildContext context,
     FixedCostRecord? initial,
     bool isCorporate,
@@ -449,199 +485,231 @@ class _ExpenseSettingsSectionState
     final expenseSettings = ref.read(expenseSettingsProvider);
     final fixedCostsNotifier = ref.read(fixedCostsProvider.notifier);
     final appSettings = ref.read(settingsProvider);
-    showDialog(
+
+    showSohoAdaptiveSheet<void>(
       context: context,
-      builder: (ctx) {
+      palette: palette,
+      builder: (sheetCtx) {
         return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              backgroundColor: palette.card,
-              title: Text(
-                initial == null ? '🏢 定額固定費マスタ追加' : '✏️ 定額固定費マスタ編集',
-                style: TextStyle(color: palette.textPrimary, fontSize: 16),
-              ),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: titleCtrl,
-                      style: TextStyle(color: palette.textPrimary),
-                      decoration: const InputDecoration(
-                        labelText: '件名・摘要 (例: 事務所家賃)*',
-                      ),
+          builder: (sheetCtx, setSheetState) {
+            return SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    initial == null ? '🏢 定額固定費マスタ追加' : '✏️ 定額固定費マスタ編集',
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
                     ),
-                    TextField(
-                      controller: amountCtrl,
-                      keyboardType: TextInputType.number,
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontFamily: 'Monospace',
-                      ),
-                      decoration: const InputDecoration(labelText: '金額 (税込¥)*'),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: titleCtrl,
+                    style: TextStyle(color: palette.textPrimary, fontSize: 13),
+                    decoration: _buildInputDecoration(
+                      palette,
+                      labelText: '件名・摘要 (例: 事務所家賃)*',
                     ),
-                    TextField(
-                      controller: vendorCtrl,
-                      style: TextStyle(color: palette.textPrimary),
-                      decoration: const InputDecoration(
-                        labelText: '支払先 (例: ○○不動産)',
-                      ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: amountCtrl,
+                    keyboardType: TextInputType.number,
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontFamily: 'Monospace',
+                      fontSize: 13,
                     ),
-                    DropdownButtonFormField<String>(
-                      initialValue:
-                          expenseSettings.categories.contains(category)
-                          ? category
-                          : (expenseSettings.categories.isNotEmpty
-                                ? expenseSettings.categories.first
-                                : '地代家賃'),
-                      dropdownColor: palette.card,
-                      items: expenseSettings.categories
-                          .map(
-                            (c) => DropdownMenuItem(
-                              value: c,
-                              child: Text(
-                                c,
-                                style: TextStyle(color: palette.textPrimary),
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (val) {
-                        if (val != null) setDialogState(() => category = val);
-                      },
-                      decoration: const InputDecoration(labelText: '勘定科目'),
+                    decoration: _buildInputDecoration(
+                      palette,
+                      labelText: '金額 (税込¥)*',
                     ),
-                    TextField(
-                      controller: invoiceCtrl,
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontFamily: 'Monospace',
-                      ),
-                      decoration: const InputDecoration(
-                        labelText: 'インボイスNo (T13桁・任意)',
-                      ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: vendorCtrl,
+                    style: TextStyle(color: palette.textPrimary, fontSize: 13),
+                    decoration: _buildInputDecoration(
+                      palette,
+                      labelText: '支払先 (例: ○○不動産)',
                     ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: payDayCtrl,
-                            enabled: !isMonthEnd,
-                            keyboardType: TextInputType.number,
-                            style: TextStyle(
-                              color: isMonthEnd
-                                  ? palette.textSecondary
-                                  : palette.textPrimary,
-                              fontFamily: 'Monospace',
-                            ),
-                            decoration: InputDecoration(
-                              labelText: isMonthEnd
-                                  ? '毎月引落日 (当月末日)'
-                                  : '毎月引落日 (1-31)',
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: expenseSettings.categories.contains(category)
+                        ? category
+                        : (expenseSettings.categories.isNotEmpty
+                              ? expenseSettings.categories.first
+                              : '地代家賃'),
+                    dropdownColor: palette.card,
+                    style: TextStyle(color: palette.textPrimary, fontSize: 13),
+                    items: expenseSettings.categories
+                        .map(
+                          (c) => DropdownMenuItem(
+                            value: c,
+                            child: Text(
+                              c,
+                              style: TextStyle(color: palette.textPrimary),
                             ),
                           ),
-                        ),
-                        Checkbox(
-                          value: isMonthEnd,
-                          activeColor: AppColors.flightOrange,
-                          onChanged: (val) {
-                            setDialogState(() {
-                              isMonthEnd = val ?? false;
-                              if (isMonthEnd) {
-                                payDayCtrl.clear();
-                              } else {
-                                payDayCtrl.text = '25';
-                              }
-                            });
-                          },
-                        ),
-                        Text(
-                          '当月末日',
+                        )
+                        .toList(),
+                    onChanged: (val) {
+                      if (val != null) setSheetState(() => category = val);
+                    },
+                    decoration: _buildInputDecoration(
+                      palette,
+                      labelText: '勘定科目',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: invoiceCtrl,
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontFamily: 'Monospace',
+                      fontSize: 13,
+                    ),
+                    decoration: _buildInputDecoration(
+                      palette,
+                      labelText: 'インボイスNo (T13桁・任意)',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: payDayCtrl,
+                          enabled: !isMonthEnd,
+                          keyboardType: TextInputType.number,
                           style: TextStyle(
-                            fontSize: 12,
-                            color: palette.textPrimary,
+                            color: isMonthEnd
+                                ? palette.textSecondary
+                                : palette.textPrimary,
+                            fontFamily: 'Monospace',
+                            fontSize: 13,
+                          ),
+                          decoration: _buildInputDecoration(
+                            palette,
+                            labelText: isMonthEnd
+                                ? '毎月引落日 (当月末日)'
+                                : '毎月引落日 (1-31)',
                           ),
                         ),
-                      ],
-                    ),
-                    if (isCorporate)
-                      SwitchListTile(
-                        title: const Text(
-                          '自動起票時要精算 (役員立替)',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                        value: defaultReimbursable,
-                        activeTrackColor: AppColors.flightOrange,
+                      ),
+                      const SizedBox(width: 8),
+                      Checkbox(
+                        value: isMonthEnd,
+                        activeColor: AppColors.flightOrange,
                         onChanged: (val) {
-                          setDialogState(() => defaultReimbursable = val);
+                          setSheetState(() {
+                            isMonthEnd = val ?? false;
+                            if (isMonthEnd) {
+                              payDayCtrl.clear();
+                            } else {
+                              payDayCtrl.text = '25';
+                            }
+                          });
                         },
                       ),
-                  ],
-                ),
+                      Text(
+                        '当月末日',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (isCorporate)
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        '自動起票時要精算 (役員立替)',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                      value: defaultReimbursable,
+                      activeTrackColor: AppColors.flightOrange,
+                      onChanged: (val) {
+                        setSheetState(() => defaultReimbursable = val);
+                      },
+                    ),
+                  const SizedBox(height: 14),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(sheetCtx),
+                        child: Text(
+                          'キャンセル',
+                          style: TextStyle(color: palette.textSecondary),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.flightOrange,
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: () async {
+                          final title = titleCtrl.text.trim();
+                          final amt = double.tryParse(amountCtrl.text) ?? 0.0;
+                          if (title.isEmpty || amt <= 0) return;
+
+                          final existingCodes = ref
+                              .read(fixedCostsProvider)
+                              .values
+                              .map((e) => e.displayCode);
+                          final nextSeq = RecordHelper.getNextSequenceNumber(
+                            existingDisplayCodes: existingCodes,
+                            codeHead: 'FIX-',
+                          );
+                          final displayCode =
+                              initial?.displayCode ??
+                              RecordHelper.generateMasterDisplayCode(
+                                prefix: 'FIX-',
+                                sequenceNumber: nextSeq,
+                              );
+                          final id =
+                              initial?.id ??
+                              RecordHelper.generateRecordId('fc');
+
+                          final record = FixedCostRecord(
+                            id: id,
+                            displayCode: displayCode,
+                            tenantId: appSettings.tenantId,
+                            userId: appSettings.userId,
+                            title: title,
+                            amount: amt,
+                            category: category,
+                            vendor: vendorCtrl.text.trim(),
+                            invoiceNumber: invoiceCtrl.text.trim(),
+                            payDay: isMonthEnd
+                                ? 1
+                                : (int.tryParse(payDayCtrl.text) ?? 25),
+                            isMonthEnd: isMonthEnd,
+                            defaultIsReimbursable: isCorporate
+                                ? defaultReimbursable
+                                : false,
+                          );
+
+                          await fixedCostsNotifier.saveFixedCost(record);
+                          if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+                        },
+                        child: const Text('保存'),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: Text(
-                    'キャンセル',
-                    style: TextStyle(color: palette.textSecondary),
-                  ),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.flightOrange,
-                  ),
-                  onPressed: () async {
-                    final title = titleCtrl.text.trim();
-                    final amt = double.tryParse(amountCtrl.text) ?? 0.0;
-                    if (title.isEmpty || amt <= 0) return;
-
-                    final existingCodes = ref
-                        .read(fixedCostsProvider)
-                        .values
-                        .map((e) => e.displayCode);
-                    final nextSeq = RecordHelper.getNextSequenceNumber(
-                      existingDisplayCodes: existingCodes,
-                      codeHead: 'FIX-',
-                    );
-                    final displayCode =
-                        initial?.displayCode ??
-                        RecordHelper.generateMasterDisplayCode(
-                          prefix: 'FIX-',
-                          sequenceNumber: nextSeq,
-                        );
-                    final id =
-                        initial?.id ?? RecordHelper.generateRecordId('fc');
-
-                    final record = FixedCostRecord(
-                      id: id,
-                      displayCode: displayCode,
-                      tenantId: appSettings.tenantId,
-                      userId: appSettings.userId,
-                      title: title,
-                      amount: amt,
-                      category: category,
-                      vendor: vendorCtrl.text.trim(),
-                      invoiceNumber: invoiceCtrl.text.trim(),
-                      payDay: isMonthEnd
-                          ? 1
-                          : (int.tryParse(payDayCtrl.text) ?? 25),
-                      isMonthEnd: isMonthEnd,
-                      defaultIsReimbursable: isCorporate
-                          ? defaultReimbursable
-                          : false,
-                    );
-
-                    await fixedCostsNotifier.saveFixedCost(record);
-                    if (ctx.mounted) Navigator.pop(ctx);
-                  },
-                  child: const Text(
-                    '保存',
-                    style: TextStyle(color: Colors.white),
-                  ),
-                ),
-              ],
             );
           },
         );

@@ -23,6 +23,7 @@ class _NotificationSettingsSectionState
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
+    final palette = AppThemePalette.of(context, settings.themeMode);
     final isCorporate = settings.businessMode == BusinessMode.corporate;
 
     // 個人事業主モード時は給与(3001)と年末調整(4001)の通知設定を自動非表示
@@ -35,17 +36,18 @@ class _NotificationSettingsSectionState
         .length;
 
     return Card(
+      color: palette.card,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         side: BorderSide(
-          color: _isExpanded ? AppColors.flightOrange : AppColors.borderNavy,
-          width: _isExpanded ? 1.2 : 1.0,
+          color: _isExpanded ? AppColors.flightOrange : palette.border,
+          width: _isExpanded ? 1.4 : 1.0,
         ),
       ),
       child: Column(
         children: [
           InkWell(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
             onTap: () => setState(() => _isExpanded = !_isExpanded),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -57,13 +59,14 @@ class _NotificationSettingsSectionState
                     color: AppColors.flightOrange,
                   ),
                   const SizedBox(width: 8),
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       'OSローカル通知・リマインド設定',
                       style: TextStyle(
                         fontFamily: 'Monospace',
                         fontWeight: FontWeight.bold,
                         fontSize: 12,
+                        color: palette.textPrimary,
                       ),
                     ),
                   ),
@@ -90,21 +93,25 @@ class _NotificationSettingsSectionState
                   Icon(
                     _isExpanded ? Icons.expand_less : Icons.expand_more,
                     size: 20,
+                    color: palette.textSecondary,
                   ),
                 ],
               ),
             ),
           ),
           if (_isExpanded) ...[
-            const Divider(height: 1),
+            Divider(height: 1, color: palette.border),
             Padding(
               padding: const EdgeInsets.all(14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                  Text(
                     '※未完了イベントが存在する場合のみ、基準日の指定営業日前に通知を発火します（完了時は自動キャンセル）。',
-                    style: TextStyle(fontSize: 11, color: Colors.grey),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: palette.textSecondary,
+                    ),
                   ),
                   const SizedBox(height: 10),
                   ...targetRuleIds.map((ruleId) {
@@ -119,11 +126,12 @@ class _NotificationSettingsSectionState
                         vertical: 8,
                       ),
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(8),
+                        color: palette.background,
+                        borderRadius: BorderRadius.circular(10),
                         border: Border.all(
                           color: rule.isEnabled
-                              ? AppColors.flightOrange.withValues(alpha: 0.4)
-                              : AppColors.borderNavy,
+                              ? AppColors.flightOrange.withValues(alpha: 0.5)
+                              : palette.border,
                         ),
                       ),
                       child: Column(
@@ -134,9 +142,10 @@ class _NotificationSettingsSectionState
                               Expanded(
                                 child: Text(
                                   rule.moduleTitle,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.bold,
+                                    color: palette.textPrimary,
                                   ),
                                 ),
                               ),
@@ -164,9 +173,12 @@ class _NotificationSettingsSectionState
                             const SizedBox(height: 6),
                             Row(
                               children: [
-                                const Text(
+                                Text(
                                   '通知開始: 基準日の',
-                                  style: TextStyle(fontSize: 11),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: palette.textSecondary,
+                                  ),
                                 ),
                                 IconButton(
                                   visualDensity: VisualDensity.compact,
@@ -210,10 +222,10 @@ class _NotificationSettingsSectionState
                                 const Spacer(),
                                 Text(
                                   '時刻: $timeStr',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontFamily: 'Monospace',
                                     fontSize: 11,
-                                    color: Colors.grey,
+                                    color: palette.textSecondary,
                                   ),
                                 ),
                               ],

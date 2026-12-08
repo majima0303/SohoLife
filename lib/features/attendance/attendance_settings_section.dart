@@ -1,11 +1,12 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_theme.dart';
+import '../../core/widgets/soho_responsive_widgets.dart';
+import '../settings/settings_provider.dart';
 import 'attendance_model.dart';
 import 'attendance_provider.dart';
-import '../settings/settings_provider.dart';
 
 /// ⚙️ 勤怠専用設定UIセクション（設定画面の動的アコーディオン挿入用）
 class AttendanceSettingsSection extends ConsumerStatefulWidget {
@@ -33,6 +34,14 @@ class _AttendanceSettingsSectionState
     super.dispose();
   }
 
+  BoxDecoration _buildInputDecoration(AppThemePalette palette) {
+    return BoxDecoration(
+      color: palette.background,
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: palette.border, width: 1.2),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(attendanceSettingsProvider);
@@ -40,49 +49,41 @@ class _AttendanceSettingsSectionState
     final themeMode = ref.watch(settingsProvider.select((s) => s.themeMode));
     final palette = AppThemePalette.of(context, themeMode);
 
+    final labelStyle = TextStyle(
+      color: palette.textSecondary,
+      fontSize: 12,
+      fontFamily: 'Monospace',
+      fontWeight: FontWeight.w600,
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // 1. 自動採番キープレフィックス
-        Text(
-          '自動採番キープレフィックス',
-          style: TextStyle(
-            color: palette.textSecondary,
-            fontSize: 12,
-            fontFamily: 'Monospace',
-            fontWeight: FontWeight.w600,
-          ),
-        ),
+        Text('自動採番キープレフィックス', style: labelStyle),
         const SizedBox(height: 6),
         CupertinoTextField(
           controller: _prefixController,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          placeholder: '例: ATT',
+          placeholderStyle: TextStyle(
+            color: palette.textSecondary.withValues(alpha: 0.7),
+            fontSize: 13,
+          ),
           style: TextStyle(
             color: palette.textPrimary,
             fontSize: 14,
+            fontWeight: FontWeight.w600,
             fontFamily: 'Monospace',
           ),
-          decoration: BoxDecoration(
-            color: palette.background.withOpacity(0.5),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: palette.border),
-          ),
+          decoration: _buildInputDecoration(palette),
           onChanged: (val) {
             notifier.updateAutoPrefix(val);
           },
         ),
         const SizedBox(height: 16),
-
         // 2. 時間計算・丸め単位設定 (0.1h vs 0.5h)
-        Text(
-          '時間計算・端数丸め単位設定',
-          style: TextStyle(
-            color: palette.textSecondary,
-            fontSize: 12,
-            fontFamily: 'Monospace',
-            fontWeight: FontWeight.w600,
-          ),
-        ),
+        Text('時間計算・端数丸め単位設定', style: labelStyle),
         const SizedBox(height: 6),
         SizedBox(
           width: double.infinity,
@@ -92,7 +93,10 @@ class _AttendanceSettingsSectionState
                 value: unit,
                 label: Text(
                   unit.label,
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
                 icon: const Icon(Icons.access_time_rounded, size: 16),
               );
@@ -110,12 +114,7 @@ class _AttendanceSettingsSectionState
         // 3. 標準出勤シフト時間
         Text(
           '標準シフト実労働時間: ${settings.defaultShiftHours.toStringAsFixed(1)} 時間',
-          style: TextStyle(
-            color: palette.textSecondary,
-            fontSize: 12,
-            fontFamily: 'Monospace',
-            fontWeight: FontWeight.w600,
-          ),
+          style: labelStyle,
         ),
         const SizedBox(height: 4),
         SliderTheme(
@@ -132,7 +131,8 @@ class _AttendanceSettingsSectionState
             label: '${settings.defaultShiftHours.toStringAsFixed(1)} h',
             onChanged: (val) {
               notifier.updateDefaultShiftHours(
-                  double.parse(val.toStringAsFixed(1)));
+                double.parse(val.toStringAsFixed(1)),
+              );
             },
           ),
         ),
@@ -142,20 +142,15 @@ class _AttendanceSettingsSectionState
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              '工数配分 案件プリセットマスタ',
-              style: TextStyle(
-                color: palette.textSecondary,
-                fontSize: 12,
-                fontFamily: 'Monospace',
-                fontWeight: FontWeight.w600,
-              ),
-            ),
+            Text('工数配分 案件プリセットマスタ', style: labelStyle),
             IconButton(
-              icon: const Icon(Icons.add_circle_outline_rounded,
-                  color: AppColors.flightOrange, size: 20),
+              icon: const Icon(
+                Icons.add_circle_outline_rounded,
+                color: AppColors.flightOrange,
+                size: 20,
+              ),
               onPressed: () {
-                _showTaskPresetEditDialog(context, palette, notifier, null);
+                _showTaskPresetEditSheet(context, palette, notifier, null);
               },
               tooltip: '新規案件プリセット追加',
             ),
@@ -175,23 +170,33 @@ class _AttendanceSettingsSectionState
             children: settings.taskPresets.map((preset) {
               return Container(
                 margin: const EdgeInsets.only(bottom: 6),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
-                  color: palette.background.withOpacity(0.5),
-                  borderRadius: BorderRadius.circular(8),
+                  color: palette.background,
+                  borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: palette.border),
                 ),
                 child: Row(
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
                         color: preset.isBillable
-                            ? AppColors.successGreen.withOpacity(0.2)
-                            : palette.border,
+                            ? AppColors.successGreen.withValues(alpha: 0.18)
+                            : palette.textSecondary.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(4),
+                        border: Border.all(
+                          color: preset.isBillable
+                              ? AppColors.successGreen.withValues(alpha: 0.5)
+                              : palette.border,
+                          width: 0.8,
+                        ),
                       ),
                       child: Text(
                         preset.isBillable ? '課金対象' : '非課金',
@@ -228,8 +233,12 @@ class _AttendanceSettingsSectionState
                       icon: const Icon(Icons.edit_outlined, size: 16),
                       color: palette.textSecondary,
                       onPressed: () {
-                        _showTaskPresetEditDialog(
-                            context, palette, notifier, preset);
+                        _showTaskPresetEditSheet(
+                          context,
+                          palette,
+                          notifier,
+                          preset,
+                        );
                       },
                     ),
                     IconButton(
@@ -247,20 +256,12 @@ class _AttendanceSettingsSectionState
         const SizedBox(height: 16),
 
         // 5. GPS 職場拠点設定 (GpsPreset)
-        Text(
-          'GPS 自動打刻 職場拠点検知設定',
-          style: TextStyle(
-            color: palette.textSecondary,
-            fontSize: 12,
-            fontFamily: 'Monospace',
-            fontWeight: FontWeight.w600,
-          ),
-        ),
+        Text('GPS 自動打刻 職場拠点検知設定', style: labelStyle),
         const SizedBox(height: 6),
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: palette.background.withOpacity(0.5),
+            color: palette.background,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(color: palette.border),
           ),
@@ -269,8 +270,11 @@ class _AttendanceSettingsSectionState
             children: [
               Row(
                 children: [
-                  const Icon(Icons.my_location_rounded,
-                      color: AppColors.flightOrange, size: 18),
+                  const Icon(
+                    Icons.my_location_rounded,
+                    color: AppColors.flightOrange,
+                    size: 18,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -302,8 +306,12 @@ class _AttendanceSettingsSectionState
                 width: double.infinity,
                 child: OutlinedButton.icon(
                   onPressed: () {
-                    _showGpsPresetDialog(
-                        context, palette, notifier, settings.gpsLocation);
+                    _showGpsPresetSheet(
+                      context,
+                      palette,
+                      notifier,
+                      settings.gpsLocation,
+                    );
                   },
                   icon: const Icon(Icons.pin_drop_rounded, size: 16),
                   label: Text(
@@ -323,243 +331,312 @@ class _AttendanceSettingsSectionState
     );
   }
 
-  void _showTaskPresetEditDialog(
+  void _showTaskPresetEditSheet(
     BuildContext context,
     AppThemePalette palette,
     AttendanceSettingsNotifier notifier,
     TaskPreset? existingPreset,
   ) {
     final isEditing = existingPreset != null;
-    final nameController =
-        TextEditingController(text: existingPreset?.name ?? '');
+    final nameController = TextEditingController(
+      text: existingPreset?.name ?? '',
+    );
     final idController = TextEditingController(
-        text: existingPreset?.id ??
-            'TP-${DateTime.now().millisecondsSinceEpoch.toString().substring(8)}');
+      text:
+          existingPreset?.id ??
+          'TP-${DateTime.now().millisecondsSinceEpoch.toString().substring(8)}',
+    );
     bool isBillable = existingPreset?.isBillable ?? true;
 
-    showDialog(
+    showSohoAdaptiveSheet<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          backgroundColor: palette.card,
-          title: Text(
-            isEditing ? '案件プリセット編集' : '新規案件プリセット追加',
-            style: TextStyle(color: palette.textPrimary, fontSize: 16),
-          ),
-          content: Column(
+      palette: palette,
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (sheetCtx, setSheetState) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Text(
+                isEditing ? '案件プリセット編集' : '新規案件プリセット追加',
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 14),
               CupertinoTextField(
                 controller: idController,
                 enabled: !isEditing,
                 placeholder: '識別ID (例: TP-01)',
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 13,
-                    fontFamily: 'Monospace'),
-                decoration: BoxDecoration(
-                  color: palette.background.withOpacity(0.5),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: palette.border),
+                placeholderStyle: TextStyle(
+                  color: palette.textSecondary.withValues(alpha: 0.7),
+                  fontSize: 13,
                 ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 13,
+                  fontFamily: 'Monospace',
+                ),
+                decoration: _buildInputDecoration(palette),
               ),
               const SizedBox(height: 10),
               CupertinoTextField(
                 controller: nameController,
                 placeholder: '案件名 / 業務名 (例: 受託システム開発)',
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                style: TextStyle(color: palette.textPrimary, fontSize: 14),
-                decoration: BoxDecoration(
-                  color: palette.background.withOpacity(0.5),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: palette.border),
+                placeholderStyle: TextStyle(
+                  color: palette.textSecondary.withValues(alpha: 0.7),
+                  fontSize: 13,
                 ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+                decoration: _buildInputDecoration(palette),
               ),
               const SizedBox(height: 12),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text('請求・課金対象フラグ',
-                      style:
-                          TextStyle(color: palette.textPrimary, fontSize: 13)),
+                  Text(
+                    '請求・課金対象フラグ',
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                   CupertinoSwitch(
                     value: isBillable,
-                    activeColor: AppColors.flightOrange,
+                    activeTrackColor: AppColors.flightOrange,
                     onChanged: (val) {
-                      setDialogState(() {
+                      setSheetState(() {
                         isBillable = val;
                       });
                     },
                   ),
                 ],
               ),
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(sheetCtx),
+                    child: Text(
+                      'キャンセル',
+                      style: TextStyle(color: palette.textSecondary),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton(
+                    onPressed: () {
+                      final name = nameController.text.trim();
+                      final id = idController.text.trim();
+                      if (name.isNotEmpty && id.isNotEmpty) {
+                        final preset = TaskPreset(
+                          id: id,
+                          name: name,
+                          isBillable: isBillable,
+                        );
+                        if (isEditing) {
+                          notifier.updateTaskPreset(preset);
+                        } else {
+                          notifier.addTaskPreset(preset);
+                        }
+                        Navigator.pop(sheetCtx);
+                      }
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.flightOrange,
+                      foregroundColor: Colors.white,
+                    ),
+                    child: const Text('保存'),
+                  ),
+                ],
+              ),
             ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text('キャンセル',
-                  style: TextStyle(color: palette.textSecondary)),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                final name = nameController.text.trim();
-                final id = idController.text.trim();
-                if (name.isNotEmpty && id.isNotEmpty) {
-                  final preset = TaskPreset(
-                    id: id,
-                    name: name,
-                    isBillable: isBillable,
-                  );
-                  if (isEditing) {
-                    notifier.updateTaskPreset(preset);
-                  } else {
-                    notifier.addTaskPreset(preset);
-                  }
-                  Navigator.pop(ctx);
-                }
-              },
-              style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.flightOrange),
-              child: const Text('保存', style: TextStyle(color: Colors.white)),
-            ),
-          ],
         ),
       ),
     );
   }
 
-  void _showGpsPresetDialog(
+  void _showGpsPresetSheet(
     BuildContext context,
     AppThemePalette palette,
     AttendanceSettingsNotifier notifier,
     GpsPreset? existingGps,
   ) {
-    final nameController =
-        TextEditingController(text: existingGps?.name ?? '自宅オフィス');
+    final nameController = TextEditingController(
+      text: existingGps?.name ?? '自宅オフィス',
+    );
     final latController = TextEditingController(
-        text: (existingGps?.latitude ?? 35.681237).toStringAsFixed(6));
+      text: (existingGps?.latitude ?? 35.681237).toStringAsFixed(6),
+    );
     final lngController = TextEditingController(
-        text: (existingGps?.longitude ?? 139.767125).toStringAsFixed(6));
+      text: (existingGps?.longitude ?? 139.767125).toStringAsFixed(6),
+    );
     final radiusController = TextEditingController(
-        text: (existingGps?.radiusMeters ?? 100.0).toStringAsFixed(0));
+      text: (existingGps?.radiusMeters ?? 100.0).toStringAsFixed(0),
+    );
 
-    showDialog(
+    showSohoAdaptiveSheet<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: palette.card,
-        title: Text('GPS 職場拠点設定',
-            style: TextStyle(color: palette.textPrimary, fontSize: 16)),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CupertinoTextField(
-                controller: nameController,
-                placeholder: '拠点名 (例: 東京メインオフィス)',
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                style: TextStyle(color: palette.textPrimary, fontSize: 14),
-                decoration: BoxDecoration(
-                  color: palette.background.withOpacity(0.5),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: palette.border),
-                ),
+      palette: palette,
+      builder: (sheetCtx) => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'GPS 職場拠点設定',
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
               ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: CupertinoTextField(
-                      controller: latController,
-                      placeholder: '緯度 (Latitude)',
-                      keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 10),
-                      style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 12,
-                          fontFamily: 'Monospace'),
-                      decoration: BoxDecoration(
-                        color: palette.background.withOpacity(0.5),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: palette.border),
-                      ),
+            ),
+            const SizedBox(height: 14),
+            CupertinoTextField(
+              controller: nameController,
+              placeholder: '拠点名 (例: 東京メインオフィス)',
+              placeholderStyle: TextStyle(
+                color: palette.textSecondary.withValues(alpha: 0.7),
+                fontSize: 13,
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+              decoration: _buildInputDecoration(palette),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: CupertinoTextField(
+                    controller: latController,
+                    placeholder: '緯度 (Latitude)',
+                    placeholderStyle: TextStyle(
+                      color: palette.textSecondary.withValues(alpha: 0.7),
+                      fontSize: 12,
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: CupertinoTextField(
-                      controller: lngController,
-                      placeholder: '経度 (Longitude)',
-                      keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 10),
-                      style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 12,
-                          fontFamily: 'Monospace'),
-                      decoration: BoxDecoration(
-                        color: palette.background.withOpacity(0.5),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: palette.border),
-                      ),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
                     ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 12,
+                      fontFamily: 'Monospace',
+                    ),
+                    decoration: _buildInputDecoration(palette),
                   ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              CupertinoTextField(
-                controller: radiusController,
-                placeholder: '自動検知半径 (メートル, 例: 100)',
-                keyboardType: TextInputType.number,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 13,
-                    fontFamily: 'Monospace'),
-                decoration: BoxDecoration(
-                  color: palette.background.withOpacity(0.5),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: palette.border),
                 ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: CupertinoTextField(
+                    controller: lngController,
+                    placeholder: '経度 (Longitude)',
+                    placeholderStyle: TextStyle(
+                      color: palette.textSecondary.withValues(alpha: 0.7),
+                      fontSize: 12,
+                    ),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 12,
+                      fontFamily: 'Monospace',
+                    ),
+                    decoration: _buildInputDecoration(palette),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            CupertinoTextField(
+              controller: radiusController,
+              placeholder: '自動検知半径 (メートル, 例: 100)',
+              placeholderStyle: TextStyle(
+                color: palette.textSecondary.withValues(alpha: 0.7),
+                fontSize: 13,
               ),
-            ],
-          ),
+              keyboardType: TextInputType.number,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 13,
+                fontFamily: 'Monospace',
+              ),
+              decoration: _buildInputDecoration(palette),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.pop(sheetCtx),
+                  child: Text(
+                    'キャンセル',
+                    style: TextStyle(color: palette.textSecondary),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton(
+                  onPressed: () {
+                    final name = nameController.text.trim();
+                    final lat =
+                        double.tryParse(latController.text) ?? 35.681237;
+                    final lng =
+                        double.tryParse(lngController.text) ?? 139.767125;
+                    final radius =
+                        double.tryParse(radiusController.text) ?? 100.0;
+                    if (name.isNotEmpty) {
+                      notifier.updateGpsLocation(
+                        GpsPreset(
+                          name: name,
+                          latitude: lat,
+                          longitude: lng,
+                          radiusMeters: radius,
+                        ),
+                      );
+                      Navigator.pop(sheetCtx);
+                    }
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.flightOrange,
+                    foregroundColor: Colors.white,
+                  ),
+                  child: const Text('設定保存'),
+                ),
+              ],
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text('キャンセル', style: TextStyle(color: palette.textSecondary)),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              final name = nameController.text.trim();
-              final lat = double.tryParse(latController.text) ?? 35.681237;
-              final lng = double.tryParse(lngController.text) ?? 139.767125;
-              final radius =
-                  double.tryParse(radiusController.text) ?? 100.0;
-              if (name.isNotEmpty) {
-                notifier.updateGpsLocation(GpsPreset(
-                  name: name,
-                  latitude: lat,
-                  longitude: lng,
-                  radiusMeters: radius,
-                ));
-                Navigator.pop(ctx);
-              }
-            },
-            style:
-                ElevatedButton.styleFrom(backgroundColor: AppColors.flightOrange),
-            child: const Text('設定保存', style: TextStyle(color: Colors.white)),
-          ),
-        ],
       ),
     );
   }

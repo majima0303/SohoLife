@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/date_symbol_data_local.dart';
+
 import 'core/services/notification_service.dart';
-import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
+import 'core/utils/responsive_helper.dart';
 import 'features/home/home_page.dart';
 import 'features/settings/settings_provider.dart';
 
@@ -19,11 +20,7 @@ void main() async {
   final notificationService = NotificationService();
   await notificationService.initialize();
 
-  runApp(
-    const ProviderScope(
-      child: SohoLifeApp(),
-    ),
-  );
+  runApp(const ProviderScope(child: SohoLifeApp()));
 }
 
 /// ✈️ SOHO LIFE コックピットメインアプリケーション
@@ -34,15 +31,32 @@ class SohoLifeApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // 共通設定プロバイダーからテーマ設定を取得
     final settings = ref.watch(settingsProvider);
+    // OSのシステム明暗モード変化（回転・折り畳み展開・OS設定変更）をリアルタイム監視
+    final platformBrightness = MediaQuery.platformBrightnessOf(context);
+    final resolvedTheme = AppTheme.buildTheme(
+      settings.themeMode,
+      brightness: platformBrightness,
+    );
 
     return MaterialApp(
       title: 'SOHO LIFE',
       debugShowCheckedModeBanner: false,
-      
-      // 4パターンテーマ（Navy, OLED, Slate, Light）の動的適用
-      theme: AppTheme.buildTheme(settings.themeMode),
-      darkTheme: AppTheme.buildTheme(settings.themeMode),
+
+      // 5パターンテーマ（System, Navy, OLED, Slate, Light）の動的適用
+      theme: resolvedTheme,
+      darkTheme: resolvedTheme,
       themeMode: ThemeMode.system,
+
+      // 📐 OSアクセシビリティ文字サイズのクランプガード（0.85〜1.30倍に制限してUI破綻を防止）
+      builder: (BuildContext context, Widget? child) {
+        final mediaQuery = MediaQuery.of(context);
+        return MediaQuery(
+          data: mediaQuery.copyWith(
+            textScaler: ResponsiveHelper.clampTextScaler(context),
+          ),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
 
       // 🌐 多言語・端末言語地域ローカライズ設定（使用端末の設定に自動同調）
       localizationsDelegates: const [

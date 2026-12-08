@@ -14,14 +14,20 @@ class DataManagementSection extends ConsumerWidget {
   Future<void> _showRestoreDialog(
     BuildContext context,
     SettingsNotifier notifier,
+    AppThemePalette palette,
   ) async {
     final jsonController = TextEditingController();
     final rawJson = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text(
+        backgroundColor: palette.card,
+        title: Text(
           '📥 統合バックアップからリストア',
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.bold,
+            color: palette.textPrimary,
+          ),
         ),
         content: SizedBox(
           width: double.maxFinite,
@@ -29,9 +35,9 @@ class DataManagementSection extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 '出力済みの統合JSONバックアップ内容を貼り付けて復元を実行します。',
-                style: TextStyle(fontSize: 12),
+                style: TextStyle(fontSize: 12, color: palette.textSecondary),
               ),
               const SizedBox(height: 8),
               Align(
@@ -53,10 +59,26 @@ class DataManagementSection extends ConsumerWidget {
               TextField(
                 controller: jsonController,
                 maxLines: 6,
-                style: const TextStyle(fontFamily: 'Monospace', fontSize: 11),
-                decoration: const InputDecoration(
+                style: TextStyle(
+                  fontFamily: 'Monospace',
+                  fontSize: 11,
+                  color: palette.textPrimary,
+                ),
+                decoration: InputDecoration(
                   hintText: '{"schemaVersion": "5.0", ...}',
-                  border: OutlineInputBorder(),
+                  hintStyle: TextStyle(
+                    color: palette.textSecondary.withValues(alpha: 0.7),
+                  ),
+                  filled: true,
+                  fillColor: palette.background,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(color: palette.border, width: 1.2),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(color: palette.border, width: 1.2),
+                  ),
                 ),
               ),
             ],
@@ -81,7 +103,6 @@ class DataManagementSection extends ConsumerWidget {
     jsonController.dispose();
 
     if (rawJson == null || rawJson.isEmpty || !context.mounted) return;
-
     // 先祖返り（Degradation）事前チェック
     final check = notifier.checkBackupDegradation(rawJson);
     if (!check.isValid) {
@@ -123,9 +144,15 @@ class DataManagementSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
+    final palette = AppThemePalette.of(context, settings.themeMode);
     final isAdmin = settings.userRole == UserRole.admin;
 
     return Card(
+      color: palette.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: palette.border, width: 1.0),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -156,14 +183,18 @@ class DataManagementSection extends ConsumerWidget {
                 ),
               ),
             ],
-            const Text(
+            Text(
               '🗑️ 論理削除済みデータ (ゴミ箱) の管理',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 13,
+                color: palette.textPrimary,
+              ),
             ),
             const SizedBox(height: 4),
-            const Text(
+            Text(
               '削除操作されたレコードは論理削除マークが付き安全に保持されています。完全消去する場合はゴミ箱を空にしてください。',
-              style: TextStyle(fontSize: 11, color: Colors.grey),
+              style: TextStyle(fontSize: 11, color: palette.textSecondary),
             ),
             const SizedBox(height: 10),
             FutureBuilder<int>(
@@ -175,9 +206,10 @@ class DataManagementSection extends ConsumerWidget {
                   children: [
                     Text(
                       '保管中の削除レコード: $deletedCount 件',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontFamily: 'Monospace',
                         fontSize: 12,
+                        color: palette.textPrimary,
                       ),
                     ),
                     OutlinedButton.icon(
@@ -221,15 +253,19 @@ class DataManagementSection extends ConsumerWidget {
                 );
               },
             ),
-            const Divider(height: 24),
-            const Text(
+            Divider(height: 24, color: palette.border),
+            Text(
               '📦 統合データバックアップ ＆ 復元 (9-Vault)',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 13,
+                color: palette.textPrimary,
+              ),
             ),
             const SizedBox(height: 4),
-            const Text(
+            Text(
               '9つのVault領域および印影・証憑バイナリを1つの統合JSONとして入出力します。',
-              style: TextStyle(fontSize: 11, color: Colors.grey),
+              style: TextStyle(fontSize: 11, color: palette.textSecondary),
             ),
             const SizedBox(height: 12),
             Row(
@@ -261,7 +297,7 @@ class DataManagementSection extends ConsumerWidget {
                     label: const Text('リストア', style: TextStyle(fontSize: 12)),
                     onPressed: !isAdmin
                         ? null
-                        : () => _showRestoreDialog(context, notifier),
+                        : () => _showRestoreDialog(context, notifier, palette),
                   ),
                 ),
                 const SizedBox(width: 8),

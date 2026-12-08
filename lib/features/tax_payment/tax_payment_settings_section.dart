@@ -22,7 +22,7 @@ class _TaxPaymentSettingsSectionState
   @override
   Widget build(BuildContext context) {
     final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.fromMode(appSettings.themeMode);
+    final palette = AppThemePalette.of(context, appSettings.themeMode);
     final taxState = ref.watch(taxPaymentProvider);
     final settings = taxState.settings;
     final notifier = ref.read(taxPaymentProvider.notifier);
@@ -31,16 +31,16 @@ class _TaxPaymentSettingsSectionState
     return Card(
       color: palette.card,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         side: BorderSide(
           color: _isExpanded ? AppColors.flightOrange : palette.border,
-          width: _isExpanded ? 1.2 : 1.0,
+          width: _isExpanded ? 1.4 : 1.0,
         ),
       ),
       child: Column(
         children: [
           InkWell(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
             onTap: () => setState(() => _isExpanded = !_isExpanded),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -73,7 +73,7 @@ class _TaxPaymentSettingsSectionState
             ),
           ),
           if (_isExpanded) ...[
-            const Divider(height: 1),
+            Divider(height: 1, color: palette.border),
             Padding(
               padding: const EdgeInsets.all(14),
               child: Column(
@@ -82,16 +82,20 @@ class _TaxPaymentSettingsSectionState
                   if (isCorporate) ...[
                     SwitchListTile.adaptive(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text(
+                      title: Text(
                         '源泉所得税 納期の特例（年2回納付）',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
+                          color: palette.textPrimary,
                         ),
                       ),
-                      subtitle: const Text(
+                      subtitle: Text(
                         'ON: 7/10・翌1/20 ／ OFF: 毎月翌月10日納付',
-                        style: TextStyle(fontSize: 11),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: palette.textSecondary,
+                        ),
                       ),
                       value: settings.isSpecialWithholdingProvision,
                       activeTrackColor: AppColors.flightOrange,
@@ -99,8 +103,9 @@ class _TaxPaymentSettingsSectionState
                         settings.copyWith(isSpecialWithholdingProvision: v),
                       ),
                     ),
-                    const Divider(),
+                    Divider(color: palette.border),
                     _NumberTile(
+                      palette: palette,
                       label: '法人住民税 均等割年額（円）',
                       value: settings.corporateEqualizationTax.round(),
                       onChanged: (v) => notifier.updateSettings(
@@ -112,15 +117,22 @@ class _TaxPaymentSettingsSectionState
                   ] else ...[
                     ListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text(
+                      title: Text(
                         '青色申告特別控除額',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
+                          color: palette.textPrimary,
                         ),
                       ),
                       trailing: DropdownButton<int>(
                         value: settings.personalBlueReturnDeduction.round(),
+                        dropdownColor: palette.card,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: palette.textPrimary,
+                        ),
                         items: const [
                           DropdownMenuItem(value: 650000, child: Text('65万円')),
                           DropdownMenuItem(value: 550000, child: Text('55万円')),
@@ -139,22 +151,32 @@ class _TaxPaymentSettingsSectionState
                       ),
                     ),
                   ],
-                  const Divider(),
+                  Divider(color: palette.border),
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text(
+                    title: Text(
                       '消費税 簡易課税みなし仕入率',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
+                        color: palette.textPrimary,
                       ),
                     ),
-                    subtitle: const Text(
+                    subtitle: Text(
                       '第5種サービス業・IT開発: 50% ／ 第4種: 60%',
-                      style: TextStyle(fontSize: 11),
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: palette.textSecondary,
+                      ),
                     ),
                     trailing: DropdownButton<int>(
                       value: settings.simplifiedConsumptionRatio.round(),
+                      dropdownColor: palette.card,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: palette.textPrimary,
+                      ),
                       items: const [
                         DropdownMenuItem(value: 90, child: Text('第1種 90%')),
                         DropdownMenuItem(value: 80, child: Text('第2種 80%')),
@@ -185,11 +207,13 @@ class _TaxPaymentSettingsSectionState
 }
 
 class _NumberTile extends StatelessWidget {
+  final AppThemePalette palette;
   final String label;
   final int value;
   final ValueChanged<int> onChanged;
 
   const _NumberTile({
+    required this.palette,
     required this.label,
     required this.value,
     required this.onChanged,
@@ -201,12 +225,22 @@ class _NumberTile extends StatelessWidget {
       contentPadding: EdgeInsets.zero,
       title: Text(
         label,
-        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.bold,
+          color: palette.textPrimary,
+        ),
       ),
       trailing: DropdownButton<int>(
         value: const [70000, 71000, 72000, 75000, 80000].contains(value)
             ? value
             : 70000,
+        dropdownColor: palette.card,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.bold,
+          color: palette.textPrimary,
+        ),
         items: const [
           DropdownMenuItem(value: 70000, child: Text('¥70,000（標準）')),
           DropdownMenuItem(value: 71000, child: Text('¥71,000')),

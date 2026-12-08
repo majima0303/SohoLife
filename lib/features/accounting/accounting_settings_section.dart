@@ -2,10 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
-import '../../core/models/base_record.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_theme.dart';
 import '../../core/utils/currency_formatter.dart';
+import '../../core/widgets/soho_responsive_widgets.dart';
 import '../settings/settings_provider.dart';
 import 'accounting_model.dart';
 import 'accounting_provider.dart';
@@ -60,11 +59,39 @@ class _AccountingSettingsSectionState
   double _parse(TextEditingController c) =>
       double.tryParse(c.text.trim()) ?? 0.0;
 
+  InputDecoration _buildInputDecoration(
+    AppThemePalette palette, {
+    String? labelText,
+    String? hintText,
+  }) {
+    return InputDecoration(
+      labelText: labelText,
+      labelStyle: TextStyle(color: palette.textSecondary, fontSize: 11),
+      hintText: hintText,
+      hintStyle: TextStyle(color: palette.textSecondary.withValues(alpha: 0.7)),
+      isDense: true,
+      filled: true,
+      fillColor: palette.background,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: palette.border, width: 1.2),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: palette.border, width: 1.2),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: AppColors.flightOrange, width: 1.6),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final palette = AppThemePalette.fromMode(
-      ref.watch(settingsProvider.select((s) => s.themeMode)),
-    );
+    final themeMode = ref.watch(settingsProvider.select((s) => s.themeMode));
+    final palette = AppThemePalette.of(context, themeMode);
     final invoiceNumber = ref.watch(
       settingsProvider.select((s) => s.invoiceNumber),
     );
@@ -87,6 +114,7 @@ class _AccountingSettingsSectionState
     final isEffectiveTaxExcluded = accSettings.isEffectiveTaxExcluded(
       invoiceNumber,
     );
+
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.all(14),
@@ -98,7 +126,6 @@ class _AccountingSettingsSectionState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // ヘッダー
           Row(
             children: [
               const Icon(
@@ -124,9 +151,9 @@ class _AccountingSettingsSectionState
                 : '決算月: 毎年 12月固定（個人事業主・暦年基準）',
             style: TextStyle(color: palette.textSecondary, fontSize: 11),
           ),
-          const Divider(height: 20),
+          Divider(height: 20, color: palette.border),
 
-          // 1. 消費税課税区分 ＆ 税込・税抜経理方式（案A）
+          // 1. 消費税課税区分 ＆ 税込・税抜経理方式
           Text(
             '1. 消費税課税区分 ＆ 経理方式（インボイス登録連動）',
             style: TextStyle(
@@ -149,15 +176,20 @@ class _AccountingSettingsSectionState
           DropdownButtonFormField<TaxableBusinessType>(
             key: ValueKey('taxable_${accSettings.taxableType.code}'),
             initialValue: accSettings.taxableType,
-            decoration: const InputDecoration(
-              labelText: '消費税の課税区分',
-              isDense: true,
-            ),
+            dropdownColor: palette.card,
+            style: TextStyle(color: palette.textPrimary, fontSize: 12),
+            decoration: _buildInputDecoration(palette, labelText: '消費税の課税区分'),
             items: TaxableBusinessType.values
                 .map(
                   (t) => DropdownMenuItem(
                     value: t,
-                    child: Text(t.label, style: const TextStyle(fontSize: 12)),
+                    child: Text(
+                      t.label,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: palette.textPrimary,
+                      ),
+                    ),
                   ),
                 )
                 .toList(),
@@ -173,15 +205,20 @@ class _AccountingSettingsSectionState
           DropdownButtonFormField<TaxAccountingMethod>(
             key: ValueKey('method_${accSettings.taxAccountingMethod.code}'),
             initialValue: accSettings.taxAccountingMethod,
-            decoration: const InputDecoration(
-              labelText: '消費税の経理方式',
-              isDense: true,
-            ),
+            dropdownColor: palette.card,
+            style: TextStyle(color: palette.textPrimary, fontSize: 12),
+            decoration: _buildInputDecoration(palette, labelText: '消費税の経理方式'),
             items: TaxAccountingMethod.values
                 .map(
                   (m) => DropdownMenuItem(
                     value: m,
-                    child: Text(m.label, style: const TextStyle(fontSize: 12)),
+                    child: Text(
+                      m.label,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: palette.textPrimary,
+                      ),
+                    ),
                   ),
                 )
                 .toList(),
@@ -193,8 +230,8 @@ class _AccountingSettingsSectionState
               }
             },
           ),
-          const Divider(height: 24),
-          // 2. 主要BS科目の期首残高設定（2列表示：資産サイド vs 負債・純資産サイド）
+          Divider(height: 24, color: palette.border),
+          // 2. 主要BS科目の期首残高設定（2列表示）
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -246,11 +283,9 @@ class _AccountingSettingsSectionState
           ),
           const SizedBox(height: 10),
 
-          // 2列グリッド（左：資産の部 ／ 右：負債・純資産の部）
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 左列：資産の部
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -286,7 +321,6 @@ class _AccountingSettingsSectionState
                 ),
               ),
               const SizedBox(width: 8),
-              // 右列：負債・純資産の部
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -336,7 +370,6 @@ class _AccountingSettingsSectionState
               ),
             ],
           ),
-
           const SizedBox(height: 6),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -399,7 +432,7 @@ class _AccountingSettingsSectionState
               ),
             ),
           ],
-          const Divider(height: 24),
+          Divider(height: 24, color: palette.border),
           // 3. 確定済み年度ロック管理 ＆ 監査ログ
           Text(
             '3. 確定済み年度ロック管理 ＆ 監査ログ',
@@ -433,7 +466,7 @@ class _AccountingSettingsSectionState
                     ),
                     if (isAdmin)
                       TextButton(
-                        onPressed: () => _showReopenDialog(y),
+                        onPressed: () => _showReopenSheet(palette, y),
                         child: const Text(
                           'ロック解除（再オープン）',
                           style: TextStyle(
@@ -490,14 +523,7 @@ class _AccountingSettingsSectionState
         enabled: enabled,
         keyboardType: TextInputType.number,
         onChanged: (_) => setState(() {}),
-        decoration: InputDecoration(
-          labelText: label,
-          labelStyle: const TextStyle(fontSize: 11),
-          isDense: true,
-          filled: true,
-          fillColor: palette.background,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-        ),
+        decoration: _buildInputDecoration(palette, labelText: label),
         style: TextStyle(
           color: enabled ? palette.textPrimary : palette.textSecondary,
           fontSize: 12,
@@ -507,49 +533,67 @@ class _AccountingSettingsSectionState
     );
   }
 
-  Future<void> _showReopenDialog(int fiscalYear) async {
+  Future<void> _showReopenSheet(AppThemePalette palette, int fiscalYear) async {
     final reasonCtrl = TextEditingController();
-    final ok = await showDialog<bool>(
+    final ok = await showSohoAdaptiveSheet<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('$fiscalYear年度 ロック解除（再オープン）'),
-        content: Column(
+      palette: palette,
+      builder: (sheetCtx) => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+        child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              '税理士指摘や決算修正のため確定ロックを解除します。解除理由は監査ログへ不可逆記録されます。',
-              style: TextStyle(fontSize: 11),
+            Text(
+              '$fiscalYear年度 ロック解除（再オープン）',
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 15,
+                fontWeight: FontWeight.bold,
+              ),
             ),
             const SizedBox(height: 10),
+            Text(
+              '税理士指摘や決算修正のため確定ロックを解除します。解除理由は監査ログへ不可逆記録されます。',
+              style: TextStyle(fontSize: 11.5, color: palette.textSecondary),
+            ),
+            const SizedBox(height: 12),
             TextField(
               controller: reasonCtrl,
-              decoration: const InputDecoration(
+              decoration: _buildInputDecoration(
+                palette,
                 labelText: '解除理由（必須）*',
                 hintText: '例: 税理士確認による減価償却費の修正',
-                isDense: true,
               ),
-              style: const TextStyle(fontSize: 12),
+              style: TextStyle(fontSize: 12, color: palette.textPrimary),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.pop(sheetCtx, false),
+                  child: Text(
+                    'キャンセル',
+                    style: TextStyle(color: palette.textSecondary),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.flightOrange,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () {
+                    if (reasonCtrl.text.trim().isEmpty) return;
+                    Navigator.pop(sheetCtx, true);
+                  },
+                  child: const Text('解除を実行'),
+                ),
+              ],
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('キャンセル'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.flightOrange,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () {
-              if (reasonCtrl.text.trim().isEmpty) return;
-              Navigator.pop(ctx, true);
-            },
-            child: const Text('解除を実行'),
-          ),
-        ],
       ),
     );
 

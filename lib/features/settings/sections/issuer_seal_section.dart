@@ -76,24 +76,60 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
     }
   }
 
+  InputDecoration _buildInputDecoration(
+    AppThemePalette palette, {
+    required String hintText,
+    String? errorText,
+  }) {
+    return InputDecoration(
+      hintText: hintText,
+      hintStyle: TextStyle(color: palette.textSecondary.withValues(alpha: 0.7)),
+      errorText: errorText,
+      filled: true,
+      fillColor: palette.background,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: palette.border, width: 1.2),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: palette.border, width: 1.2),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: AppColors.flightOrange, width: 1.6),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
+    final palette = AppThemePalette.of(context, s.themeMode);
     final hasSeal = s.companySealId != null && s.companySealId!.isNotEmpty;
 
+    final labelStyle = TextStyle(
+      fontSize: 11,
+      fontWeight: FontWeight.w600,
+      fontFamily: 'Monospace',
+      color: palette.textSecondary,
+    );
+
     return Card(
+      color: palette.card,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         side: BorderSide(
-          color: _isExpanded ? AppColors.flightOrange : AppColors.borderNavy,
-          width: _isExpanded ? 1.2 : 1.0,
+          color: _isExpanded ? AppColors.flightOrange : palette.border,
+          width: _isExpanded ? 1.4 : 1.0,
         ),
       ),
       child: Column(
         children: [
           InkWell(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
             onTap: () => setState(() => _isExpanded = !_isExpanded),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -105,13 +141,14 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
                     color: AppColors.flightOrange,
                   ),
                   const SizedBox(width: 8),
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       '帳票発行者情報・自社印影設定',
                       style: TextStyle(
                         fontFamily: 'Monospace',
                         fontWeight: FontWeight.bold,
                         fontSize: 12,
+                        color: palette.textPrimary,
                       ),
                     ),
                   ),
@@ -122,9 +159,15 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
                     ),
                     decoration: BoxDecoration(
                       color: hasSeal
-                          ? AppColors.successGreen.withOpacity(0.18)
-                          : Colors.grey.withOpacity(0.2),
+                          ? AppColors.successGreen.withValues(alpha: 0.18)
+                          : palette.textSecondary.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(4),
+                      border: Border.all(
+                        color: hasSeal
+                            ? AppColors.successGreen.withValues(alpha: 0.5)
+                            : palette.border,
+                        width: 0.8,
+                      ),
                     ),
                     child: Text(
                       hasSeal ? '印影登録済' : '印影未登録',
@@ -132,7 +175,9 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
                         fontFamily: 'Monospace',
                         fontSize: 10,
                         fontWeight: FontWeight.bold,
-                        color: hasSeal ? AppColors.successGreen : Colors.grey,
+                        color: hasSeal
+                            ? AppColors.successGreen
+                            : palette.textSecondary,
                       ),
                     ),
                   ),
@@ -140,37 +185,32 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
                   Icon(
                     _isExpanded ? Icons.expand_less : Icons.expand_more,
                     size: 20,
+                    color: palette.textSecondary,
                   ),
                 ],
               ),
             ),
           ),
           if (_isExpanded) ...[
-            const Divider(height: 1),
+            Divider(height: 1, color: palette.border),
             Padding(
               padding: const EdgeInsets.all(14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    '適格請求書（インボイス登録番号 T+13桁）',
-                    style: TextStyle(fontSize: 11, fontFamily: 'Monospace'),
-                  ),
+                  Text('適格請求書（インボイス登録番号 T+13桁）', style: labelStyle),
                   const SizedBox(height: 4),
                   TextFormField(
                     initialValue: s.invoiceNumber,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontFamily: 'Monospace',
                       fontSize: 13,
+                      color: palette.textPrimary,
+                      fontWeight: FontWeight.w600,
                     ),
-                    decoration: InputDecoration(
+                    decoration: _buildInputDecoration(
+                      palette,
                       hintText: 'T1234567890123',
-                      filled: true,
-                      border: const OutlineInputBorder(),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
-                      ),
                       errorText: s.isValidInvoiceNumber
                           ? null
                           : 'T + 13桁の半角数字で入力してください',
@@ -186,28 +226,19 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              '郵便番号',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontFamily: 'Monospace',
-                              ),
-                            ),
+                            Text('郵便番号', style: labelStyle),
                             const SizedBox(height: 4),
                             TextFormField(
                               initialValue: s.postalCode,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontFamily: 'Monospace',
                                 fontSize: 13,
+                                color: palette.textPrimary,
+                                fontWeight: FontWeight.w600,
                               ),
-                              decoration: const InputDecoration(
+                              decoration: _buildInputDecoration(
+                                palette,
                                 hintText: '100-0001',
-                                filled: true,
-                                border: OutlineInputBorder(),
-                                contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 8,
-                                ),
                               ),
                               onChanged: (val) =>
                                   notifier.updateIssuerDetails(postalCode: val),
@@ -221,28 +252,19 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              '電話番号',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontFamily: 'Monospace',
-                              ),
-                            ),
+                            Text('電話番号', style: labelStyle),
                             const SizedBox(height: 4),
                             TextFormField(
                               initialValue: s.phoneNumber,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontFamily: 'Monospace',
                                 fontSize: 13,
+                                color: palette.textPrimary,
+                                fontWeight: FontWeight.w600,
                               ),
-                              decoration: const InputDecoration(
+                              decoration: _buildInputDecoration(
+                                palette,
                                 hintText: '03-0000-0000',
-                                filled: true,
-                                border: OutlineInputBorder(),
-                                contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 8,
-                                ),
                               ),
                               onChanged: (val) => notifier.updateIssuerDetails(
                                 phoneNumber: val,
@@ -254,56 +276,43 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  const Text(
-                    '所在地（住所）',
-                    style: TextStyle(fontSize: 11, fontFamily: 'Monospace'),
-                  ),
+                  Text('所在地（住所）', style: labelStyle),
                   const SizedBox(height: 4),
                   TextFormField(
                     initialValue: s.address,
-                    style: const TextStyle(fontSize: 13),
-                    decoration: const InputDecoration(
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: palette.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    decoration: _buildInputDecoration(
+                      palette,
                       hintText: '東京都千代田区千代田1-1',
-                      filled: true,
-                      border: OutlineInputBorder(),
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
-                      ),
                     ),
                     onChanged: (val) =>
                         notifier.updateIssuerDetails(address: val),
                   ),
                   const SizedBox(height: 12),
-                  const Text(
-                    '振込先口座情報（請求書印字用）',
-                    style: TextStyle(fontSize: 11, fontFamily: 'Monospace'),
-                  ),
+                  Text('振込先口座情報（請求書印字用）', style: labelStyle),
                   const SizedBox(height: 4),
                   TextFormField(
                     initialValue: s.bankAccountInfo,
                     maxLines: 2,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontFamily: 'Monospace',
                       fontSize: 12,
+                      color: palette.textPrimary,
+                      fontWeight: FontWeight.w600,
                     ),
-                    decoration: const InputDecoration(
+                    decoration: _buildInputDecoration(
+                      palette,
                       hintText: '〇〇銀行 〇〇支店 普通 1234567 カ）ソーホーライフ',
-                      filled: true,
-                      border: OutlineInputBorder(),
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
-                      ),
                     ),
                     onChanged: (val) =>
                         notifier.updateIssuerDetails(bankAccountInfo: val),
                   ),
                   const SizedBox(height: 14),
-                  const Text(
-                    '自社印影（透過PNG推奨 / 未登録時は帳票枠非表示）',
-                    style: TextStyle(fontSize: 11, fontFamily: 'Monospace'),
-                  ),
+                  Text('自社印影（透過PNG推奨 / 未登録時は帳票枠非表示）', style: labelStyle),
                   const SizedBox(height: 8),
                   Row(
                     children: [
@@ -313,7 +322,7 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
                         decoration: BoxDecoration(
                           color: Colors.white,
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: AppColors.borderNavy),
+                          border: Border.all(color: palette.border, width: 1.2),
                         ),
                         child: FutureBuilder<Uint8List?>(
                           future: notifier.loadCurrentCompanySealBytes(),
@@ -324,7 +333,7 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
                                 child: Text(
                                   '未登録',
                                   style: TextStyle(
-                                    color: Colors.grey,
+                                    color: Colors.black54,
                                     fontSize: 10,
                                     fontFamily: 'Monospace',
                                   ),

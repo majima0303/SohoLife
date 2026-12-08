@@ -89,7 +89,6 @@ Future<T?> showSohoAdaptiveSheet<T>({
   Future<bool> Function()? onWillPop,
 }) {
   final bool isCompact = ResponsiveHelper.isCompact(context);
-
   Future<void> handleEscapeKey(BuildContext sheetContext) async {
     if (!isDismissible) {
       return;
@@ -190,7 +189,6 @@ Future<T?> showSohoAdaptiveSheet<T>({
       },
     );
   }
-
   return showGeneralDialog<T>(
     context: context,
     barrierDismissible: isDismissible,
@@ -334,7 +332,6 @@ class SohoAdaptiveRecordTile extends StatefulWidget {
   final bool isDimmed;
   final VoidCallback? onTap;
 
-  static const Color _flightOrange = Color(0xFFF18F01);
   static const double _compactTileBreakpoint = 420.0;
 
   @override
@@ -348,12 +345,12 @@ class _SohoAdaptiveRecordTileState extends State<SohoAdaptiveRecordTile> {
   Widget build(BuildContext context) {
     final AppThemePalette palette = widget.palette;
     final Color borderColor = widget.isSelected
-        ? SohoAdaptiveRecordTile._flightOrange
+        ? AppColors.flightOrange
         : palette.border;
     final double borderWidth = widget.isSelected ? 1.5 : 1.0;
 
     final Color backgroundColor = widget.isSelected
-        ? SohoAdaptiveRecordTile._flightOrange.withValues(alpha: 0.08)
+        ? AppColors.flightOrange.withValues(alpha: 0.08)
         : (_isHovered && widget.onTap != null
               ? palette.textPrimary.withValues(alpha: 0.04)
               : palette.card);
@@ -442,7 +439,7 @@ class _SohoAdaptiveRecordTileState extends State<SohoAdaptiveRecordTile> {
                       ],
                     ),
                   ),
-                  ...widget.tags,
+                  for (final Widget tag in widget.tags) tag,
                 ],
               ),
             ),
@@ -518,7 +515,44 @@ class _SohoAdaptiveRecordTileState extends State<SohoAdaptiveRecordTile> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        // 2. _buildTwoRowLayout の2行目（バッジ押し出し防止）
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                widget.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 14.0,
+                  fontWeight: FontWeight.w600,
+                  color: palette.textPrimary,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12.0),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 200.0),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: Text(
+                  widget.amountText,
+                  style: TextStyle(
+                    fontSize: 18.0,
+                    fontWeight: FontWeight.w700,
+                    color: palette.textPrimary,
+                    fontFamily: 'monospace',
+                    fontFeatures: const <FontFeature>[
+                      FontFeature.tabularFigures(),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6.0),
         Row(
           children: <Widget>[
             Expanded(
@@ -551,37 +585,6 @@ class _SohoAdaptiveRecordTileState extends State<SohoAdaptiveRecordTile> {
             widget.statusBadge,
           ],
         ),
-        const SizedBox(height: 6.0),
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: Wrap(
-                spacing: 6.0,
-                runSpacing: 4.0,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: <Widget>[
-                  if (metaText.isNotEmpty)
-                    Text(
-                      metaText,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.0,
-                        color: palette.textSecondary,
-                        fontFamily: 'monospace',
-                        fontFeatures: const <FontFeature>[
-                          FontFeature.tabularFigures(),
-                        ],
-                      ),
-                    ),
-                  ...widget.tags,
-                ],
-              ),
-            ),
-            const SizedBox(width: 8.0),
-            widget.statusBadge,
-          ],
-        ),
       ],
     );
   }
@@ -601,7 +604,7 @@ class _SohoAdaptiveRecordTileState extends State<SohoAdaptiveRecordTile> {
   }
 }
 
-/// 3. 高さ 22pt・最小横幅 68pt 固定の全モジュール統一ステータスバッジ（拡大率・長文対応版）
+/// 高さ 22pt・最小横幅 68pt 固定の全モジュール統一ステータスバッジ（拡大率・長文対応版）
 class SohoStatusBadge extends StatelessWidget {
   const SohoStatusBadge({
     super.key,

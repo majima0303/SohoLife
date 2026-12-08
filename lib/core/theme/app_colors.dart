@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 /// 🎨 SOHO LIFE コックピットカラーシステム ＆ 5パターンUIテーマ定義
-/// 
+///
 /// `spec_core-v2.md` 確定仕様に100%準拠。
 /// - 3軸カラー統治: ディープフライトネイビー, フライトオレンジ, 成功グリーン
 /// - 5つのUIテーマ: OSデフォルト(System), ディープネイビー(Navy), OLEDブラック(OLED), スレート(Slate), クリーンライト(Light)
@@ -32,7 +32,7 @@ class AppColors {
   // --- B. OLEDブラックテーマ (OLED Dark / 漆黒) ---
   static const Color oledBackground = Color(0xFF000000);
   static const Color oledCard = Color(0xFF121212);
-  static const Color oledBorder = Color(0xFF2C2C2E);
+  static const Color oledBorder = Color(0xFF48484A);
 
   // --- C. スレートグレーテーマ (Slate Dark) ---
   static const Color slateBackground = Color(0xFF1E293B);
@@ -42,7 +42,7 @@ class AppColors {
   // --- D. クリーンライトテーマ (Clean Light) ---
   static const Color lightBackground = Color(0xFFF8FAFC);
   static const Color lightCard = Color(0xFFFFFFFF);
-  static const Color lightBorder = Color(0xFFE2E8F0);
+  static const Color lightBorder = Color(0xFFCBD5E1);
 
   // ==========================================
   // 3. テキスト ＆ 状態アクセントカラー
@@ -119,9 +119,13 @@ class AppThemePalette {
   });
 
   /// テーマモードに応じたパレットを取得（OSの Brightness に完全連動）
-  factory AppThemePalette.fromMode(AppThemeMode mode, {Brightness? brightness}) {
+  factory AppThemePalette.fromMode(
+    AppThemeMode mode, {
+    Brightness? brightness,
+  }) {
     if (mode == AppThemeMode.system) {
-      final effectiveBrightness = brightness ??
+      final effectiveBrightness =
+          brightness ??
           WidgetsBinding.instance.platformDispatcher.platformBrightness;
       return AppThemePalette.fromMode(
         effectiveBrightness == Brightness.dark

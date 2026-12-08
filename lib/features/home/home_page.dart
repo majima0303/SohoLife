@@ -7,6 +7,9 @@ import '../../core/constants/module_type.dart';
 import '../../core/module/module_registry_provider.dart';
 import '../../core/module/soho_module.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/business_day_helper.dart';
+import '../../core/utils/responsive_helper.dart';
+import '../../core/widgets/soho_responsive_widgets.dart';
 import '../accounting/accounting_provider.dart';
 import '../attendance/attendance_provider.dart';
 import '../expense/expense_provider.dart';
@@ -14,6 +17,7 @@ import '../payroll/payroll_module.dart';
 import '../sales/sales_provider.dart';
 import '../settings/settings_page.dart';
 import '../settings/settings_provider.dart';
+import '../tax_payment/tax_payment_provider.dart';
 import '../year_end_tax/year_end_tax_provider.dart';
 
 /// 🚨 画面最上部バナー表示用の未完了タスク項目モデル
@@ -29,18 +33,34 @@ class _PendingTaskAlert {
   });
 }
 
-/// 🛩️ SOHO LIFE メインコックピット画面 UI (`spec_home-v2.md` / `spec_core-v5.md` 準拠)
+/// 🛩️ SOHO LIFE メインコックピット画面 UI
 class HomePage extends ConsumerWidget {
   const HomePage({super.key});
 
-  /// 各有効モジュールの未完了タスク状態と通知メッセージを収集
+  int _calcRemainingBusinessDays(DateTime dueDate) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final due = DateTime(dueDate.year, dueDate.month, dueDate.day);
+    if (!due.isAfter(today)) return 0;
+
+    int count = 0;
+    var cursor = today.add(const Duration(days: 1));
+    while (!cursor.isAfter(due)) {
+      if (BusinessDayHelper.isBusinessDay(cursor)) {
+        count++;
+      }
+      cursor = cursor.add(const Duration(days: 1));
+    }
+    return count;
+  }
+
   List<_PendingTaskAlert> _collectPendingAlerts({
     required WidgetRef ref,
     required List<ModuleType> activeTypes,
     required Map<ModuleType, SohoModule> registry,
     required bool isCorporate,
   }) {
-    final alerts = <_PendingTaskAlert>[];
+    final alerts = List<_PendingTaskAlert>.empty(growable: true);
 
     for (final type in activeTypes) {
       final module = registry[type];
@@ -78,7 +98,6 @@ class HomePage extends ConsumerWidget {
             );
           }
           break;
-
         case ModuleType.sales:
           final hasSalesWarning = ref.watch(salesPendingTaskWarningProvider);
           if (hasSalesWarning) {
@@ -91,6 +110,7 @@ class HomePage extends ConsumerWidget {
             );
           }
           break;
+
         case ModuleType.payroll:
           if (isCorporate && PayrollModule().hasPendingTask(ref)) {
             alerts.add(
@@ -134,11 +154,52 @@ class HomePage extends ConsumerWidget {
           break;
 
         case ModuleType.taxPayment:
+          final taxTask = ref.watch(taxPaymentPendingTaskProvider);
+          final next = taxTask.nextRecord;
+          if (taxTask.hasTask && next != null) {
+            final remainingBizDays = _calcRemainingBusinessDays(next.dueDate);
+            final deadlineText = remainingBizDays == 0
+                ? '本日が納付期限です'
+                : '納付期限まであと$remainingBizDays営業日です';
+            alerts.add(
+              _PendingTaskAlert(
+                moduleType: type,
+                module: module,
+                message:
+                    '${next.taxCategory.label}（${next.targetPeriod}）の$deadlineText',
+              ),
+            );
+          }
           break;
       }
     }
 
     return alerts;
+  }
+
+  List<Widget> _buildBodyChildren({
+    required BuildContext context,
+    required AppThemePalette palette,
+    required List<_PendingTaskAlert> pendingAlerts,
+    required List<SohoModule> activeModules,
+    required bool isCompact,
+  }) {
+    final children = List<Widget>.empty(growable: true);
+
+    children.clear();
+    if (pendingAlerts.isNotEmpty) {
+      children.add(_buildPendingSummaryBanner(context, palette, pendingAlerts));
+    }
+
+    if (isCompact) {
+      for (final module in activeModules) {
+        children.add(module.buildDashboardCard(context));
+      }
+    } else {
+      children.add(_buildMasonryTwoColumns(context, activeModules));
+    }
+
+    return children;
   }
 
   @override
@@ -147,9 +208,8 @@ class HomePage extends ConsumerWidget {
     final registry = ref.watch(moduleRegistryProvider);
     final palette = AppThemePalette.of(context, settings.themeMode);
     final isCorporate = settings.businessMode == BusinessMode.corporate;
+    final isCompact = ResponsiveHelper.isCompact(context);
 
-    // 1. 運営形態フィルタ（個人事業主時は給与・年調を完全除外）
-    // 2. 表示順序は設定画面のグループB（ModuleType.values の標準順）に完全一致させる
     final activeTypes = ModuleType.values.where((type) {
       if (!settings.activeModules.contains(type)) return false;
       if (!isCorporate &&
@@ -181,21 +241,25 @@ class HomePage extends ConsumerWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: AppColors.flightOrange.withValues(alpha: 0.2),
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: AppColors.flightOrange, width: 0.8),
-              ),
-              child: Text(
-                settings.companyName.isEmpty
-                    ? (isCorporate ? '1人法人' : '個人事業主')
-                    : settings.companyName,
-                style: const TextStyle(
-                  color: AppColors.flightOrange,
-                  fontSize: 10,
-                  fontWeight: FontWeight.bold,
+            Flexible(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: AppColors.flightOrange.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: AppColors.flightOrange, width: 0.8),
+                ),
+                child: Text(
+                  settings.companyName.isEmpty
+                      ? (isCorporate ? '1人法人' : '個人事業主')
+                      : settings.companyName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppColors.flightOrange,
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
             ),
@@ -228,25 +292,158 @@ class HomePage extends ConsumerWidget {
       ),
       body: activeModules.isEmpty
           ? _buildEmptyState(context, palette)
-          : ListView(
+          : SingleChildScrollView(
               padding: const EdgeInsets.symmetric(vertical: 12),
-              children: [
-                if (pendingAlerts.isNotEmpty)
-                  _buildPendingSummaryBanner(context, palette, pendingAlerts),
-                ...activeModules.map(
-                  (module) => module.buildDashboardCard(context),
+              child: SohoResponsiveContainer(
+                maxWidth: 1080.0,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: _buildBodyChildren(
+                    context: context,
+                    palette: palette,
+                    pendingAlerts: pendingAlerts,
+                    activeModules: activeModules,
+                    isCompact: isCompact,
+                  ),
                 ),
-              ],
+              ),
             ),
     );
   }
 
-  /// ⚠️ 画面最上部：未完了タスクサマリーバナー（CockpitModuleCard と完全に同一の Container 構造）
+  /// 📐 medium / expanded (>= 600pt) 向けメイソンリー風2カラム構成
+  Widget _buildMasonryTwoColumns(
+    BuildContext context,
+    List<SohoModule> activeModules,
+  ) {
+    final leftColumnWidgets = List<Widget>.empty(growable: true);
+    final rightColumnWidgets = List<Widget>.empty(growable: true);
+
+    for (var i = 0; i < activeModules.length; i++) {
+      final card = activeModules[i].buildDashboardCard(context);
+      if (i.isEven) {
+        leftColumnWidgets.add(card);
+      } else {
+        rightColumnWidgets.add(card);
+      }
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: leftColumnWidgets,
+            ),
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: rightColumnWidgets,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// ⚠️ 画面最上部：未完了タスクサマリーバナー
   Widget _buildPendingSummaryBanner(
     BuildContext context,
     AppThemePalette palette,
     List<_PendingTaskAlert> alerts,
   ) {
+    final alertRows = List<Widget>.empty(growable: true);
+    alertRows.clear();
+
+    alertRows.add(
+      Row(
+        children: [
+          const Icon(
+            Icons.warning_amber_rounded,
+            color: AppColors.warningOrange,
+            size: 18,
+          ),
+          const SizedBox(width: 6),
+          Text(
+            '要対応タスク（${alerts.length}件）',
+            style: const TextStyle(
+              color: AppColors.warningOrange,
+              fontFamily: 'Monospace',
+              fontWeight: FontWeight.bold,
+              fontSize: 12,
+            ),
+          ),
+        ],
+      ),
+    );
+    alertRows.add(const SizedBox(height: 8));
+    for (var idx = 0; idx < alerts.length; idx++) {
+      final alert = alerts[idx];
+      if (idx > 0) {
+        alertRows.add(
+          Divider(
+            height: 10,
+            color: AppColors.warningOrange.withValues(alpha: 0.25),
+          ),
+        );
+      }
+      alertRows.add(
+        InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => alert.module.openDetailPage(context),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.flightOrange.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: Text(
+                    alert.moduleType.title,
+                    style: const TextStyle(
+                      color: AppColors.flightOrange,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    alert.message,
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: AppColors.warningOrange,
+                  size: 18,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
@@ -266,94 +463,7 @@ class HomePage extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Icon(
-                    Icons.warning_amber_rounded,
-                    color: AppColors.warningOrange,
-                    size: 18,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    '要対応タスク（${alerts.length}件）',
-                    style: const TextStyle(
-                      color: AppColors.warningOrange,
-                      fontFamily: 'Monospace',
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              ...alerts.asMap().entries.map((entry) {
-                final idx = entry.key;
-                final alert = entry.value;
-                return Column(
-                  children: [
-                    if (idx > 0)
-                      Divider(
-                        height: 10,
-                        color: AppColors.warningOrange.withValues(alpha: 0.25),
-                      ),
-                    InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: () => alert.module.openDetailPage(context),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          vertical: 4,
-                          horizontal: 2,
-                        ),
-                        child: Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.flightOrange.withValues(
-                                  alpha: 0.2,
-                                ),
-                                borderRadius: BorderRadius.circular(5),
-                              ),
-                              child: Text(
-                                alert.moduleType.title,
-                                style: const TextStyle(
-                                  color: AppColors.flightOrange,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                alert.message,
-                                style: TextStyle(
-                                  color: palette.textPrimary,
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            const Icon(
-                              Icons.chevron_right_rounded,
-                              color: AppColors.warningOrange,
-                              size: 18,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                );
-              }),
-            ],
+            children: alertRows,
           ),
         ),
       ),
@@ -361,67 +471,72 @@ class HomePage extends ConsumerWidget {
   }
 
   Widget _buildEmptyState(BuildContext context, AppThemePalette palette) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: palette.card,
-                shape: BoxShape.circle,
-                border: Border.all(color: palette.border, width: 1.5),
-              ),
-              child: const Icon(
-                Icons.extension_off_rounded,
-                size: 56,
-                color: AppColors.flightOrange,
-              ),
-            ),
-            const SizedBox(height: 24),
-            Text(
-              'アクティブな機能がありません',
-              style: TextStyle(
-                color: palette.textPrimary,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'SOHO LIFEは必要な機能のみを選択して使用するコックピット型システムです。右上ギアアイコンの設定画面から利用したい機能をONにしてください。',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: palette.textSecondary,
-                fontSize: 13,
-                height: 1.5,
-              ),
-            ),
-            const SizedBox(height: 24),
-            ElevatedButton.icon(
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (context) => const SettingsPage()),
-                );
-              },
-              icon: const Icon(Icons.settings_rounded, size: 18),
-              label: const Text('設定画面で機能を有効化'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.flightOrange,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 12,
+    return SohoResponsiveContainer(
+      maxWidth: 640.0,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 32),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  color: palette.card,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: palette.border, width: 1.5),
                 ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+                child: const Icon(
+                  Icons.extension_off_rounded,
+                  size: 56,
+                  color: AppColors.flightOrange,
                 ),
               ),
-            ),
-          ],
+              const SizedBox(height: 24),
+              Text(
+                'アクティブな機能がありません',
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'SOHO LIFEは必要な機能のみを選択して使用するコックピット型システムです。右上ギアアイコンの設定画面から利用したい機能をONにしてください。',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: palette.textSecondary,
+                  fontSize: 13,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 24),
+              ElevatedButton.icon(
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const SettingsPage(),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.settings_rounded, size: 18),
+                label: const Text('設定画面で機能を有効化'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.flightOrange,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 12,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
