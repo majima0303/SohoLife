@@ -1,11 +1,10 @@
-import 'dart:convert';
-
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart'; // ← material_ui ではなくこちらに戻す
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/constants/module_type.dart';
+import '../../core/models/base_record.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
@@ -20,38 +19,53 @@ import '../settings/settings_provider.dart';
 import 'expense_model.dart';
 import 'expense_provider.dart';
 import 'expense_quick_sheet.dart';
+import 'receipt_batch_import_sheet.dart';
+import 'receipt_ocr_queue_notifier.dart';
+import 'receipt_preview_box.dart';
 
 /// 🧾 経費明細 ＆ 証憑管理一覧画面（1カラム / 2ペイン自動切替）
 class ExpenseDetailPage extends ConsumerStatefulWidget {
   const ExpenseDetailPage({super.key});
 
   @override
-  ConsumerState<ExpenseDetailPage> createState() => _ExpenseDetailPageState();
+  ConsumerState<ExpenseDetailPage> createState() => ExpenseDetailPageState();
 }
 
-class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
-  String _searchQuery = '';
-  String? _selectedCategory;
-  int _selectedSegment = 0; // 0: すべて, 1: 事業決済, 2: 立替(未精算), 3: 立替(精算済)
-  String? _selectedRecordId;
+class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
+  String searchQuery = '';
+  String? selectedCategory;
+  int selectedSegment = 0; // 0: すべて, 1: 事業決済, 2: 立替(未精算), 3: 立替(精算済)
+  String? selectedRecordId;
 
-  late int _selectedFiscalYear;
-  int _startMonthIndex = 0;
-  int _endMonthIndex = 11;
-  bool _initializedPeriod = false;
+  late int selectedFiscalYear;
+  int startMonthIndex = 0;
+  int endMonthIndex = 11;
+  bool initializedPeriod = false;
 
-  void _initPeriodIfNeeded(int fiscalEndMonth) {
-    if (_initializedPeriod) return;
-    _selectedFiscalYear = FiscalYearHelper.getCurrentFiscalYear(
+  bool _hasResumedQueue = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Future<void>.delayed(const Duration(milliseconds: 500), () {
+      if (!mounted || _hasResumedQueue) return;
+      _hasResumedQueue = true;
+      ref.read(receiptOcrQueueProvider.notifier).resumePendingQueue();
+    });
+  }
+
+  void initPeriodIfNeeded(int fiscalEndMonth) {
+    if (initializedPeriod) return;
+    selectedFiscalYear = FiscalYearHelper.getCurrentFiscalYear(
       now: DateTime.now(),
       fiscalEndMonth: fiscalEndMonth,
     );
-    _startMonthIndex = 0;
-    _endMonthIndex = 11;
-    _initializedPeriod = true;
+    startMonthIndex = 0;
+    endMonthIndex = 11;
+    initializedPeriod = true;
   }
 
-  InputDecoration _buildInputDecoration(
+  InputDecoration buildInputDecoration(
     AppThemePalette palette, {
     String? hintText,
     Widget? prefixIcon,
@@ -92,22 +106,22 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     final fiscalEndMonth = appSettings.effectiveFiscalEndMonth;
     final isTwoPane = ResponsiveHelper.isTwoPane(context);
 
-    _initPeriodIfNeeded(fiscalEndMonth);
+    initPeriodIfNeeded(fiscalEndMonth);
 
-    final isClosedYear = accSettings.isFiscalYearClosed(_selectedFiscalYear);
+    final isClosedYear = accSettings.isFiscalYearClosed(selectedFiscalYear);
 
     final fiscalMonths = FiscalYearHelper.getMonthsInFiscalYear(
-      fiscalYear: _selectedFiscalYear,
+      fiscalYear: selectedFiscalYear,
       fiscalEndMonth: fiscalEndMonth,
     );
     final rangeStart = DateTime(
-      fiscalMonths[_startMonthIndex].year,
-      fiscalMonths[_startMonthIndex].month,
+      fiscalMonths[startMonthIndex].year,
+      fiscalMonths[startMonthIndex].month,
       1,
     );
     final rangeEnd = DateTime(
-      fiscalMonths[_endMonthIndex].year,
-      fiscalMonths[_endMonthIndex].month + 1,
+      fiscalMonths[endMonthIndex].year,
+      fiscalMonths[endMonthIndex].month + 1,
       0,
       23,
       59,
@@ -117,31 +131,33 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     final allExpenses =
         expensesMap.values
             .where(
-              (e) =>
+              (ExpenseRecord e) =>
                   !e.isDeleted &&
                   !e.date.isBefore(rangeStart) &&
                   !e.date.isAfter(rangeEnd),
             )
             .toList()
-          ..sort((a, b) => b.date.compareTo(a.date));
+          ..sort(
+            (ExpenseRecord a, ExpenseRecord b) => b.date.compareTo(a.date),
+          );
 
-    final filtered = allExpenses.where((e) {
-      if (_selectedSegment == 1 && e.isReimbursable) return false;
-      if (_selectedSegment == 2 &&
+    final filtered = allExpenses.where((ExpenseRecord e) {
+      if (selectedSegment == 1 && e.isReimbursable) return false;
+      if (selectedSegment == 2 &&
           (!e.isReimbursable ||
               e.settlementStatus != SettlementStatus.unsettled)) {
         return false;
       }
-      if (_selectedSegment == 3 &&
+      if (selectedSegment == 3 &&
           (!e.isReimbursable ||
               e.settlementStatus != SettlementStatus.settled)) {
         return false;
       }
-      if (_selectedCategory != null && e.category != _selectedCategory) {
+      if (selectedCategory != null && e.category != selectedCategory) {
         return false;
       }
-      if (_searchQuery.trim().isNotEmpty) {
-        final q = _searchQuery.toLowerCase();
+      if (searchQuery.trim().isNotEmpty) {
+        final q = searchQuery.toLowerCase();
         final matchTitle = e.title.toLowerCase().contains(q);
         final matchVendor = e.vendor.toLowerCase().contains(q);
         final matchCode = e.displayCode.toLowerCase().contains(q);
@@ -150,28 +166,33 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
       return true;
     }).toList();
 
-    final totalAmount = filtered.fold<double>(0.0, (sum, e) => sum + e.amount);
+    final totalAmount = filtered
+        .where((ExpenseRecord e) => e.status != ApprovalStatus.draft)
+        .fold<double>(0.0, (double sum, ExpenseRecord e) => sum + e.amount);
+
     final unsettledTotal = allExpenses
         .where(
-          (e) =>
+          (ExpenseRecord e) =>
+              e.status != ApprovalStatus.draft &&
               e.isReimbursable &&
               e.settlementStatus == SettlementStatus.unsettled,
         )
-        .fold<double>(0.0, (sum, e) => sum + e.amount);
+        .fold<double>(0.0, (double sum, ExpenseRecord e) => sum + e.amount);
 
     ExpenseRecord? selectedRecord;
     if (filtered.isNotEmpty) {
       selectedRecord = filtered.firstWhere(
-        (r) => r.id == _selectedRecordId,
+        (ExpenseRecord r) => r.id == selectedRecordId,
         orElse: () => filtered.first,
       );
     }
 
-    final masterPane = _buildMasterPane(
+    final masterPane = buildMasterPane(
       context: context,
       palette: palette,
       fiscalEndMonth: fiscalEndMonth,
       isClosedYear: isClosedYear,
+      allExpenses: allExpenses,
       totalAmount: totalAmount,
       unsettledTotal: unsettledTotal,
       categories: expenseSettings.categories,
@@ -181,8 +202,8 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     );
 
     final detailPane = selectedRecord == null
-        ? _buildEmptyDetailPlaceholder(palette)
-        : _buildDetailPane(
+        ? buildEmptyDetailPlaceholder(palette)
+        : buildDetailPane(
             context: context,
             palette: palette,
             record: selectedRecord,
@@ -194,22 +215,39 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
         moduleType: ModuleType.expense,
         title: '経費・証憑管理',
         actions: [
-          if (!isClosedYear)
+          if (!isClosedYear) ...[
             IconButton(
               icon: const Icon(
-                Icons.add_circle_rounded,
+                Icons.document_scanner_rounded,
                 color: AppColors.flightOrange,
               ),
-              tooltip: '新規経費・証憑を登録',
+              tooltip: '証憑一括アップロード・カメラ撮影 (OCR)',
               onPressed: () {
                 showModalBottomSheet(
                   context: context,
                   isScrollControlled: true,
                   backgroundColor: Colors.transparent,
-                  builder: (_) => const ExpenseQuickSheet(),
+                  builder: (BuildContext modalCtx) =>
+                      const ReceiptBatchImportSheet(),
                 );
               },
             ),
+            IconButton(
+              icon: const Icon(
+                Icons.add_circle_rounded,
+                color: AppColors.flightOrange,
+              ),
+              tooltip: '新規経費・証憑を手入力登録',
+              onPressed: () {
+                showModalBottomSheet(
+                  context: context,
+                  isScrollControlled: true,
+                  backgroundColor: Colors.transparent,
+                  builder: (BuildContext modalCtx) => const ExpenseQuickSheet(),
+                );
+              },
+            ),
+          ],
         ],
       ),
       body: SohoMasterDetailLayout(
@@ -222,7 +260,7 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     );
   }
 
-  Widget _buildEmptyDetailPlaceholder(AppThemePalette palette) {
+  Widget buildEmptyDetailPlaceholder(AppThemePalette palette) {
     return Padding(
       padding: const EdgeInsets.all(32),
       child: Column(
@@ -247,11 +285,12 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     );
   }
 
-  Widget _buildMasterPane({
+  Widget buildMasterPane({
     required BuildContext context,
     required AppThemePalette palette,
     required int fiscalEndMonth,
     required bool isClosedYear,
+    required List<ExpenseRecord> allExpenses,
     required double totalAmount,
     required double unsettledTotal,
     required List<String> categories,
@@ -259,6 +298,17 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     required bool isTwoPane,
     required ExpenseRecord? selectedRecord,
   }) {
+    final retryableItems = allExpenses
+        .where(
+          (ExpenseRecord e) =>
+              e.status == ApprovalStatus.draft && e.ocrStatus.isRetryable,
+        )
+        .toList();
+    final isOcrProcessing = ref.watch(receiptOcrQueueProvider);
+    final confirmedCount = filtered
+        .where((ExpenseRecord e) => e.status != ApprovalStatus.draft)
+        .length;
+
     return CustomScrollView(
       slivers: [
         SliverToBoxAdapter(
@@ -266,23 +316,23 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
             child: FiscalPeriodSelector(
               palette: palette,
-              fiscalYear: _selectedFiscalYear,
+              fiscalYear: selectedFiscalYear,
               fiscalEndMonth: fiscalEndMonth,
-              startMonthIndex: _startMonthIndex,
-              endMonthIndex: _endMonthIndex,
-              onFiscalYearChanged: (newYear) {
+              startMonthIndex: startMonthIndex,
+              endMonthIndex: endMonthIndex,
+              onFiscalYearChanged: (int newYear) {
                 setState(() {
-                  _selectedFiscalYear = newYear;
-                  _startMonthIndex = 0;
-                  _endMonthIndex = 11;
-                  _selectedRecordId = null;
+                  selectedFiscalYear = newYear;
+                  startMonthIndex = 0;
+                  endMonthIndex = 11;
+                  selectedRecordId = null;
                 });
               },
-              onRangeChanged: (startIdx, endIdx) {
+              onRangeChanged: (int startIdx, int endIdx) {
                 setState(() {
-                  _startMonthIndex = startIdx;
-                  _endMonthIndex = endIdx;
-                  _selectedRecordId = null;
+                  startMonthIndex = startIdx;
+                  endMonthIndex = endIdx;
+                  selectedRecordId = null;
                 });
               },
             ),
@@ -297,7 +347,6 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
               ),
             ),
           ),
-
         // 集計サマリーバー
         SliverToBoxAdapter(
           child: Container(
@@ -315,7 +364,7 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '表示中経費 合計 (${filtered.length}件)',
+                        '表示中経費 合計 ($confirmedCount件)',
                         style: TextStyle(
                           color: palette.textSecondary,
                           fontSize: 11,
@@ -374,15 +423,101 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
             ),
           ),
         ),
-
+        // 未読取・エラー（リトライ可能）仮登録明細がある場合の「一括OCRリトライ」バナー
+        if (retryableItems.isNotEmpty || isOcrProcessing)
+          SliverToBoxAdapter(
+            child: Container(
+              margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppColors.flightOrange.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.flightOrange, width: 1.2),
+              ),
+              child: Row(
+                children: [
+                  if (isOcrProcessing)
+                    const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColors.flightOrange,
+                      ),
+                    )
+                  else
+                    const Icon(
+                      Icons.warning_amber_rounded,
+                      color: AppColors.flightOrange,
+                      size: 20,
+                    ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      isOcrProcessing
+                          ? 'バックグラウンドで領収書OCRを解析中...'
+                          : '未読取・読み取りエラーの仮登録明細が ${retryableItems.length}件 あります',
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  if (retryableItems.isNotEmpty && !isOcrProcessing)
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.flightOrange,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                      ),
+                      onPressed: () async {
+                        final count = await ref
+                            .read(receiptOcrQueueProvider.notifier)
+                            .retryOcr();
+                        if (!context.mounted) return;
+                        if (count == -1) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Gemini APIキーが未設定です。設定画面で登録してください。',
+                              ),
+                              backgroundColor: AppColors.errorRed,
+                            ),
+                          );
+                        } else {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('$count件のOCR再読取を開始しました'),
+                              backgroundColor: AppColors.flightOrange,
+                            ),
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.refresh_rounded, size: 15),
+                      label: const Text(
+                        'OCRリトライ',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
         // 決済区分セグメント
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: CupertinoSlidingSegmentedControl<int>(
-              groupValue: _selectedSegment,
+            child: CupertinoSlidingSegmentedControl(
+              groupValue: selectedSegment,
               backgroundColor: palette.card,
-              children: {
+              children: <int, Widget>{
                 0: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Text(
@@ -412,11 +547,11 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                   ),
                 ),
               },
-              onValueChanged: (v) {
+              onValueChanged: (int? v) {
                 if (v != null) {
                   setState(() {
-                    _selectedSegment = v;
-                    _selectedRecordId = null;
+                    selectedSegment = v;
+                    selectedRecordId = null;
                   });
                 }
               },
@@ -432,7 +567,7 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
               children: [
                 TextField(
                   style: TextStyle(color: palette.textPrimary, fontSize: 13),
-                  decoration: _buildInputDecoration(
+                  decoration: buildInputDecoration(
                     palette,
                     hintText: '摘要・支払先名・管理コードで検索...',
                     prefixIcon: Icon(
@@ -441,7 +576,7 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                       size: 18,
                     ),
                   ),
-                  onChanged: (v) => setState(() => _searchQuery = v),
+                  onChanged: (String v) => setState(() => searchQuery = v),
                 ),
                 const SizedBox(height: 8),
                 SingleChildScrollView(
@@ -453,16 +588,16 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                           '全科目',
                           style: TextStyle(fontSize: 11),
                         ),
-                        selected: _selectedCategory == null,
+                        selected: selectedCategory == null,
                         selectedColor: AppColors.flightOrange.withValues(
                           alpha: 0.2,
                         ),
-                        onSelected: (_) =>
-                            setState(() => _selectedCategory = null),
+                        onSelected: (bool val) =>
+                            setState(() => selectedCategory = null),
                       ),
                       const SizedBox(width: 6),
-                      ...categories.map((cat) {
-                        final isSelected = _selectedCategory == cat;
+                      ...categories.map((String cat) {
+                        final isSelected = selectedCategory == cat;
                         return Padding(
                           padding: const EdgeInsets.only(right: 6),
                           child: FilterChip(
@@ -474,8 +609,8 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                             selectedColor: AppColors.flightOrange.withValues(
                               alpha: 0.2,
                             ),
-                            onSelected: (_) => setState(() {
-                              _selectedCategory = isSelected ? null : cat;
+                            onSelected: (bool val) => setState(() {
+                              selectedCategory = isSelected ? null : cat;
                             }),
                           ),
                         );
@@ -488,7 +623,6 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
           ),
         ),
         const SliverToBoxAdapter(child: SizedBox(height: 10)),
-
         // 明細リスト
         if (filtered.isEmpty)
           SliverFillRemaining(
@@ -505,12 +639,13 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
             sliver: SliverList.builder(
               itemCount: filtered.length,
-              itemBuilder: (context, index) {
+              itemBuilder: (BuildContext listCtx, int index) {
                 final item = filtered[index];
                 final isSelected = isTwoPane && selectedRecord?.id == item.id;
                 return Padding(
+                  key: ValueKey<String>(item.id), // ← この1行を追加！
                   padding: const EdgeInsets.only(bottom: 8),
-                  child: _buildExpenseCard(
+                  child: buildExpenseCard(
                     context: context,
                     palette: palette,
                     item: item,
@@ -525,29 +660,33 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     );
   }
 
-  Widget _buildExpenseCard({
+  Widget buildExpenseCard({
     required BuildContext context,
     required AppThemePalette palette,
     required ExpenseRecord item,
     required bool isTwoPane,
     required bool isSelected,
   }) {
-    final statusColor = item.isReimbursable
-        ? (item.settlementStatus == SettlementStatus.settled
-              ? AppColors.successGreen
+    final isDraft = item.status == ApprovalStatus.draft;
+    final statusColor = isDraft
+        ? (item.ocrStatus == OcrStatus.error
+              ? AppColors.errorRed
               : AppColors.flightOrange)
-        : AppColors.infoBlue;
-
-    final statusLabel = item.isReimbursable
-        ? (item.settlementStatus == SettlementStatus.settled
-              ? '立替精算済'
-              : '個人立替(未)')
-        : '事業決済';
-
+        : (item.isReimbursable
+              ? (item.settlementStatus == SettlementStatus.settled
+                    ? AppColors.successGreen
+                    : AppColors.flightOrange)
+              : AppColors.infoBlue);
+    final statusLabel = isDraft
+        ? item.ocrStatus.label
+        : (item.isReimbursable
+              ? (item.settlementStatus == SettlementStatus.settled
+                    ? '立替精算済'
+                    : '個人立替(未)')
+              : '事業決済');
     final amountStr = CurrencyFormatter.format(item.amount);
     final dateStr = DateFormat('yyyy/MM/dd').format(item.date);
     final vendorStr = item.vendor.trim().isNotEmpty ? '・${item.vendor}' : '';
-
     return SohoAdaptiveRecordTile(
       palette: palette,
       isSelected: isSelected,
@@ -558,48 +697,55 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
       amountText: amountStr,
       statusBadge: SohoStatusBadge(label: statusLabel, color: statusColor),
       tags: [
-        if (item.receiptBase64 != null && item.receiptBase64!.isNotEmpty)
+        if (item.hasReceipt)
           const SohoTagBadge(label: '証憑済', color: AppColors.successGreen),
+        if (isDraft)
+          const SohoTagBadge(label: '仮登録', color: AppColors.flightOrange),
       ],
       onTap: () {
         if (isTwoPane) {
-          setState(() => _selectedRecordId = item.id);
+          setState(() => selectedRecordId = item.id);
         } else {
           showModalBottomSheet(
             context: context,
             isScrollControlled: true,
             backgroundColor: Colors.transparent,
-            builder: (_) => ExpenseQuickSheet(initialRecord: item),
+            builder: (BuildContext modalCtx) =>
+                ExpenseQuickSheet(initialRecord: item),
           );
         }
       },
     );
   }
 
-  Widget _buildDetailPane({
+  Widget buildDetailPane({
     required BuildContext context,
     required AppThemePalette palette,
     required ExpenseRecord record,
     required bool isClosedYear,
   }) {
-    final statusColor = record.isReimbursable
-        ? (record.settlementStatus == SettlementStatus.settled
-              ? AppColors.successGreen
+    final isDraft = record.status == ApprovalStatus.draft;
+    final statusColor = isDraft
+        ? (record.ocrStatus == OcrStatus.error
+              ? AppColors.errorRed
               : AppColors.flightOrange)
-        : AppColors.infoBlue;
-
-    final statusLabel = record.isReimbursable
-        ? (record.settlementStatus == SettlementStatus.settled
-              ? '立替精算済'
-              : '個人立替(未精算)')
-        : '事業決済';
-
+        : (record.isReimbursable
+              ? (record.settlementStatus == SettlementStatus.settled
+                    ? AppColors.successGreen
+                    : AppColors.flightOrange)
+              : AppColors.infoBlue);
+    final statusLabel = isDraft
+        ? record.ocrStatus.label
+        : (record.isReimbursable
+              ? (record.settlementStatus == SettlementStatus.settled
+                    ? '立替精算済'
+                    : '個人立替(未精算)')
+              : '事業決済');
     final isSettlementLocked =
         record.isReimbursable &&
         record.settlementStatus != SettlementStatus.unsettled;
     final canEditOrDelete = !isClosedYear && !isSettlementLocked;
     final taxRateLabel = '${(record.taxRate * 100).round()}%';
-
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Column(
@@ -632,13 +778,17 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                       context: context,
                       isScrollControlled: true,
                       backgroundColor: Colors.transparent,
-                      builder: (_) => ExpenseQuickSheet(initialRecord: record),
+                      builder: (BuildContext modalCtx) =>
+                          ExpenseQuickSheet(initialRecord: record),
                     );
                   },
                   icon: const Icon(Icons.edit_rounded, size: 15),
-                  label: const Text(
-                    '編集',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                  label: Text(
+                    isDraft ? '確認・本登録' : '編集',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
                 OutlinedButton.icon(
@@ -648,13 +798,47 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                       color: AppColors.errorRed.withValues(alpha: 0.5),
                     ),
                   ),
-                  onPressed: () => _confirmDelete(record),
+                  onPressed: () => confirmDelete(record),
                   icon: const Icon(Icons.delete_outline_rounded, size: 15),
                   label: const Text('削除', style: TextStyle(fontSize: 12)),
                 ),
               ],
             ],
           ),
+          if (record.ocrErrorMessage != null &&
+              record.ocrErrorMessage!.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.errorRed.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: AppColors.errorRed.withValues(alpha: 0.5),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.error_outline_rounded,
+                    color: AppColors.errorRed,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      record.ocrErrorMessage!,
+                      style: const TextStyle(
+                        color: AppColors.errorRed,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
           // 金額・税率・仕訳情報カード
           Container(
@@ -682,24 +866,24 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                   ),
                 ),
                 Divider(height: 24, color: palette.border),
-                _buildDetailRow(
+                buildDetailRow(
                   palette,
                   '利用日',
                   DateFormat('yyyy年MM月dd日').format(record.date),
                 ),
                 const SizedBox(height: 8),
-                _buildDetailRow(palette, '勘定科目', record.category),
+                buildDetailRow(palette, '勘定科目', record.category),
                 const SizedBox(height: 8),
-                _buildDetailRow(
+                buildDetailRow(
                   palette,
                   '消費税率 / 内消費税額',
                   '$taxRateLabel / ${CurrencyFormatter.format(record.taxAmount)}',
                 ),
                 const SizedBox(height: 8),
-                _buildDetailRow(palette, '電子帳簿保存区分', record.storageType.label),
+                buildDetailRow(palette, '電子帳簿保存区分', record.storageType.label),
                 if (record.invoiceNumber.trim().isNotEmpty) ...[
                   const SizedBox(height: 8),
-                  _buildDetailRow(
+                  buildDetailRow(
                     palette,
                     'インボイス登録番号',
                     record.invoiceNumber,
@@ -712,7 +896,7 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                     record.linkedSalaryId != null &&
                     record.linkedSalaryId!.isNotEmpty) ...[
                   const SizedBox(height: 8),
-                  _buildDetailRow(
+                  buildDetailRow(
                     palette,
                     '給与精算紐づけID',
                     record.linkedSalaryId!,
@@ -755,91 +939,19 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
               ),
             ),
           ],
-
-          // 証憑画像プレビュー
+          // 証憑画像・PDFプレビュー（分離バイナリ / Base64 両対応）
           const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: palette.card,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: palette.border),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.image_outlined,
-                      size: 16,
-                      color: palette.textSecondary,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      '証憑スキャン・領収書画像',
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                if (record.receiptBase64 != null &&
-                    record.receiptBase64!.isNotEmpty)
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: Image.memory(
-                      base64Decode(record.receiptBase64!),
-                      width: double.infinity,
-                      height: 300,
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, _, _) => _buildNoReceiptBox(
-                        palette,
-                        '証憑データをプレビューできません（PDFまたは画像形式を確認してください）',
-                      ),
-                    ),
-                  )
-                else
-                  _buildNoReceiptBox(palette, '証憑画像は添付されていません'),
-              ],
-            ),
+          ReceiptStoragePreviewBox(
+            record: record,
+            palette: palette,
+            height: 280,
           ),
         ],
       ),
     );
   }
 
-  Widget _buildNoReceiptBox(AppThemePalette palette, String message) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
-      decoration: BoxDecoration(
-        color: palette.background,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: palette.border),
-      ),
-      child: Column(
-        children: [
-          Icon(
-            Icons.receipt_outlined,
-            size: 30,
-            color: palette.textSecondary.withValues(alpha: 0.6),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: TextStyle(color: palette.textSecondary, fontSize: 12),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDetailRow(
+  Widget buildDetailRow(
     AppThemePalette palette,
     String label,
     String value, {
@@ -868,7 +980,7 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     );
   }
 
-  Future<void> _confirmDelete(ExpenseRecord item) async {
+  Future confirmDelete(ExpenseRecord item) async {
     final appSettings = ref.read(settingsProvider);
     final ok = await SohoConfirmDeleteDialog.show(
       context,
@@ -884,8 +996,8 @@ class _ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
           operatorUserId: appSettings.userId,
           reason: '詳細画面より削除実行',
         );
-    if (mounted && _selectedRecordId == item.id) {
-      setState(() => _selectedRecordId = null);
+    if (mounted && selectedRecordId == item.id) {
+      setState(() => selectedRecordId = null);
     }
   }
 }

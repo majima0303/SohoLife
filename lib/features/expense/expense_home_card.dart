@@ -10,6 +10,8 @@ import 'expense_detail_page.dart';
 import 'expense_model.dart';
 import 'expense_provider.dart';
 import 'expense_quick_sheet.dart';
+import '../../core/models/base_record.dart';
+import 'receipt_batch_import_sheet.dart';
 
 /// 📸 経費管理 コックピットホームカード (ExpenseHomeCard - spec_expense-v6.md 準拠)
 class ExpenseHomeCard extends ConsumerWidget {
@@ -256,6 +258,36 @@ class ExpenseHomeCard extends ConsumerWidget {
       ),
       alwaysActions: [
         Expanded(
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.flightOrange,
+              side: const BorderSide(color: AppColors.flightOrange, width: 1.4),
+              padding: const EdgeInsets.symmetric(vertical: 11),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            onPressed: () {
+              showModalBottomSheet(
+                context: context,
+                isScrollControlled: true,
+                backgroundColor: Colors.transparent,
+                builder: (context) => const ReceiptBatchImportSheet(),
+              );
+            },
+            icon: const Icon(Icons.document_scanner_rounded, size: 18),
+            label: const Text(
+              '証憑一括取込',
+              style: TextStyle(
+                fontFamily: 'Monospace',
+                fontWeight: FontWeight.bold,
+                fontSize: 13,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
           child: ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.flightOrange,
@@ -274,13 +306,13 @@ class ExpenseHomeCard extends ConsumerWidget {
                 builder: (context) => const ExpenseQuickSheet(),
               );
             },
-            icon: const Icon(Icons.add_rounded, size: 20),
+            icon: const Icon(Icons.add_rounded, size: 18),
             label: const Text(
-              '経費登録',
+              '手入力登録',
               style: TextStyle(
                 fontFamily: 'Monospace',
                 fontWeight: FontWeight.bold,
-                fontSize: 14,
+                fontSize: 13,
               ),
             ),
           ),

@@ -1,15 +1,19 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/record_helper.dart';
+import '../../core/vault/local_device_settings_storage.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
 import '../settings/settings_provider.dart';
 import 'expense_model.dart';
 import 'expense_provider.dart';
 
-/// ⚙️ 経費モジュール専用設定セクション (ExpenseSettingsSection - spec_expense-v6.md 準拠)
+/// ⚙️ 経費モジュール専用設定セクション (ExpenseSettingsSection - spec_expense-v8.md 準拠)
 class ExpenseSettingsSection extends ConsumerStatefulWidget {
   const ExpenseSettingsSection({super.key});
 
@@ -182,7 +186,11 @@ class _ExpenseSettingsSectionState
         ),
         const SizedBox(height: 14),
 
-        // 2. 定額固定費マスタ管理 (自動起票元)
+        // 2. Gemini APIキー設定 ＆ 接続テスト
+        GeminiOcrSettingsCard(palette: palette),
+        const SizedBox(height: 14),
+
+        // 3. 定額固定費マスタ管理 (自動起票元)
         Card(
           color: palette.card,
           shape: RoundedRectangleBorder(
@@ -317,7 +325,7 @@ class _ExpenseSettingsSectionState
           ),
         ),
         const SizedBox(height: 14),
-        // 3. 勘定科目マスタ管理
+        // 4. 勘定科目マスタ管理
         Card(
           color: palette.card,
           shape: RoundedRectangleBorder(
@@ -354,7 +362,6 @@ class _ExpenseSettingsSectionState
                     final isUsed = expensesMap.values.any(
                       (e) => !e.isDeleted && e.category == cat,
                     );
-
                     return InputChip(
                       label: Text(
                         cat,
@@ -481,12 +488,10 @@ class _ExpenseSettingsSectionState
     bool isMonthEnd = initial?.isMonthEnd ?? false;
     bool defaultReimbursable = initial?.defaultIsReimbursable ?? false;
     String category = initial?.category ?? '地代家賃';
-
     final expenseSettings = ref.read(expenseSettingsProvider);
     final fixedCostsNotifier = ref.read(fixedCostsProvider.notifier);
     final appSettings = ref.read(settingsProvider);
-
-    showSohoAdaptiveSheet<void>(
+    showSohoAdaptiveSheet(
       context: context,
       palette: palette,
       builder: (sheetCtx) {
@@ -512,7 +517,7 @@ class _ExpenseSettingsSectionState
                     style: TextStyle(color: palette.textPrimary, fontSize: 13),
                     decoration: _buildInputDecoration(
                       palette,
-                      labelText: '件名・摘要 (例: 事務所家賃)*',
+                      labelText: '件名・摘要 (例: 事務所家賃)',
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -526,7 +531,7 @@ class _ExpenseSettingsSectionState
                     ),
                     decoration: _buildInputDecoration(
                       palette,
-                      labelText: '金額 (税込¥)*',
+                      labelText: '金額 (税込¥)',
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -539,7 +544,7 @@ class _ExpenseSettingsSectionState
                     ),
                   ),
                   const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
+                  DropdownButtonFormField(
                     initialValue: expenseSettings.categories.contains(category)
                         ? category
                         : (expenseSettings.categories.isNotEmpty
@@ -663,7 +668,6 @@ class _ExpenseSettingsSectionState
                           final title = titleCtrl.text.trim();
                           final amt = double.tryParse(amountCtrl.text) ?? 0.0;
                           if (title.isEmpty || amt <= 0) return;
-
                           final existingCodes = ref
                               .read(fixedCostsProvider)
                               .values
@@ -681,7 +685,6 @@ class _ExpenseSettingsSectionState
                           final id =
                               initial?.id ??
                               RecordHelper.generateRecordId('fc');
-
                           final record = FixedCostRecord(
                             id: id,
                             displayCode: displayCode,
@@ -700,7 +703,6 @@ class _ExpenseSettingsSectionState
                                 ? defaultReimbursable
                                 : false,
                           );
-
                           await fixedCostsNotifier.saveFixedCost(record);
                           if (sheetCtx.mounted) Navigator.pop(sheetCtx);
                         },
@@ -717,7 +719,7 @@ class _ExpenseSettingsSectionState
     );
   }
 
-  Future<void> _showFixedCostDeleteDialog(
+  Future _showFixedCostDeleteDialog(
     BuildContext context,
     FixedCostRecord fc,
     FixedCostsNotifier notifier,
@@ -734,5 +736,284 @@ class _ExpenseSettingsSectionState
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('固定費マスタを削除しました')));
     }
+  }
+}
+
+/// 🤖 Gemini APIキー設定 ＆ 接続テストカード
+class GeminiOcrSettingsCard extends ConsumerStatefulWidget {
+  final AppThemePalette palette;
+
+  const GeminiOcrSettingsCard({super.key, required this.palette});
+
+  @override
+  ConsumerState<GeminiOcrSettingsCard> createState() =>
+      _GeminiOcrSettingsCardState();
+}
+
+class _GeminiOcrSettingsCardState extends ConsumerState<GeminiOcrSettingsCard> {
+  late final TextEditingController _apiKeyController;
+  bool _obscureText = true;
+  bool _isTesting = false;
+  bool? _lastTestSuccess;
+  String? _testResultMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    final savedKey = ref.read(geminiApiKeyProvider);
+    _apiKeyController = TextEditingController(text: savedKey);
+  }
+
+  @override
+  void dispose() {
+    _apiKeyController.dispose();
+    super.dispose();
+  }
+
+  /// 利用可能なGeminiモデルを自動取得して疎通テスト
+  Future<void> _testConnection() async {
+    final key = _apiKeyController.text.trim();
+    if (key.isEmpty) {
+      setState(() {
+        _lastTestSuccess = false;
+        _testResultMessage = 'APIキーを入力してください';
+      });
+      return;
+    }
+
+    await ref.read(geminiApiKeyProvider.notifier).saveApiKey(key);
+
+    setState(() {
+      _isTesting = true;
+      _testResultMessage = null;
+    });
+
+    try {
+      const host =
+          'generativelanguage.'
+          'googleapis.com';
+      final listUri = Uri.https(host, '/v1beta/models', {'key': key});
+      final listRes = await http
+          .get(listUri)
+          .timeout(const Duration(seconds: 12));
+
+      if (!mounted) return;
+
+      if (listRes.statusCode != 200) {
+        String errorDetail = 'HTTP ${listRes.statusCode}';
+        try {
+          final body = jsonDecode(listRes.body);
+          final msg = body['error']?['message'] as String?;
+          if (msg != null && msg.isNotEmpty) errorDetail = msg;
+        } catch (_) {}
+
+        setState(() {
+          _isTesting = false;
+          _lastTestSuccess = false;
+          _testResultMessage = '接続失敗: $errorDetail';
+        });
+        return;
+      }
+
+      final data = jsonDecode(listRes.body) as Map<String, dynamic>;
+      final models = (data['models'] as List<dynamic>? ?? [])
+          .map((m) => (m['name'] as String? ?? '').replaceFirst('models/', ''))
+          .where((name) => name.contains('flash'))
+          .toList();
+
+      setState(() {
+        _isTesting = false;
+        _lastTestSuccess = true;
+        _testResultMessage = models.isNotEmpty
+            ? '接続成功！利用可能モデル: ${models.take(3).join(', ')}'
+            : '接続成功（APIキー有効）';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isTesting = false;
+        _lastTestSuccess = false;
+        _testResultMessage = '通信エラー詳細: $e';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AppThemePalette palette = widget.palette;
+    final String currentSavedKey = ref.watch(geminiApiKeyProvider);
+
+    if (_apiKeyController.text.isEmpty && currentSavedKey.isNotEmpty) {
+      _apiKeyController.text = currentSavedKey;
+    }
+
+    return Card(
+      color: palette.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: palette.border),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  '🤖 領収書OCR・Gemini API設定',
+                  style: TextStyle(
+                    color: AppColors.flightOrange,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                    fontFamily: 'Monospace',
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color:
+                        (currentSavedKey.isNotEmpty
+                                ? AppColors.successGreen
+                                : AppColors.flightOrange)
+                            .withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    currentSavedKey.isNotEmpty ? '設定済' : '未設定',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      color: currentSavedKey.isNotEmpty
+                          ? AppColors.successGreen
+                          : AppColors.flightOrange,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '※APIキーはこの端末のローカル領域のみに保存され、JSONバックアップには含まれません。',
+              style: TextStyle(fontSize: 11, color: palette.textSecondary),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _apiKeyController,
+              obscureText: _obscureText,
+              style: TextStyle(
+                fontFamily: 'Monospace',
+                fontSize: 13,
+                color: palette.textPrimary,
+              ),
+              decoration: InputDecoration(
+                labelText: 'Gemini API Key (AIza...)',
+                labelStyle: TextStyle(
+                  color: palette.textSecondary,
+                  fontSize: 12,
+                ),
+                isDense: true,
+                filled: true,
+                fillColor: palette.background,
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscureText
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                    size: 18,
+                    color: palette.textSecondary,
+                  ),
+                  onPressed: () => setState(() => _obscureText = !_obscureText),
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide(color: palette.border),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: palette.textPrimary,
+                    side: BorderSide(color: palette.border),
+                  ),
+                  onPressed: _isTesting ? null : _testConnection,
+                  icon: _isTesting
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.wifi_tethering_rounded, size: 16),
+                  label: Text(
+                    _isTesting ? 'テスト中...' : '接続テスト',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.flightOrange,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () async {
+                    await ref
+                        .read(geminiApiKeyProvider.notifier)
+                        .saveApiKey(_apiKeyController.text);
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Gemini APIキーを端末ローカルに保存しました'),
+                        backgroundColor: AppColors.successGreen,
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.save_rounded, size: 16),
+                  label: const Text(
+                    '保存',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            ),
+            if (_testResultMessage != null) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Icon(
+                    _lastTestSuccess == true
+                        ? Icons.check_circle_rounded
+                        : Icons.error_outline_rounded,
+                    size: 15,
+                    color: _lastTestSuccess == true
+                        ? AppColors.successGreen
+                        : AppColors.errorRed,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      _testResultMessage!,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: _lastTestSuccess == true
+                            ? AppColors.successGreen
+                            : AppColors.errorRed,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 }

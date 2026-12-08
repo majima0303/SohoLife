@@ -67,6 +67,16 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
     await _repository.saveRecord(normalized);
   }
 
+  /// OCR仮登録レコードの保存・更新（status == ApprovalStatus.draft 専用）
+  Future<void> saveDraftExpense(ExpenseRecord record) async {
+    final normalized = record.copyWith(
+      status: ApprovalStatus.draft,
+      settlementStatus: SettlementStatus.unsettled,
+    );
+    state = {...state, normalized.id: normalized};
+    await _repository.saveRecord(normalized);
+  }
+
   /// 経費レコードの論理削除 (過年度ロック＆編集保護ガード付き)
   Future<void> deleteExpense(
     String id, {
@@ -220,6 +230,10 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
   bool hasPendingTask({bool isCorporateMode = true}) {
     for (final rec in state.values) {
       if (rec.isDeleted) continue;
+      // OCR仮登録（要確認・未読取・読み取りエラー）が存在する場合は未完了タスク扱い
+      if (rec.status == ApprovalStatus.draft) {
+        return true;
+      }
       if (isCorporateMode &&
           rec.isReimbursable &&
           rec.settlementStatus == SettlementStatus.unsettled) {

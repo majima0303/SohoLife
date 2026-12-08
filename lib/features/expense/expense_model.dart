@@ -37,6 +37,49 @@ enum ExpenseStorageType {
       orElse: () => ExpenseStorageType.scanner,
     );
   }
+
+  /// ファイル名（拡張子）やMIMEタイプから電帳法保存区分を自動判定
+  /// - PDF / 電子帳票ファイル -> electronic（電子取引データ）
+  /// - 画像ファイル / カメラ撮影 -> scanner（スキャナ保存/撮影）
+  static ExpenseStorageType detectFromFile({
+    required String fileName,
+    String? mimeType,
+    bool isFromCamera = false,
+  }) {
+    if (isFromCamera) return ExpenseStorageType.scanner;
+
+    final lowerName = fileName.trim().toLowerCase();
+    final lowerMime = (mimeType ?? '').trim().toLowerCase();
+
+    if (lowerName.endsWith('.pdf') || lowerMime == 'application/pdf') {
+      return ExpenseStorageType.electronic;
+    }
+    return ExpenseStorageType.scanner;
+  }
+}
+
+/// 📸 OCR解析ステータス（仮登録 draft 明細用・リトライ対応）
+enum OcrStatus {
+  none('none', '手入力'),
+  unprocessed('unprocessed', '未読取（待機中）'),
+  analyzing('analyzing', 'OCR解析中'),
+  completed('completed', '仮登録・要確認'),
+  error('error', '読み取りエラー');
+
+  final String code;
+  final String label;
+  const OcrStatus(this.code, this.label);
+
+  factory OcrStatus.fromCode(String? code) {
+    return OcrStatus.values.firstWhere(
+      (e) => e.code == code,
+      orElse: () => OcrStatus.none,
+    );
+  }
+
+  /// 一括・個別OCRリトライの対象となる未完了・失敗状態か
+  bool get isRetryable =>
+      this == OcrStatus.unprocessed || this == OcrStatus.error;
 }
 
 /// 電帳法 監査操作種別
@@ -99,7 +142,7 @@ class ExpenseAuditLog {
       );
 }
 
-/// 📸 経費明細モデル (ExpenseRecord - BaseRecord V3 & spec_expense-v5.md 準拠)
+/// 📸 経費明細モデル (ExpenseRecord - BaseRecord V3 & spec_expense-v8.md 準拠)
 class ExpenseRecord implements BaseRecord {
   @override
   final String id;
@@ -140,6 +183,8 @@ class ExpenseRecord implements BaseRecord {
   final String? linkedSalaryId;
   final String? fixedCostMasterId;
   final ExpenseStorageType storageType;
+  final OcrStatus ocrStatus;
+  final String? ocrErrorMessage;
   final List<String> receiptIds;
   final String? receiptBase64;
   final List<ExpenseAuditLog> auditLogs;
@@ -173,6 +218,8 @@ class ExpenseRecord implements BaseRecord {
     this.linkedSalaryId,
     this.fixedCostMasterId,
     this.storageType = ExpenseStorageType.scanner,
+    this.ocrStatus = OcrStatus.none,
+    this.ocrErrorMessage,
     List<String>? receiptIds,
     this.receiptBase64,
     List<ExpenseAuditLog>? auditLogs,
@@ -186,6 +233,14 @@ class ExpenseRecord implements BaseRecord {
 
   /// 互換性ゲッター: 旧コード参照用
   bool get isSettled => settlementStatus == SettlementStatus.settled;
+
+  /// OCR仮登録（未確認・未読取・エラー含む）状態か
+  bool get isOcrDraft => status == ApprovalStatus.draft;
+
+  /// 証憑が添付されているか（分離ストレージIDまたはBase64のどちらかを保持）
+  bool get hasReceipt =>
+      receiptIds.isNotEmpty ||
+      (receiptBase64 != null && receiptBase64!.trim().isNotEmpty);
 
   /// T+13桁 インボイス番号の形式検証 (空欄は正常扱い)
   bool get isValidInvoiceNumber {
@@ -233,8 +288,12 @@ class ExpenseRecord implements BaseRecord {
     bool clearLinkedSalaryId = false,
     String? fixedCostMasterId,
     ExpenseStorageType? storageType,
+    OcrStatus? ocrStatus,
+    String? ocrErrorMessage,
+    bool clearOcrErrorMessage = false,
     List<String>? receiptIds,
     String? receiptBase64,
+    bool clearReceiptBase64 = false,
     List<ExpenseAuditLog>? auditLogs,
     String? memo,
   }) {
@@ -270,8 +329,14 @@ class ExpenseRecord implements BaseRecord {
           : (linkedSalaryId ?? this.linkedSalaryId),
       fixedCostMasterId: fixedCostMasterId ?? this.fixedCostMasterId,
       storageType: storageType ?? this.storageType,
+      ocrStatus: ocrStatus ?? this.ocrStatus,
+      ocrErrorMessage: clearOcrErrorMessage
+          ? null
+          : (ocrErrorMessage ?? this.ocrErrorMessage),
       receiptIds: receiptIds ?? List.from(this.receiptIds),
-      receiptBase64: receiptBase64 ?? this.receiptBase64,
+      receiptBase64: clearReceiptBase64
+          ? null
+          : (receiptBase64 ?? this.receiptBase64),
       auditLogs: auditLogs ?? List.from(this.auditLogs),
       memo: memo ?? this.memo,
     );
@@ -305,12 +370,13 @@ class ExpenseRecord implements BaseRecord {
     'linkedSalaryId': linkedSalaryId,
     'fixedCostMasterId': fixedCostMasterId,
     'storageType': storageType.code,
+    'ocrStatus': ocrStatus.code,
+    'ocrErrorMessage': ocrErrorMessage,
     'receiptIds': receiptIds,
     'receiptBase64': receiptBase64,
     'auditLogs': auditLogs.map((e) => e.toJson()).toList(),
     'memo': memo,
   };
-
   factory ExpenseRecord.fromJson(Map<String, dynamic> json) {
     final isSettledOld = json['isSettled'] as bool? ?? false;
     final settlementStatusStr = json['settlementStatus'] as String?;
@@ -319,7 +385,6 @@ class ExpenseRecord implements BaseRecord {
         : (isSettledOld
               ? SettlementStatus.settled
               : SettlementStatus.unsettled);
-
     return ExpenseRecord(
       id: json['id'] as String? ?? '',
       displayCode:
@@ -357,14 +422,14 @@ class ExpenseRecord implements BaseRecord {
       linkedSalaryId: json['linkedSalaryId'] as String?,
       fixedCostMasterId: json['fixedCostMasterId'] as String?,
       storageType: ExpenseStorageType.fromCode(json['storageType'] as String?),
+      ocrStatus: OcrStatus.fromCode(json['ocrStatus'] as String?),
+      ocrErrorMessage: json['ocrErrorMessage'] as String?,
       receiptIds:
-          (json['receiptIds'] as List<dynamic>?)
-              ?.map((e) => e.toString())
-              .toList() ??
+          (json['receiptIds'] as List?)?.map((e) => e.toString()).toList() ??
           [],
       receiptBase64: json['receiptBase64'] as String?,
       auditLogs:
-          (json['auditLogs'] as List<dynamic>?)
+          (json['auditLogs'] as List?)
               ?.map(
                 (e) => ExpenseAuditLog.fromJson(
                   Map<String, dynamic>.from(e as Map),
