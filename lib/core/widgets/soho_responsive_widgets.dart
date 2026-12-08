@@ -66,8 +66,10 @@ class SohoMasterDetailLayout extends StatelessWidget {
       children: <Widget>[
         SizedBox(width: masterWidth, child: masterPane),
         Container(width: 1.0, color: palette.border),
+        // 右ペイン：詳細エリア（横方向のみ中央寄せ・縦方向は上寄せ）
         Expanded(
-          child: Center(
+          child: Align(
+            alignment: Alignment.topCenter,
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: maxDetailWidth),
               child: detailPane,
@@ -691,6 +693,134 @@ class SohoTagBadge extends StatelessWidget {
           fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
         ),
       ),
+    );
+  }
+}
+
+/// 全モジュール共通・右ペイン詳細画面の統一3段ヘッダー。
+///
+/// 1段目: ステータス・重要タグ (`badges`)
+/// 2段目: タイトル (`title`) ＋ 補足情報 (`subtitle`) ＋ 控えめな管理ID (`displayCode`・タップでコピー)
+/// 3段目: 詳細レコード操作ボタン群 (`actions`・Wrap自動折り返し)
+class SohoDetailPaneHeader extends StatelessWidget {
+  const SohoDetailPaneHeader({
+    super.key,
+    required this.palette,
+    required this.title,
+    this.subtitle,
+    this.displayCode,
+    this.badges = const <Widget>[],
+    this.actions = const <Widget>[],
+  });
+
+  final AppThemePalette palette;
+  final String title;
+  final String? subtitle;
+  final String? displayCode;
+  final List<Widget> badges;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool hasSubtitle = subtitle != null && subtitle!.trim().isNotEmpty;
+    final bool hasCode = displayCode != null && displayCode!.trim().isNotEmpty;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        // 1段目: ステータス・重要タグ
+        if (badges.isNotEmpty) ...<Widget>[
+          Wrap(
+            spacing: 8.0,
+            runSpacing: 6.0,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: badges,
+          ),
+          const SizedBox(height: 10.0),
+        ],
+
+        // 2段目: タイトル
+        Text(
+          title,
+          style: TextStyle(
+            color: palette.textPrimary,
+            fontSize: 20.0,
+            fontWeight: FontWeight.bold,
+            height: 1.3,
+          ),
+        ),
+
+        // 2段目(補足): サブタイトル ＋ 控えめな管理ID
+        if (hasSubtitle || hasCode) ...<Widget>[
+          const SizedBox(height: 6.0),
+          Wrap(
+            spacing: 12.0,
+            runSpacing: 4.0,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              if (hasSubtitle)
+                Text(
+                  subtitle!.trim(),
+                  style: TextStyle(
+                    color: palette.textSecondary,
+                    fontSize: 12.5,
+                    fontFamily: 'Monospace',
+                  ),
+                ),
+              if (hasCode)
+                InkWell(
+                  borderRadius: BorderRadius.circular(4.0),
+                  onTap: () {
+                    Clipboard.setData(ClipboardData(text: displayCode!.trim()));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('ID「${displayCode!.trim()}」をコピーしました'),
+                        duration: const Duration(seconds: 1),
+                      ),
+                    );
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 2.0,
+                      vertical: 1.0,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Icon(
+                          Icons.tag_rounded,
+                          size: 12.0,
+                          color: palette.textSecondary.withValues(alpha: 0.7),
+                        ),
+                        const SizedBox(width: 2.0),
+                        Text(
+                          displayCode!.trim(),
+                          style: TextStyle(
+                            color: palette.textSecondary.withValues(alpha: 0.8),
+                            fontSize: 11.0,
+                            fontFamily: 'Monospace',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+
+        // 3段目: 詳細レコード操作ボタン群
+        if (actions.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 12.0),
+          Wrap(
+            spacing: 8.0,
+            runSpacing: 8.0,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: actions,
+          ),
+        ],
+      ],
     );
   }
 }

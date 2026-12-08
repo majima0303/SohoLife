@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,9 +8,11 @@ import '../../core/constants/module_type.dart';
 import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/currency_formatter.dart';
+import '../../core/utils/responsive_helper.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
-import '../../core/widgets/soho_common_widgets.dart';
+import '../../core/widgets/soho_common_widgets.dart' show SohoLockBanner;
 import '../../core/widgets/soho_glass_app_bar.dart';
+import '../../core/widgets/soho_responsive_widgets.dart';
 import '../expense/expense_provider.dart';
 import '../payroll/payroll_provider.dart';
 import '../sales/sales_provider.dart';
@@ -22,7 +22,7 @@ import 'accounting_provider.dart';
 import 'annual_ledger_sheet.dart';
 import 'manual_journal_sheet.dart';
 
-/// 📒 会計・決算 詳細画面 (AccountingDetailPage: PL/BS・仕訳帳・総勘定元帳・CSV出力・年度末繰越)
+/// 📒 会計・決算 詳細画面（1カラム / 2ペイン自動切替：PL/BS・仕訳帳・総勘定元帳・CSV出力・年度末繰越）
 class AccountingDetailPage extends ConsumerStatefulWidget {
   const AccountingDetailPage({super.key});
 
@@ -57,9 +57,44 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     ref.invalidate(fiscalYearPassbookRowsProvider);
   }
 
+  InputDecoration _buildInputDecoration(
+    AppThemePalette palette, {
+    String? labelText,
+    String? hintText,
+    Widget? prefixIcon,
+  }) {
+    return InputDecoration(
+      labelText: labelText,
+      labelStyle: TextStyle(color: palette.textSecondary, fontSize: 12),
+      hintText: hintText,
+      hintStyle: TextStyle(
+        color: palette.textSecondary.withValues(alpha: 0.65),
+        fontSize: 12,
+      ),
+      prefixIcon: prefixIcon,
+      isDense: true,
+      filled: true,
+      fillColor: palette.background,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: palette.border, width: 1.2),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: palette.border, width: 1.2),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: AppColors.flightOrange, width: 1.6),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final palette = AppThemePalette.fromMode(
+    final palette = AppThemePalette.of(
+      context,
       ref.watch(settingsProvider.select((s) => s.themeMode)),
     );
     final fiscalYear = ref.watch(selectedAccountingFiscalYearProvider);
@@ -72,6 +107,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     final manualJournals = ref.watch(manualJournalListProvider);
     final isCorporate = ref.watch(isCorporateBusinessModeProvider);
     final isTaxExcluded = ref.watch(effectiveIsTaxExcludedProvider);
+    final isTwoPane = ResponsiveHelper.isTwoPane(context);
 
     final isClosed = accSettings.isFiscalYearClosed(fiscalYear);
     final opening = accSettings.getOpeningBalanceForYear(fiscalYear);
@@ -83,153 +119,410 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
           e.creditAccount.toLowerCase().contains(q) ||
           e.description.toLowerCase().contains(q);
     }).toList();
+
+    final appBar = SohoGlassAppBar(
+      moduleType: ModuleType.accounting,
+      title: '会計・決算管理',
+      actions: [
+        IconButton(
+          icon: const Icon(
+            Icons.menu_book_rounded,
+            color: AppColors.flightOrange,
+          ),
+          tooltip: '12ヶ月通帳ビュー',
+          onPressed: () async {
+            await _refreshAccountingData();
+            if (!context.mounted) return;
+            Navigator.push(
+              context,
+              CupertinoPageRoute(builder: (_) => const AnnualLedgerSheet()),
+            );
+          },
+        ),
+        IconButton(
+          icon: const Icon(
+            Icons.picture_as_pdf_rounded,
+            color: AppColors.flightOrange,
+          ),
+          tooltip: 'PDF レポート出力',
+          onPressed: () async {
+            await _refreshAccountingData();
+            if (!context.mounted) return;
+            _showExportSheet(palette);
+          },
+        ),
+        if (!isClosed)
+          IconButton(
+            icon: const Icon(Icons.add_rounded, color: AppColors.flightOrange),
+            tooltip: '特例ダイレクト仕訳登録',
+            onPressed: () async {
+              await showModalBottomSheet(
+                context: context,
+                isScrollControlled: true,
+                backgroundColor: Colors.transparent,
+                builder: (_) => const ManualJournalSheet(),
+              );
+              await _refreshAccountingData();
+            },
+          ),
+      ],
+    );
+
+    if (!isTwoPane) {
+      return Scaffold(
+        backgroundColor: palette.background,
+        appBar: appBar,
+        body: _buildSinglePaneBody(
+          palette: palette,
+          fiscalYear: fiscalYear,
+          fiscalEndMonth: fiscalEndMonth,
+          statements: statements,
+          entries: entries,
+          filteredEntries: filteredEntries,
+          manualJournals: manualJournals,
+          opening: opening,
+          isCorporate: isCorporate,
+          isTaxExcluded: isTaxExcluded,
+          isClosed: isClosed,
+        ),
+      );
+    }
+
+    final masterPane = _buildTwoPaneMaster(
+      palette: palette,
+      fiscalYear: fiscalYear,
+      fiscalEndMonth: fiscalEndMonth,
+      statements: statements,
+      entriesCount: entries.length,
+      isCorporate: isCorporate,
+      isTaxExcluded: isTaxExcluded,
+      isClosed: isClosed,
+    );
+
+    final detailPane = _buildTwoPaneDetail(
+      palette: palette,
+      fiscalYear: fiscalYear,
+      statements: statements,
+      entries: entries,
+      filteredEntries: filteredEntries,
+      manualJournals: manualJournals,
+      opening: opening,
+      isCorporate: isCorporate,
+      isClosed: isClosed,
+    );
+
     return Scaffold(
       backgroundColor: palette.background,
-      appBar: SohoGlassAppBar(
-        moduleType: ModuleType.accounting,
-        title: '会計・決算管理',
-        actions: [
-          IconButton(
-            icon: const Icon(
-              Icons.menu_book_rounded,
-              color: AppColors.flightOrange,
-            ),
-            tooltip: '12ヶ月通帳ビュー',
-            onPressed: () async {
-              await _refreshAccountingData();
-              if (!context.mounted) return;
-              Navigator.push(
-                context,
-                CupertinoPageRoute(builder: (_) => const AnnualLedgerSheet()),
-              );
-            },
-          ),
-          IconButton(
-            icon: const Icon(
-              Icons.picture_as_pdf_rounded,
-              color: AppColors.flightOrange,
-            ),
-            tooltip: 'PDF レポート出力',
-            onPressed: () async {
-              await _refreshAccountingData();
-              if (!context.mounted) return;
-              _showExportDialog();
-            },
-          ),
-          if (!isClosed)
-            IconButton(
-              icon: const Icon(
-                Icons.add_rounded,
-                color: AppColors.flightOrange,
-              ),
-              tooltip: '特例ダイレクト仕訳登録',
-              onPressed: () async {
-                await showModalBottomSheet(
-                  context: context,
-                  isScrollControlled: true,
-                  backgroundColor: Colors.transparent,
-                  builder: (_) => const ManualJournalSheet(),
-                );
-                await _refreshAccountingData();
-              },
-            ),
-        ],
+      appBar: appBar,
+      body: SohoMasterDetailLayout(
+        palette: palette,
+        masterWidth: 380.0,
+        maxDetailWidth: 820.0,
+        masterPane: masterPane,
+        detailPane: detailPane,
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          // 1. 年度セレクター
-          FiscalPeriodSelector(
+    );
+  }
+
+  Widget _buildSinglePaneBody({
+    required AppThemePalette palette,
+    required int fiscalYear,
+    required int fiscalEndMonth,
+    required FinancialStatements statements,
+    required List entries,
+    required List filteredEntries,
+    required List manualJournals,
+    required FiscalYearOpeningBalance opening,
+    required bool isCorporate,
+    required bool isTaxExcluded,
+    required bool isClosed,
+  }) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        _buildHeaderControls(
+          palette: palette,
+          fiscalYear: fiscalYear,
+          fiscalEndMonth: fiscalEndMonth,
+          isTaxExcluded: isTaxExcluded,
+          isClosed: isClosed,
+        ),
+        const SizedBox(height: 12),
+        CupertinoSlidingSegmentedControl<int>(
+          groupValue: _selectedTab,
+          children: {
+            0: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 8),
+              child: Text('PL/BS', style: TextStyle(fontSize: 12)),
+            ),
+            1: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Text(
+                '仕訳帳 (${entries.length})',
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+            2: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 8),
+              child: Text('総勘定元帳', style: TextStyle(fontSize: 12)),
+            ),
+          },
+          onValueChanged: (val) {
+            if (val != null) setState(() => _selectedTab = val);
+          },
+        ),
+        const SizedBox(height: 14),
+        if (_selectedTab == 0)
+          _buildPlBsSection(
             palette: palette,
             fiscalYear: fiscalYear,
-            fiscalEndMonth: fiscalEndMonth,
-            startMonthIndex: 0,
-            endMonthIndex: 11,
-            showMonthRangeBar: false,
-            onFiscalYearChanged: (newYear) {
-              ref.read(selectedAccountingFiscalYearProvider.notifier).state =
-                  newYear;
-            },
-            onRangeChanged: (_, _) {},
+            statements: statements,
+            isCorporate: isCorporate,
+            isClosed: isClosed,
+          )
+        else if (_selectedTab == 1)
+          _buildJournalSection(
+            palette: palette,
+            entries: filteredEntries,
+            manualJournals: manualJournals,
+            isClosed: isClosed,
+          )
+        else
+          _buildGeneralLedgerSection(
+            palette: palette,
+            entries: entries,
+            opening: opening,
+            isCorporate: isCorporate,
           ),
-          if (isClosed) ...[
-            const SizedBox(height: 10),
-            const SohoLockBanner(
-              message: '年度末繰越済みの確定年度のため、新規仕訳・編集・再繰越はロックされています（設定画面から管理者解除可能）。',
-            ),
-          ],
-          const SizedBox(height: 10),
+      ],
+    );
+  }
 
-          // 2. 年度ステータス ＆ 経理方式バッジバー
-          Row(
+  Widget _buildTwoPaneMaster({
+    required AppThemePalette palette,
+    required int fiscalYear,
+    required int fiscalEndMonth,
+    required FinancialStatements statements,
+    required int entriesCount,
+    required bool isCorporate,
+    required bool isTaxExcluded,
+    required bool isClosed,
+  }) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        _buildHeaderControls(
+          palette: palette,
+          fiscalYear: fiscalYear,
+          fiscalEndMonth: fiscalEndMonth,
+          isTaxExcluded: isTaxExcluded,
+          isClosed: isClosed,
+        ),
+        const SizedBox(height: 14),
+
+        // 経営指標クイックサマリー
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: palette.card,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: palette.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color:
-                      (isClosed
-                              ? AppColors.successGreen
-                              : AppColors.flightOrange)
-                          .withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  isClosed ? '🔒 決算確定・繰越済' : '📝 期中進行中（リアルタイム合成）',
-                  style: TextStyle(
-                    color: isClosed
-                        ? AppColors.successGreen
-                        : AppColors.flightOrange,
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                  ),
+              Text(
+                '📊 $fiscalYear年度 決算クイック指標',
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.bold,
                 ),
               ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: palette.card,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: palette.border),
-                ),
-                child: Text(
-                  isTaxExcluded ? '適用: 税抜経理' : '適用: 税込経理',
-                  style: TextStyle(
-                    color: palette.textSecondary,
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+              Divider(height: 18, color: palette.border),
+              _buildAccountRow(palette, '売上高', statements.totalSales),
+              _buildAccountRow(
+                palette,
+                '当期純利益',
+                statements.netIncome,
+                isBold: true,
+                color: statements.netIncome >= 0
+                    ? AppColors.successGreen
+                    : AppColors.errorRed,
               ),
+              _buildAccountRow(palette, '資産合計', statements.totalAssets),
             ],
           ),
-          const SizedBox(height: 12),
-          // 3. 3タブ切替（0: PL/BS ／ 1: 仕訳帳 ／ 2: 総勘定元帳）
-          CupertinoSlidingSegmentedControl<int>(
-            groupValue: _selectedTab,
-            children: {
-              0: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 8),
-                child: Text('PL/BS', style: TextStyle(fontSize: 12)),
-              ),
-              1: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Text(
-                  '仕訳帳 (${entries.length})',
-                  style: const TextStyle(fontSize: 12),
-                ),
-              ),
-              2: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 8),
-                child: Text('総勘定元帳', style: TextStyle(fontSize: 12)),
-              ),
-            },
-            onValueChanged: (val) {
-              if (val != null) setState(() => _selectedTab = val);
-            },
-          ),
-          const SizedBox(height: 14),
+        ),
+        const SizedBox(height: 14),
 
+        Text(
+          '帳票・元帳ビュー切替',
+          style: TextStyle(
+            color: palette.textSecondary,
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 8),
+        _buildNavTile(
+          palette: palette,
+          index: 0,
+          icon: Icons.analytics_rounded,
+          title: '損益計算書 (P/L) ＆ 貸借対照表 (B/S)',
+          subtitle: isCorporate ? '法人決算サマリー・年度末繰越確定' : '青色申告決算サマリー・年度末繰越',
+        ),
+        const SizedBox(height: 8),
+        _buildNavTile(
+          palette: palette,
+          index: 1,
+          icon: Icons.receipt_long_rounded,
+          title: '仕訳帳 ($entriesCount件)',
+          subtitle: '自動合成仕訳・特例ダイレクト仕訳の時系列一覧',
+        ),
+        const SizedBox(height: 8),
+        _buildNavTile(
+          palette: palette,
+          index: 2,
+          icon: Icons.account_balance_wallet_rounded,
+          title: '総勘定元帳',
+          subtitle: '勘定科目別の取引明細・差引残高推移',
+        ),
+      ],
+    );
+  }
+
+  Widget _buildNavTile({
+    required AppThemePalette palette,
+    required int index,
+    required IconData icon,
+    required String title,
+    required String subtitle,
+  }) {
+    final isSelected = _selectedTab == index;
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => setState(() => _selectedTab = index),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? AppColors.flightOrange.withValues(alpha: 0.12)
+              : palette.card,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isSelected ? AppColors.flightOrange : palette.border,
+            width: isSelected ? 1.5 : 1.0,
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color:
+                    (isSelected
+                            ? AppColors.flightOrange
+                            : palette.textSecondary)
+                        .withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(
+                icon,
+                size: 18,
+                color: isSelected
+                    ? AppColors.flightOrange
+                    : palette.textPrimary,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 11,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTwoPaneDetail({
+    required AppThemePalette palette,
+    required int fiscalYear,
+    required FinancialStatements statements,
+    required List entries,
+    required List filteredEntries,
+    required List manualJournals,
+    required FiscalYearOpeningBalance opening,
+    required bool isCorporate,
+    required bool isClosed,
+  }) {
+    final isTaxExcluded = ref.watch(effectiveIsTaxExcludedProvider);
+    final tabTitle = _selectedTab == 0
+        ? '損益計算書 (P/L) ＆ 貸借対照表 (B/S)'
+        : (_selectedTab == 1 ? '仕訳帳 (${entries.length}件)' : '総勘定元帳');
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SohoDetailPaneHeader(
+            palette: palette,
+            title: tabTitle,
+            subtitle: '$fiscalYear年度 決算・帳票ビュー',
+            badges: [
+              SohoStatusBadge(
+                label: isClosed ? '決算確定・繰越済' : '期中進行中',
+                color: isClosed
+                    ? AppColors.successGreen
+                    : AppColors.flightOrange,
+              ),
+              SohoTagBadge(
+                label: isTaxExcluded ? '税抜経理' : '税込経理',
+                color: palette.textSecondary,
+              ),
+            ],
+            actions: [
+              if (_selectedTab == 0 && !isClosed)
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.flightOrange,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () =>
+                      _confirmRollover(palette, fiscalYear, statements),
+                  icon: const Icon(Icons.lock_clock_rounded, size: 16),
+                  label: Text(
+                    '$fiscalYear年度末 繰越を実行',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 18),
           if (_selectedTab == 0)
             _buildPlBsSection(
               palette: palette,
@@ -257,6 +550,54 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     );
   }
 
+  Widget _buildHeaderControls({
+    required AppThemePalette palette,
+    required int fiscalYear,
+    required int fiscalEndMonth,
+    required bool isTaxExcluded,
+    required bool isClosed,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        FiscalPeriodSelector(
+          palette: palette,
+          fiscalYear: fiscalYear,
+          fiscalEndMonth: fiscalEndMonth,
+          startMonthIndex: 0,
+          endMonthIndex: 11,
+          showMonthRangeBar: false,
+          onFiscalYearChanged: (newYear) {
+            ref.read(selectedAccountingFiscalYearProvider.notifier).state =
+                newYear;
+          },
+          onRangeChanged: (_, _) {},
+        ),
+        if (isClosed) ...[
+          const SizedBox(height: 10),
+          const SohoLockBanner(
+            message: '年度末繰越済みの確定年度のため、新規仕訳・編集・再繰越はロックされています（設定画面から管理者解除可能）。',
+          ),
+        ],
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            SohoStatusBadge(
+              label: isClosed ? '🔒 決算確定・繰越済' : '📝 期中進行中（リアルタイム合成）',
+              color: isClosed ? AppColors.successGreen : AppColors.flightOrange,
+            ),
+            SohoTagBadge(
+              label: isTaxExcluded ? '適用: 税抜経理' : '適用: 税込経理',
+              color: palette.textSecondary,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
   Widget _buildPlBsSection({
     required AppThemePalette palette,
     required int fiscalYear,
@@ -268,10 +609,10 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Container(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             color: palette.card,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(color: palette.border),
           ),
           child: Column(
@@ -281,11 +622,11 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                 '📈 損益計算書 (P/L) サマリー',
                 style: TextStyle(
                   color: palette.textPrimary,
-                  fontSize: 13,
+                  fontSize: 14,
                   fontWeight: FontWeight.bold,
                 ),
               ),
-              const Divider(),
+              Divider(color: palette.border),
               _buildAccountRow(palette, '売上高', statements.totalSales),
               _buildAccountRow(
                 palette,
@@ -307,7 +648,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                   '法人税、住民税及び事業税',
                   -statements.corporateTaxes,
                 ),
-              const Divider(),
+              Divider(color: palette.border),
               _buildAccountRow(
                 palette,
                 '当期純利益',
@@ -315,17 +656,17 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                 isBold: true,
                 color: statements.netIncome >= 0
                     ? AppColors.successGreen
-                    : Colors.redAccent,
+                    : AppColors.errorRed,
               ),
             ],
           ),
         ),
         const SizedBox(height: 14),
         Container(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             color: palette.card,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(color: palette.border),
           ),
           child: Column(
@@ -338,37 +679,19 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                     '⚖️ 貸借対照表 (B/S) 期末残高',
                     style: TextStyle(
                       color: palette.textPrimary,
-                      fontSize: 13,
+                      fontSize: 14,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color:
-                          (statements.isBalanced
-                                  ? AppColors.successGreen
-                                  : Colors.red)
-                              .withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      statements.isBalanced ? '貸借一致 OK' : '貸借不一致',
-                      style: TextStyle(
-                        color: statements.isBalanced
-                            ? AppColors.successGreen
-                            : Colors.red,
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
+                  SohoStatusBadge(
+                    label: statements.isBalanced ? '貸借一致 OK' : '貸借不一致',
+                    color: statements.isBalanced
+                        ? AppColors.successGreen
+                        : AppColors.errorRed,
                   ),
                 ],
               ),
-              const Divider(),
+              Divider(color: palette.border),
               Text(
                 '【資産の部】',
                 style: TextStyle(
@@ -413,7 +736,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
               ...statements.bsEquity.entries.map(
                 (e) => _buildAccountRow(palette, '  ${e.key}', e.value),
               ),
-              const Divider(),
+              Divider(color: palette.border),
               _buildAccountRow(
                 palette,
                 '負債・純資産合計',
@@ -436,7 +759,8 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                   borderRadius: BorderRadius.circular(12),
                 ),
               ),
-              onPressed: () => _confirmRollover(fiscalYear, statements),
+              onPressed: () =>
+                  _confirmRollover(palette, fiscalYear, statements),
               icon: const Icon(Icons.lock_clock_rounded),
               label: Text(
                 '$fiscalYear年度末 繰越を実行（確定ロック）',
@@ -462,21 +786,15 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     return Column(
       children: [
         TextField(
-          decoration: InputDecoration(
+          decoration: _buildInputDecoration(
+            palette,
             hintText: '勘定科目・摘要・伝票番号で仕訳を検索',
             prefixIcon: const Icon(Icons.search_rounded, size: 18),
-            isDense: true,
-            filled: true,
-            fillColor: palette.card,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: BorderSide(color: palette.border),
-            ),
           ),
           style: TextStyle(fontSize: 12, color: palette.textPrimary),
           onChanged: (v) => setState(() => _searchQuery = v),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         if (entries.isEmpty)
           Padding(
             padding: const EdgeInsets.all(24),
@@ -507,13 +825,13 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                   : null,
               child: Container(
                 margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: palette.card,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(12),
                   border: Border.all(
                     color: e.isReversal
-                        ? Colors.redAccent.withValues(alpha: 0.5)
+                        ? AppColors.errorRed.withValues(alpha: 0.6)
                         : palette.border,
                   ),
                 ),
@@ -531,17 +849,13 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                             fontFamily: 'Monospace',
                           ),
                         ),
-                        Text(
-                          e.taxCategory,
-                          style: const TextStyle(
-                            color: AppColors.flightOrange,
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                          ),
+                        SohoTagBadge(
+                          label: e.taxCategory,
+                          color: AppColors.flightOrange,
                         ),
                       ],
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 6),
                     Row(
                       children: [
                         Expanded(
@@ -549,7 +863,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                             '借) ${e.debitAccount}',
                             style: TextStyle(
                               color: palette.textPrimary,
-                              fontSize: 12,
+                              fontSize: 12.5,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
@@ -559,7 +873,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                             '貸) ${e.creditAccount}',
                             style: TextStyle(
                               color: palette.textPrimary,
-                              fontSize: 12,
+                              fontSize: 12.5,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
@@ -568,7 +882,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                           CurrencyFormatter.format(e.debitAmount),
                           style: const TextStyle(
                             color: AppColors.flightOrange,
-                            fontSize: 12,
+                            fontSize: 12.5,
                             fontWeight: FontWeight.bold,
                             fontFamily: 'Monospace',
                           ),
@@ -656,21 +970,23 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        DropdownButtonFormField(
+        DropdownButtonFormField<String>(
           key: ValueKey('gl_$targetAccount'),
           initialValue: targetAccount,
-          decoration: InputDecoration(
+          dropdownColor: palette.card,
+          style: TextStyle(color: palette.textPrimary, fontSize: 13),
+          decoration: _buildInputDecoration(
+            palette,
             labelText: '勘定科目を選択（総勘定元帳）',
-            isDense: true,
-            filled: true,
-            fillColor: palette.card,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
           ),
           items: accounts
               .map(
                 (a) => DropdownMenuItem(
                   value: a,
-                  child: Text(a, style: const TextStyle(fontSize: 13)),
+                  child: Text(
+                    a,
+                    style: TextStyle(fontSize: 13, color: palette.textPrimary),
+                  ),
                 ),
               )
               .toList(),
@@ -680,10 +996,10 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
         ),
         const SizedBox(height: 10),
         Container(
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: palette.card,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(12),
             border: Border.all(color: palette.border),
           ),
           child: Column(
@@ -709,7 +1025,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                   ),
                 ],
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 6),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -717,7 +1033,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                     '借方合計: ${CurrencyFormatter.format(totalDebit)} / 貸方合計: ${CurrencyFormatter.format(totalCredit)}',
                     style: TextStyle(
                       color: palette.textSecondary,
-                      fontSize: 10,
+                      fontSize: 10.5,
                       fontFamily: 'Monospace',
                     ),
                   ),
@@ -725,7 +1041,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                     '現在残高: ${CurrencyFormatter.format(running)}',
                     style: const TextStyle(
                       color: AppColors.flightOrange,
-                      fontSize: 12,
+                      fontSize: 12.5,
                       fontWeight: FontWeight.bold,
                       fontFamily: 'Monospace',
                     ),
@@ -750,10 +1066,10 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
           ...rows.map((r) {
             return Container(
               margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.all(10),
+              padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: palette.card,
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: palette.border),
               ),
               child: Column(
@@ -766,7 +1082,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                         '${df.format(r.entry.date)}  相手科目: ${r.counterAccount}',
                         style: TextStyle(
                           color: palette.textPrimary,
-                          fontSize: 11,
+                          fontSize: 11.5,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -774,14 +1090,14 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                         '残高: ${CurrencyFormatter.format(r.balance)}',
                         style: const TextStyle(
                           color: AppColors.flightOrange,
-                          fontSize: 11,
+                          fontSize: 11.5,
                           fontWeight: FontWeight.bold,
                           fontFamily: 'Monospace',
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 6),
                   Row(
                     children: [
                       Expanded(
@@ -793,7 +1109,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                             color: r.debit > 0
                                 ? AppColors.successGreen
                                 : palette.textSecondary,
-                            fontSize: 11,
+                            fontSize: 11.5,
                             fontFamily: 'Monospace',
                           ),
                         ),
@@ -807,7 +1123,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                             color: r.credit > 0
                                 ? palette.textPrimary
                                 : palette.textSecondary,
-                            fontSize: 11,
+                            fontSize: 11.5,
                             fontFamily: 'Monospace',
                           ),
                         ),
@@ -915,31 +1231,57 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
   }
 
   Future<void> _confirmRollover(
+    AppThemePalette palette,
     int fiscalYear,
     FinancialStatements statements,
   ) async {
-    final ok = await showDialog<bool>(
+    final ok = await showSohoAdaptiveSheet<bool>(
       context: context,
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-        child: AlertDialog(
-          title: Text('$fiscalYear年度末 繰越確定の確認'),
-          content: Text(
-            '$fiscalYear年度の全業務データ（売上・経費・給与・仕訳）を編集不可として確定ロックし、期末BS残高を ${fiscalYear + 1}年度の期首残高へ自動引き継ぎします。\n実行してよろしいですか？',
-            style: const TextStyle(fontSize: 12),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('キャンセル'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.flightOrange,
-                foregroundColor: Colors.white,
+      palette: palette,
+      builder: (sheetCtx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '$fiscalYear年度末 繰越確定の確認',
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
               ),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('繰越確定を実行'),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              '$fiscalYear年度の全業務データ（売上・経費・給与・仕訳）を編集不可として確定ロックし、期末BS残高を ${fiscalYear + 1}年度の期首残高へ自動引き継ぎします。\n実行してよろしいですか？',
+              style: TextStyle(
+                fontSize: 12.5,
+                color: palette.textSecondary,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 18),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.pop(sheetCtx, false),
+                  child: Text(
+                    'キャンセル',
+                    style: TextStyle(color: palette.textSecondary),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.flightOrange,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () => Navigator.pop(sheetCtx, true),
+                  child: const Text('繰越確定を実行'),
+                ),
+              ],
             ),
           ],
         ),
@@ -965,219 +1307,243 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     }
   }
 
-  void _showExportDialog() {
+  void _showExportSheet(AppThemePalette palette) {
     AccountingExportFormat selectedFormat = AccountingExportFormat.generic;
-    showDialog(
+    showSohoAdaptiveSheet<void>(
       context: context,
-      builder: (ctx) => Consumer(
-        builder: (ctx, dialogRef, _) {
+      palette: palette,
+      builder: (sheetCtx) => Consumer(
+        builder: (sheetCtx, dialogRef, _) {
           final currentEntries = dialogRef.watch(
             fiscalYearLedgerEntriesProvider,
           );
           return StatefulBuilder(
-            builder: (ctx, setDialogState) => AlertDialog(
-              title: const Text(
-                '📤 決算書 PDF ＆ 会計データ出力',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-              ),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      '■ PDF レポート出力（印刷・保存・共有）',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                      ),
+            builder: (sheetCtx, setSheetState) => SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    '📤 決算書 PDF ＆ 会計データ出力',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: palette.textPrimary,
                     ),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          await _refreshAccountingData();
-                          final pdfService = dialogRef.read(
-                            accountingPdfServiceProvider,
-                          );
-                          final fiscalYear = dialogRef.read(
-                            selectedAccountingFiscalYearProvider,
-                          );
-                          final fiscalEndMonth = dialogRef.read(
-                            settingsProvider.select(
-                              (s) => s.effectiveFiscalEndMonth,
-                            ),
-                          );
-                          final statements = dialogRef.read(
-                            fiscalYearFinancialStatementsProvider,
-                          );
-                          final passbookRows = dialogRef.read(
-                            fiscalYearPassbookRowsProvider,
-                          );
-                          final settings = dialogRef.read(settingsProvider);
-                          final isCorporate = dialogRef.read(
-                            isCorporateBusinessModeProvider,
-                          );
-                          final isTaxExcluded = dialogRef.read(
-                            effectiveIsTaxExcludedProvider,
-                          );
-                          if (ctx.mounted) Navigator.pop(ctx);
-                          if (!mounted) return;
-                          Navigator.push(
-                            context,
-                            CupertinoPageRoute(
-                              builder: (_) => SohoDocumentPreviewPage(
-                                title: '決算報告書_${fiscalYear}年度',
-                                pdfFileName: '決算報告書_${fiscalYear}年度.pdf',
-                                buildPdf: (_) =>
-                                    pdfService.generateFinancialStatementPdf(
-                                      fiscalYear: fiscalYear,
-                                      fiscalEndMonth: fiscalEndMonth,
-                                      statements: statements,
-                                      passbookRows: passbookRows,
-                                      settings: settings,
-                                      isCorporate: isCorporate,
-                                      isTaxExcluded: isTaxExcluded,
-                                    ),
-                              ),
-                            ),
-                          );
-                        },
-                        icon: const Icon(
-                          Icons.picture_as_pdf_rounded,
-                          color: AppColors.flightOrange,
-                          size: 18,
-                        ),
-                        label: const Text(
-                          '決算報告書 PDF（P/L・B/S・資金繰り）',
-                          style: TextStyle(fontSize: 11),
-                        ),
-                      ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    '■ PDF レポート出力（印刷・保存・共有）',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.bold,
+                      color: palette.textSecondary,
                     ),
-                    const SizedBox(height: 6),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          await _refreshAccountingData();
-                          final pdfService = dialogRef.read(
-                            accountingPdfServiceProvider,
-                          );
-                          final fiscalYear = dialogRef.read(
-                            selectedAccountingFiscalYearProvider,
-                          );
-                          final fiscalEndMonth = dialogRef.read(
-                            settingsProvider.select(
-                              (s) => s.effectiveFiscalEndMonth,
-                            ),
-                          );
-                          final latestEntries = dialogRef.read(
-                            fiscalYearLedgerEntriesProvider,
-                          );
-                          final settings = dialogRef.read(settingsProvider);
-                          final isTaxExcluded = dialogRef.read(
-                            effectiveIsTaxExcludedProvider,
-                          );
-                          if (ctx.mounted) Navigator.pop(ctx);
-                          if (!mounted) return;
-                          Navigator.push(
-                            context,
-                            CupertinoPageRoute(
-                              builder: (_) => SohoDocumentPreviewPage(
-                                title: '仕訳帳_${fiscalYear}年度',
-                                pdfFileName: '仕訳帳_${fiscalYear}年度.pdf',
-                                buildPdf: (_) => pdfService.generateJournalPdf(
+                  ),
+                  const SizedBox(height: 6),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: palette.textPrimary,
+                      side: BorderSide(color: palette.border),
+                    ),
+                    onPressed: () async {
+                      await _refreshAccountingData();
+                      final pdfService = dialogRef.read(
+                        accountingPdfServiceProvider,
+                      );
+                      final fiscalYear = dialogRef.read(
+                        selectedAccountingFiscalYearProvider,
+                      );
+                      final fiscalEndMonth = dialogRef.read(
+                        settingsProvider.select(
+                          (s) => s.effectiveFiscalEndMonth,
+                        ),
+                      );
+                      final statements = dialogRef.read(
+                        fiscalYearFinancialStatementsProvider,
+                      );
+                      final passbookRows = dialogRef.read(
+                        fiscalYearPassbookRowsProvider,
+                      );
+                      final settings = dialogRef.read(settingsProvider);
+                      final isCorporate = dialogRef.read(
+                        isCorporateBusinessModeProvider,
+                      );
+                      final isTaxExcluded = dialogRef.read(
+                        effectiveIsTaxExcludedProvider,
+                      );
+                      if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+                      if (!mounted) return;
+                      Navigator.push(
+                        context,
+                        CupertinoPageRoute(
+                          builder: (_) => SohoDocumentPreviewPage(
+                            title: '決算報告書_${fiscalYear}年度',
+                            pdfFileName: '決算報告書_${fiscalYear}年度.pdf',
+                            buildPdf: (_) =>
+                                pdfService.generateFinancialStatementPdf(
                                   fiscalYear: fiscalYear,
                                   fiscalEndMonth: fiscalEndMonth,
-                                  entries: latestEntries,
+                                  statements: statements,
+                                  passbookRows: passbookRows,
                                   settings: settings,
+                                  isCorporate: isCorporate,
                                   isTaxExcluded: isTaxExcluded,
                                 ),
-                              ),
-                            ),
-                          );
-                        },
-                        icon: const Icon(
-                          Icons.picture_as_pdf_rounded,
-                          color: AppColors.flightOrange,
-                          size: 18,
-                        ),
-                        label: Text(
-                          '仕訳帳 PDF（全 ${currentEntries.length} 件）',
-                          style: const TextStyle(fontSize: 11),
-                        ),
-                      ),
-                    ),
-                    const Divider(height: 20),
-                    const Text(
-                      '■ 会計ソフト互換 CSV コピー',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    ...AccountingExportFormat.values.map((fmt) {
-                      final isSelected = selectedFormat == fmt;
-                      return ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(
-                          isSelected
-                              ? Icons.radio_button_checked_rounded
-                              : Icons.radio_button_unchecked_rounded,
-                          color: isSelected
-                              ? AppColors.flightOrange
-                              : Colors.grey,
-                          size: 18,
-                        ),
-                        title: Text(
-                          fmt.label,
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                        onTap: () => setDialogState(() => selectedFormat = fmt),
-                      );
-                    }),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('閉じる'),
-                ),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.flightOrange,
-                    foregroundColor: Colors.white,
-                  ),
-                  onPressed: () async {
-                    await _refreshAccountingData();
-                    final latestEntries = dialogRef.read(
-                      fiscalYearLedgerEntriesProvider,
-                    );
-                    final csv = dialogRef
-                        .read(ledgerSynthesisServiceProvider)
-                        .generateExportCsv(
-                          entries: latestEntries,
-                          format: selectedFormat,
-                        );
-                    await Clipboard.setData(ClipboardData(text: csv));
-                    if (ctx.mounted) Navigator.pop(ctx);
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            '${selectedFormat.label} (${latestEntries.length}件) をクリップボードにコピーしました',
                           ),
                         ),
                       );
-                    }
-                  },
-                  icon: const Icon(Icons.copy_rounded, size: 16),
-                  label: const Text('CSVをコピー', style: TextStyle(fontSize: 12)),
-                ),
-              ],
+                    },
+                    icon: const Icon(
+                      Icons.picture_as_pdf_rounded,
+                      color: AppColors.flightOrange,
+                      size: 18,
+                    ),
+                    label: const Text(
+                      '決算報告書 PDF（P/L・B/S・資金繰り）',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: palette.textPrimary,
+                      side: BorderSide(color: palette.border),
+                    ),
+                    onPressed: () async {
+                      await _refreshAccountingData();
+                      final pdfService = dialogRef.read(
+                        accountingPdfServiceProvider,
+                      );
+                      final fiscalYear = dialogRef.read(
+                        selectedAccountingFiscalYearProvider,
+                      );
+                      final fiscalEndMonth = dialogRef.read(
+                        settingsProvider.select(
+                          (s) => s.effectiveFiscalEndMonth,
+                        ),
+                      );
+                      final latestEntries = dialogRef.read(
+                        fiscalYearLedgerEntriesProvider,
+                      );
+                      final settings = dialogRef.read(settingsProvider);
+                      final isTaxExcluded = dialogRef.read(
+                        effectiveIsTaxExcludedProvider,
+                      );
+                      if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+                      if (!mounted) return;
+                      Navigator.push(
+                        context,
+                        CupertinoPageRoute(
+                          builder: (_) => SohoDocumentPreviewPage(
+                            title: '仕訳帳_${fiscalYear}年度',
+                            pdfFileName: '仕訳帳_${fiscalYear}年度.pdf',
+                            buildPdf: (_) => pdfService.generateJournalPdf(
+                              fiscalYear: fiscalYear,
+                              fiscalEndMonth: fiscalEndMonth,
+                              entries: latestEntries,
+                              settings: settings,
+                              isTaxExcluded: isTaxExcluded,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(
+                      Icons.picture_as_pdf_rounded,
+                      color: AppColors.flightOrange,
+                      size: 18,
+                    ),
+                    label: Text(
+                      '仕訳帳 PDF（全 ${currentEntries.length} 件）',
+                      style: const TextStyle(fontSize: 11.5),
+                    ),
+                  ),
+                  Divider(height: 22, color: palette.border),
+                  Text(
+                    '■ 会計ソフト互換 CSV コピー',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.bold,
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  ...AccountingExportFormat.values.map((fmt) {
+                    final isSelected = selectedFormat == fmt;
+                    return ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        isSelected
+                            ? Icons.radio_button_checked_rounded
+                            : Icons.radio_button_unchecked_rounded,
+                        color: isSelected
+                            ? AppColors.flightOrange
+                            : palette.textSecondary,
+                        size: 18,
+                      ),
+                      title: Text(
+                        fmt.label,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                      onTap: () => setSheetState(() => selectedFormat = fmt),
+                    );
+                  }),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(sheetCtx),
+                        child: Text(
+                          '閉じる',
+                          style: TextStyle(color: palette.textSecondary),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.flightOrange,
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: () async {
+                          await _refreshAccountingData();
+                          final latestEntries = dialogRef.read(
+                            fiscalYearLedgerEntriesProvider,
+                          );
+                          final csv = dialogRef
+                              .read(ledgerSynthesisServiceProvider)
+                              .generateExportCsv(
+                                entries: latestEntries,
+                                format: selectedFormat,
+                              );
+                          await Clipboard.setData(ClipboardData(text: csv));
+                          if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  '${selectedFormat.label} (${latestEntries.length}件) をクリップボードにコピーしました',
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.copy_rounded, size: 16),
+                        label: const Text(
+                          'CSVをコピー',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           );
         },
