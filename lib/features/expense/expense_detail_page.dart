@@ -18,7 +18,7 @@ import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import 'expense_model.dart';
 import 'expense_provider.dart';
-import 'expense_quick_sheet.dart';
+import 'expense_edit_sheet.dart';
 import 'receipt_batch_import_sheet.dart';
 import 'receipt_ocr_queue_notifier.dart';
 import 'receipt_preview_box.dart';

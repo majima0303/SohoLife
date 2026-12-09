@@ -8,7 +8,7 @@ import '../settings/settings_provider.dart';
 import 'sales_detail_page.dart';
 import 'sales_model.dart';
 import 'sales_provider.dart';
-import 'sales_quick_sheet.dart';
+import 'sales_edit_sheet.dart';
 
 /// 💰 販売・売上管理 コックピットホームカード UI (SalesHomeCard)
 class SalesHomeCard extends ConsumerWidget {

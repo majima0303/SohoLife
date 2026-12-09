@@ -7,9 +7,9 @@ import '../accounting/accounting_provider.dart';
 import '../payroll/payroll_provider.dart';
 import '../settings/settings_provider.dart';
 import '../year_end_tax/year_end_tax_provider.dart';
-import 'tax_calculation_service.dart';
+import 'tax_payment_calculator_service.dart';
 import 'tax_payment_model.dart';
-import 'tax_payment_notification_handler.dart';
+import 'tax_payment_notification_service.dart';
 import 'tax_payment_repository.dart';
 
 final taxCalculationServiceProvider = Provider<TaxCalculationService>((ref) {

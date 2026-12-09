@@ -1,19 +1,21 @@
 import 'dart:ui';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../settings/settings_provider.dart';
-import 'attendance_bottom_sheet.dart';
+import 'attendance_edit_sheet.dart';
 import 'attendance_detail_page.dart';
 import 'attendance_model.dart';
 import 'attendance_provider.dart';
 import '../../core/widgets/cockpit_module_card.dart';
 
 /// 📌 勤怠モジュール コックピットホームカード UI
-/// 
+///
 /// `spec_attendance-v6.md` 確定仕様に100%準拠。
 /// - スタート画面（HomePage）のアコーディオンモジュールとして配置。
 /// - ワンタップ出勤/退勤打刻アクションバー（常時表示、退勤完了時は全ボタン不活性）
@@ -33,7 +35,7 @@ class AttendanceHomeCard extends ConsumerWidget {
 
     final todayKey = AttendanceNotifier.todayKey();
     final todayRecord = attendanceMap[todayKey];
-    
+
     final hasClockIn = todayRecord?.clockIn != null;
     final hasClockOut = todayRecord?.clockOut != null;
     final isWorking = hasClockIn && !hasClockOut; // 出勤中（退勤未完了）
@@ -41,7 +43,8 @@ class AttendanceHomeCard extends ConsumerWidget {
 
     final hasWarning = notifier.hasOvernightClockOutWarning();
 
-    final netHours = todayRecord?.calculateNetWorkHours(
+    final netHours =
+        todayRecord?.calculateNetWorkHours(
           roundingUnit: settings.roundingUnit,
         ) ??
         0.0;
@@ -55,8 +58,11 @@ class AttendanceHomeCard extends ConsumerWidget {
 
     // 今週（月曜〜日曜）の予実集計
     final now = DateTime.now();
-    final monday = DateTime(now.year, now.month, now.day)
-        .subtract(Duration(days: now.weekday - 1));
+    final monday = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).subtract(Duration(days: now.weekday - 1));
     double weekExpected = 0.0;
     double weekActual = 0.0;
 
@@ -89,14 +95,13 @@ class AttendanceHomeCard extends ConsumerWidget {
         ),
       ),
       hasPendingTask: hasWarning,
-      pendingTaskMessage:
-          hasWarning ? '前日以前の退勤打刻漏れが検知されています。打刻内容をご確認ください。' : null,
+      pendingTaskMessage: hasWarning
+          ? '前日以前の退勤打刻漏れが検知されています。打刻内容をご確認ください。'
+          : null,
       onDetailTap: () {
         Navigator.push(
           context,
-          MaterialPageRoute(
-            builder: (context) => const AttendanceDetailPage(),
-          ),
+          MaterialPageRoute(builder: (context) => const AttendanceDetailPage()),
         );
       },
       accordionContent: Column(
@@ -132,7 +137,8 @@ class AttendanceHomeCard extends ConsumerWidget {
                 child: _buildTimeStatTile(
                   palette: palette,
                   label: '休憩',
-                  timeText: '${todayRecord?.breakHours.toStringAsFixed(1) ?? "1.0"}h',
+                  timeText:
+                      '${todayRecord?.breakHours.toStringAsFixed(1) ?? "1.0"}h',
                   icon: Icons.coffee_rounded,
                   isHighlight: false,
                 ),
@@ -187,12 +193,16 @@ class AttendanceHomeCard extends ConsumerWidget {
                     ),
                     const SizedBox(width: 8),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
-                        color: (weekDiff >= 0
-                                ? AppColors.successGreen
-                                : AppColors.flightOrange)
-                            .withOpacity(0.15),
+                        color:
+                            (weekDiff >= 0
+                                    ? AppColors.successGreen
+                                    : AppColors.flightOrange)
+                                .withOpacity(0.15),
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: Text(
@@ -219,9 +229,12 @@ class AttendanceHomeCard extends ConsumerWidget {
         Expanded(
           child: ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
-              backgroundColor:
-                  hasClockIn ? palette.border : AppColors.flightOrange,
-              foregroundColor: hasClockIn ? palette.textSecondary : Colors.white,
+              backgroundColor: hasClockIn
+                  ? palette.border
+                  : AppColors.flightOrange,
+              foregroundColor: hasClockIn
+                  ? palette.textSecondary
+                  : Colors.white,
               elevation: hasClockIn ? 0 : 2,
               padding: const EdgeInsets.symmetric(vertical: 10),
               shape: RoundedRectangleBorder(
@@ -246,10 +259,10 @@ class AttendanceHomeCard extends ConsumerWidget {
         Expanded(
           child: ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
-              backgroundColor:
-                  isWorking ? AppColors.successGreen : palette.border,
-              foregroundColor:
-                  isWorking ? Colors.white : palette.textSecondary,
+              backgroundColor: isWorking
+                  ? AppColors.successGreen
+                  : palette.border,
+              foregroundColor: isWorking ? Colors.white : palette.textSecondary,
               elevation: isWorking ? 2 : 0,
               padding: const EdgeInsets.symmetric(vertical: 10),
               shape: RoundedRectangleBorder(
@@ -341,9 +354,7 @@ class AttendanceHomeCard extends ConsumerWidget {
           Text(
             timeText,
             style: TextStyle(
-              color: isHighlight
-                  ? AppColors.flightOrange
-                  : palette.textPrimary,
+              color: isHighlight ? AppColors.flightOrange : palette.textPrimary,
               fontSize: 13,
               fontFamily: 'Monospace',
               fontWeight: FontWeight.bold,

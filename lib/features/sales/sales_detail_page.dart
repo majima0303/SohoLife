@@ -19,7 +19,7 @@ import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import 'sales_model.dart';
 import 'sales_provider.dart';
-import 'sales_quick_sheet.dart';
+import 'sales_edit_sheet.dart';
 
 /// 💰 販売・売上管理 詳細一覧画面（1カラム / 2ペイン自動切替）
 class SalesDetailPage extends ConsumerStatefulWidget {

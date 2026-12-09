@@ -9,7 +9,7 @@ import '../settings/settings_provider.dart';
 import 'expense_detail_page.dart';
 import 'expense_model.dart';
 import 'expense_provider.dart';
-import 'expense_quick_sheet.dart';
+import 'expense_edit_sheet.dart';
 import '../../core/models/base_record.dart';
 import 'receipt_batch_import_sheet.dart';
 

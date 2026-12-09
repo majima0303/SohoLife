@@ -15,7 +15,7 @@ import '../../core/widgets/soho_glass_app_bar.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
 import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
-import 'attendance_bottom_sheet.dart';
+import 'attendance_edit_sheet.dart';
 import 'attendance_model.dart';
 import 'attendance_provider.dart';
 import 'batch_schedule_dialog.dart';
