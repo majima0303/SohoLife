@@ -7,6 +7,7 @@ import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/cockpit_module_card.dart';
 import '../../core/widgets/soho_common_widgets.dart';
+import '../../core/widgets/soho_responsive_widgets.dart' hide SohoStatusBadge;
 import '../payroll/payroll_provider.dart';
 import '../settings/settings_provider.dart';
 import 'year_end_tax_detail_page.dart';
@@ -56,7 +57,21 @@ class YearEndTaxHomeCard extends ConsumerWidget {
     final formattedAdj =
         '${isRefund ? "+" : ""}${CurrencyFormatter.format(adj)}';
 
-    final hasPendingTask = !isCompleted && daysRemaining <= 14;
+    final canApprove = appSettings.canApproveAndManagePayroll;
+    final pendingApprovalCount = canApprove
+        ? state.records
+              .where(
+                (r) =>
+                    !r.isDeleted &&
+                    r.yearKey == year.toString() &&
+                    r.userId != myUserId &&
+                    r.workflowStatus == YearEndTaxStatus.pendingApproval,
+              )
+              .length
+        : 0;
+
+    final hasPendingTask =
+        (!isCompleted && daysRemaining <= 14) || pendingApprovalCount > 0;
 
     return CockpitModuleCard(
       title: '年末調整 ($year年分) // 過不足精算見込',
@@ -76,10 +91,13 @@ class YearEndTaxHomeCard extends ConsumerWidget {
       ),
       hasPendingTask: hasPendingTask,
       pendingTaskMessage: hasPendingTask
-          ? (daysRemaining >= 0
-                ? '12月給与還流の最終締切（${cutoffDate.month}/${cutoffDate.day}）まであと $daysRemaining日です。'
-                : '12月給与の締切を超過しました（承認時は翌年1月給与の源泉徴収還付へ反映されます）。')
+          ? (pendingApprovalCount > 0
+                ? '従業員の年末調整（$pendingApprovalCount件）が承認待ちです。'
+                : (daysRemaining >= 0
+                      ? '12月給与還流の最終締切（${cutoffDate.month}/${cutoffDate.day}）まであと $daysRemaining日です。'
+                      : '12月給与の締切を超過しました（承認時は翌年1月給与の源泉徴収還付へ反映されます）。'))
           : null,
+
       onDetailTap: () {
         Navigator.push(
           context,
@@ -155,10 +173,10 @@ class YearEndTaxHomeCard extends ConsumerWidget {
             ),
             onPressed: () {
               if (!isCompleted && record != null) {
-                showModalBottomSheet(
+                showSohoAdaptiveSheet<void>(
                   context: context,
-                  isScrollControlled: true,
-                  backgroundColor: Colors.transparent,
+                  palette: palette,
+                  isWide: true,
                   builder: (_) => YearEndTaxEditSheet(record: record),
                 );
               } else {

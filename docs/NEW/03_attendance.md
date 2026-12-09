@@ -2,7 +2,7 @@
 
 * **対象ディレクトリ**: `lib/features/attendance/`
 * **永続化領域**: `vault_attendance`
-* **運営形態制限**: なし（1人法人・個人事業主の両方で同一機能を利用可能）
+* **運営形態・権限制限**: 法人・1人法人・個人事業主の両方で利用可能。RBAC上 **`admin` / `accountant` は全員分、`member` は自分自身のデータのみ**閲覧・打刻・編集可能（設定マスタは `member` 閲覧ロック）。
 * **前提ファイル**: `README.md`, `00_system_overview.md`, `01_common_foundation.md`
 
 ---
@@ -19,7 +19,7 @@
   * 実労働時間を労務原価・稼働率として年間元帳へ参考投影する。
   * 会計の繰越確定年度（`closedFiscalYears`）に属する日付の勤怠レコード・シフト・工数配分は編集・削除が完全ロックされる（`SohoLockBanner` 表示）。
 * **ホーム・通知連携**:
-  * 前日以前の退勤漏れ、または月末最終営業日付近の未締め・工数未配分（`hasPendingTask == true`）がある場合、ホームカードをフライトオレンジ枠線で強調し自動展開する。
+  * 前日以前の退勤漏れ、または月末最終営業日付近の未締め・工数未配分（`hasPendingTask == true`）がある場合、ホームカードをフライトオレンジ枠線で強調し自動展開する（`member` ロール時は自分自身のデータのみ判定）。
   * OSローカル通知（ID: `1001`）と連動し、月末最終営業日の `3` 営業日前〜当日朝 `08:00` の未締めリマインド、および出勤後 `12` 時間経過時の退勤打刻漏れアラートを発火する。
 
 ---
@@ -60,12 +60,12 @@
 ## 4. 画面・UI・帳票PDF仕様
 
 1. **ホームカード (`AttendanceHomeCard`)**:
-   * 本日の計算純労働時間（Monospace・`9.9h` 表記）、前日未退勤警告バナー、出退勤時刻サマリー行（横幅比率 `2 : 2 : 1` で出勤・退勤・休憩を配置 ※比較進捗バーは廃止）、直近の日別リスト、詳細画面リンク。
+   * ログインユーザー自身の本日の計算純労働時間（Monospace・`9.9h` 表記）、前日未退勤警告バナー、出退勤時刻サマリー行（横幅比率 `2 : 2 : 1` で出勤・退勤・休憩を配置 ※比較進捗バーは廃止）、直近の日別リスト、詳細画面リンク。
    * 常時アクションバー：`[出勤打刻]` / `[退勤打刻]` ボタン ＋ 右端 `[打刻調整アシスト]` ボタン（`AttendanceBottomSheet` 起動）。
 2. **クイック編集シート (`AttendanceBottomSheet`)**:
    * `showSohoAdaptiveSheet` 適用。勤務区分・予定時間クイックチップ（`[8.0h]` `[4.0h]` `[0.0h]`）、出退勤時刻（丸め後プレビュー・クリア `[×]`）・休憩スライダー、当日GPS地点確認、案件別工数配分（`[ ⚡ 100% ]` ボタン）、確認アラート付き論理削除。
 3. **勤怠詳細画面 (`AttendanceDetailPage` - パターンB 2ペイン対応)**:
-   * `SohoGlassAppBar` ＋ `SohoSingleMonthBar` ＋ 月次KPIサマリーカード。
+   * `SohoGlassAppBar` ＋ `SohoSingleMonthBar` ＋ 対象者切替ピル（`SohoTargetUserSelectorPill`：`admin`/`accountant` かつ有効メンバー2名以上時のみ表示）＋ 月次KPIサマリーカード。
    * `width >= 760pt` では `SohoMasterDetailLayout` により「左ペイン（`360pt〜400pt`）：月次KPI・日別勤怠リスト」「右ペイン：`SohoDetailPaneHeader` ＋ GPS稼働マップ ＆ タイムラインビュー（`📍 選択日フォーカス` / `🗓️ 月間全稼働マップ` ピル切替・GPS未記録日フォールバック）」に2ペイン分割。
    * 上部に `[ ⚡ 予定一括 ]` ダイアログ（`BatchScheduleDialog`：上書き防止スイッチ付き）、勤務表PDF出力（`services/attendance_pdf_generator.dart` ➔ `SohoDocumentPreviewPage`）を配置。
 4. **設定画面セクション (`AttendanceSettingsSection`)**:

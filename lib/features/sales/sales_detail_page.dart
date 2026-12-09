@@ -135,13 +135,10 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
     }).toList();
 
     SalesRecord? selectedRecord;
-    if (filteredRecords.isNotEmpty) {
-      if (_selectedRecordId != null) {
-        selectedRecord = filteredRecords
-            .where((r) => r.id == _selectedRecordId)
-            .firstOrNull;
-      }
-      selectedRecord ??= filteredRecords.first;
+    if (_selectedRecordId != null) {
+      selectedRecord = filteredRecords
+          .where((r) => r.id == _selectedRecordId)
+          .firstOrNull;
     }
 
     final masterPane = _buildMasterPane(
@@ -549,12 +546,16 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
             ),
       onTap: () {
         if (isTwoPane) {
-          setState(() => _selectedRecordId = record.id);
+          setState(() {
+            _selectedRecordId = (_selectedRecordId == record.id)
+                ? null
+                : record.id;
+          });
         } else {
-          showModalBottomSheet(
+          showSohoAdaptiveSheet<void>(
             context: context,
-            isScrollControlled: true,
-            backgroundColor: Colors.transparent,
+            palette: palette,
+            isWide: true,
             builder: (context) => SalesQuickSheet(editRecord: record),
           );
         }

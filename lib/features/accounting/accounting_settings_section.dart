@@ -147,7 +147,7 @@ class _AccountingSettingsSectionState
           const SizedBox(height: 6),
           Text(
             isCorporate
-                ? '決算月: 毎年 $fiscalEndMonth月（1人法人モード）'
+                ? '決算月: 毎年 $fiscalEndMonth月（法人・1人法人モード）'
                 : '決算月: 毎年 12月固定（個人事業主・暦年基準）',
             style: TextStyle(color: palette.textSecondary, fontSize: 11),
           ),
@@ -598,11 +598,13 @@ class _AccountingSettingsSectionState
     );
 
     if (ok == true && reasonCtrl.text.trim().isNotEmpty) {
+      final operatorId = ref.read(settingsProvider).userId;
       await ref
           .read(accountingSettingsProvider.notifier)
           .reopenFiscalYear(
             fiscalYear: fiscalYear,
             reason: reasonCtrl.text.trim(),
+            operatorUserId: operatorId,
           );
       if (mounted) {
         ScaffoldMessenger.of(context)

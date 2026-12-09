@@ -79,6 +79,7 @@ class _ExpenseSettingsSectionState
     final expensesMap = ref.watch(expenseProvider);
     final appSettings = ref.watch(settingsProvider);
     final isCorporate = appSettings.businessMode == BusinessMode.corporate;
+    final canManageMasters = !appSettings.isMember;
     final palette = AppThemePalette.of(context, appSettings.themeMode);
 
     return Column(

@@ -156,10 +156,10 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
             icon: const Icon(Icons.add_rounded, color: AppColors.flightOrange),
             tooltip: '特例ダイレクト仕訳登録',
             onPressed: () async {
-              await showModalBottomSheet(
+              await showSohoAdaptiveSheet<void>(
                 context: context,
-                isScrollControlled: true,
-                backgroundColor: Colors.transparent,
+                palette: palette,
+                isWide: true,
                 builder: (_) => const ManualJournalSheet(),
               );
               await _refreshAccountingData();
@@ -813,10 +813,10 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                           .where((m) => m.id == e.id)
                           .firstOrNull;
                       if (target != null) {
-                        await showModalBottomSheet(
+                        await showSohoAdaptiveSheet<void>(
                           context: context,
-                          isScrollControlled: true,
-                          backgroundColor: Colors.transparent,
+                          palette: palette,
+                          isWide: true,
                           builder: (_) => ManualJournalSheet(editEntry: target),
                         );
                         await _refreshAccountingData();
@@ -1288,11 +1288,13 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
       ),
     );
     if (ok == true) {
+      final operatorId = ref.read(settingsProvider).userId;
       await ref
           .read(accountingSettingsProvider.notifier)
           .executeFiscalYearRollover(
             fiscalYear: fiscalYear,
             nextYearOpening: statements.nextYearOpeningBalance,
+            operatorUserId: operatorId,
           );
       await _refreshAccountingData();
       if (mounted) {

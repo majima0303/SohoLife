@@ -227,10 +227,12 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
     }
   }
 
-  /// 未完了タスク存在判定 (未精算の個人立替経費あり、または T番号形式不備あり)
+  /// 未完了タスク存在判定 (RBAC適用：member時は自分のデータのみ判定)
   bool hasPendingTask({bool isCorporateMode = true}) {
+    final targetUserId = _ref.read(effectiveTargetUserIdProvider);
     for (final rec in state.values) {
       if (rec.isDeleted) continue;
+      if (targetUserId != null && rec.userId != targetUserId) continue;
       // OCR仮登録（要確認・未読取・読み取りエラー）が存在する場合は未完了タスク扱い
       if (rec.status == ApprovalStatus.draft) {
         return true;

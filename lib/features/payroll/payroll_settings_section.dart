@@ -151,10 +151,8 @@ class _PayrollSettingsSectionState
 
     final targetUserId = ref.watch(effectivePayrollTargetUserIdProvider);
     final activeMembers = appSettings.members.where((m) => m.isActive).toList();
-    final canSwitchMember =
-        (appSettings.userRole == UserRole.admin ||
-            appSettings.userRole == UserRole.accountant) &&
-        activeMembers.length >= 2;
+    final canManagePayroll = appSettings.canApproveAndManagePayroll;
+    final canSwitchMember = canManagePayroll && activeMembers.length >= 2;
 
     // 対象メンバーの氏名・扶養親族等数を解決（UIDは一切表示しない）
     String resolvedEmployeeName = appSettings.employeeName;
@@ -191,6 +189,12 @@ class _PayrollSettingsSectionState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const SizedBox(height: 8),
+          if (!canManagePayroll) ...[
+            const SohoLockBanner(
+              message: '一般メンバー権限では会社支給ルール・基本給・社保・住民税マスタの編集はできません（閲覧のみ）。',
+            ),
+            const SizedBox(height: 10),
+          ],
 
           // =================================================================
           // 🏢 会社単位の設定（全社員・役員共通の支払日ルール・源泉税計算方式）
@@ -216,6 +220,7 @@ class _PayrollSettingsSectionState
                       width: 100,
                       child: TextField(
                         controller: _prefixController,
+                        enabled: canManagePayroll,
                         style: TextStyle(
                           color: palette.textPrimary,
                           fontFamily: 'Monospace',
@@ -265,15 +270,17 @@ class _PayrollSettingsSectionState
                         ),
                       ],
                       selected: {payrollState.settings.payMonthType},
-                      onSelectionChanged: (setVal) {
-                        if (setVal.isNotEmpty) {
-                          payrollNotifier.updateSettings(
-                            payrollState.settings.copyWith(
-                              payMonthType: setVal.first,
-                            ),
-                          );
-                        }
-                      },
+                      onSelectionChanged: canManagePayroll
+                          ? (setVal) {
+                              if (setVal.isNotEmpty) {
+                                payrollNotifier.updateSettings(
+                                  payrollState.settings.copyWith(
+                                    payMonthType: setVal.first,
+                                  ),
+                                );
+                              }
+                            }
+                          : null,
                     ),
                   ],
                 ),
@@ -289,22 +296,24 @@ class _PayrollSettingsSectionState
                         fontWeight: FontWeight.bold,
                       ),
                     ),
-                    SegmentedButton(
+                    SegmentedButton<int>(
                       segments: const [
                         ButtonSegment(value: 10, label: Text('10日')),
                         ButtonSegment(value: 25, label: Text('25日')),
                         ButtonSegment(value: 31, label: Text('末日')),
                       ],
                       selected: {payrollState.settings.payDay},
-                      onSelectionChanged: (setVal) {
-                        if (setVal.isNotEmpty) {
-                          payrollNotifier.updateSettings(
-                            payrollState.settings.copyWith(
-                              payDay: setVal.first,
-                            ),
-                          );
-                        }
-                      },
+                      onSelectionChanged: canManagePayroll
+                          ? (setVal) {
+                              if (setVal.isNotEmpty) {
+                                payrollNotifier.updateSettings(
+                                  payrollState.settings.copyWith(
+                                    payDay: setVal.first,
+                                  ),
+                                );
+                              }
+                            }
+                          : null,
                     ),
                   ],
                 ),
@@ -337,9 +346,13 @@ class _PayrollSettingsSectionState
                     CupertinoSwitch(
                       value: payrollState.settings.autoShiftWeekend,
                       activeTrackColor: AppColors.flightOrange,
-                      onChanged: (val) => payrollNotifier.updateSettings(
-                        payrollState.settings.copyWith(autoShiftWeekend: val),
-                      ),
+                      onChanged: canManagePayroll
+                          ? (val) => payrollNotifier.updateSettings(
+                              payrollState.settings.copyWith(
+                                autoShiftWeekend: val,
+                              ),
+                            )
+                          : null,
                     ),
                   ],
                 ),
@@ -372,9 +385,13 @@ class _PayrollSettingsSectionState
                     CupertinoSwitch(
                       value: payrollState.settings.useAutoIncomeTax,
                       activeTrackColor: AppColors.flightOrange,
-                      onChanged: (val) => payrollNotifier.updateSettings(
-                        payrollState.settings.copyWith(useAutoIncomeTax: val),
-                      ),
+                      onChanged: canManagePayroll
+                          ? (val) => payrollNotifier.updateSettings(
+                              payrollState.settings.copyWith(
+                                useAutoIncomeTax: val,
+                              ),
+                            )
+                          : null,
                     ),
                   ],
                 ),
@@ -434,43 +451,46 @@ class _PayrollSettingsSectionState
           SohoSectionHeader(
             palette: palette,
             title: '👤 個人単位の設定（$displayRecipientLabel）',
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                GestureDetector(
-                  onTap: () async {
-                    final reset = master.resetToPresets();
-                    await payrollNotifier.saveMaster(reset);
-                    setState(() => _applyMasterToControllers(reset));
-                  },
-                  child: const Text(
-                    '[ 初期値復元 ]',
-                    style: TextStyle(
-                      color: AppColors.flightOrange,
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                GestureDetector(
-                  onTap: () async {
-                    final zeroed = master.resetToZero();
-                    await payrollNotifier.saveMaster(zeroed);
-                    setState(() => _applyMasterToControllers(zeroed));
-                  },
-                  child: Text(
-                    '[ 0円クリア ]',
-                    style: TextStyle(
-                      color: palette.textSecondary,
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+            trailing: canManagePayroll
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      GestureDetector(
+                        onTap: () async {
+                          final reset = master.resetToPresets();
+                          await payrollNotifier.saveMaster(reset);
+                          setState(() => _applyMasterToControllers(reset));
+                        },
+                        child: const Text(
+                          '[ 初期値復元 ]',
+                          style: TextStyle(
+                            color: AppColors.flightOrange,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      GestureDetector(
+                        onTap: () async {
+                          final zeroed = master.resetToZero();
+                          await payrollNotifier.saveMaster(zeroed);
+                          setState(() => _applyMasterToControllers(zeroed));
+                        },
+                        child: Text(
+                          '[ 0円クリア ]',
+                          style: TextStyle(
+                            color: palette.textSecondary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                : null,
           ),
+
           // 👤-1. 受給者プロフィール・扶養情報
           SohoGroupedCard(
             palette: palette,
@@ -573,6 +593,7 @@ class _PayrollSettingsSectionState
                   palette: palette,
                   label: '役員報酬 / 基本給',
                   controller: _baseSalaryController,
+                  enabled: canManagePayroll,
                   onChanged: (v) => payrollNotifier.saveMaster(
                     master.copyWith(defaultBaseSalary: v),
                   ),
@@ -582,6 +603,7 @@ class _PayrollSettingsSectionState
                   palette: palette,
                   label: '標準各種手当',
                   controller: _allowancesController,
+                  enabled: canManagePayroll,
                   onChanged: (v) => payrollNotifier.saveMaster(
                     master.copyWith(defaultAllowances: v),
                   ),
@@ -609,6 +631,7 @@ class _PayrollSettingsSectionState
                   palette: palette,
                   label: '健康保険料',
                   controller: _healthController,
+                  enabled: canManagePayroll,
                   onChanged: (v) => payrollNotifier.saveMaster(
                     master.copyWith(healthInsurance: v),
                   ),
@@ -618,6 +641,7 @@ class _PayrollSettingsSectionState
                   palette: palette,
                   label: '介護保険料（40歳以上）',
                   controller: _nursingController,
+                  enabled: canManagePayroll,
                   onChanged: (v) => payrollNotifier.saveMaster(
                     master.copyWith(nursingCareInsurance: v),
                   ),
@@ -627,6 +651,7 @@ class _PayrollSettingsSectionState
                   palette: palette,
                   label: '厚生年金保険料',
                   controller: _pensionController,
+                  enabled: canManagePayroll,
                   onChanged: (v) => payrollNotifier.saveMaster(
                     master.copyWith(welfarePension: v),
                   ),
@@ -636,6 +661,7 @@ class _PayrollSettingsSectionState
                   palette: palette,
                   label: '雇用保険料',
                   controller: _employmentController,
+                  enabled: canManagePayroll,
                   onChanged: (v) => payrollNotifier.saveMaster(
                     master.copyWith(employmentInsurance: v),
                   ),
@@ -646,6 +672,7 @@ class _PayrollSettingsSectionState
                     palette: palette,
                     label: '手動固定 源泉所得税（個人別）',
                     controller: _manualTaxController,
+                    enabled: canManagePayroll,
                     onChanged: (v) => payrollNotifier.saveMaster(
                       master.copyWith(defaultIncomeTax: v),
                     ),
@@ -660,54 +687,57 @@ class _PayrollSettingsSectionState
             palette: palette,
             master: master,
             payrollNotifier: payrollNotifier,
+            canManagePayroll: canManagePayroll,
           ),
-          const SizedBox(height: 14),
-          // 👤-5. すべての基本情報・社保・住民税入力完了後に押下する一括生成アクション
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.flightOrange,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
+          if (canManagePayroll) ...[
+            const SizedBox(height: 14),
+            // 👤-5. すべての基本情報・社保・住民税入力完了後に押下する一括生成アクション
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.flightOrange,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                 ),
-              ),
-              icon: const Icon(Icons.bolt_rounded, size: 18),
-              label: Text(
-                '当期12ヶ月分の給与枠を一括生成（${appSettings.effectiveFiscalEndMonth}月決算基準）',
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
+                icon: const Icon(Icons.bolt_rounded, size: 18),
+                label: Text(
+                  '当期12ヶ月分の給与枠を一括生成（${appSettings.effectiveFiscalEndMonth}月決算基準）',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
-              ),
-              onPressed: () async {
-                final endMonth = appSettings.effectiveFiscalEndMonth;
-                final fy = FiscalYearHelper.getCurrentFiscalYear(
-                  now: DateTime.now(),
-                  fiscalEndMonth: endMonth,
-                );
-                final count = await payrollNotifier.generateFiscalYearRecords(
-                  fiscalYear: fy,
-                  fiscalEndMonth: endMonth,
-                  targetUserId: targetUserId,
-                );
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        count > 0
-                            ? '$fy年度（$endMonth月決算）の給与枠を $count ヶ月分一括生成しました'
-                            : '$fy年度（$endMonth月決算）の給与枠はすでに全月作成済みです',
-                      ),
-                      backgroundColor: AppColors.successGreen,
-                    ),
+                onPressed: () async {
+                  final endMonth = appSettings.effectiveFiscalEndMonth;
+                  final fy = FiscalYearHelper.getCurrentFiscalYear(
+                    now: DateTime.now(),
+                    fiscalEndMonth: endMonth,
                   );
-                }
-              },
+                  final count = await payrollNotifier.generateFiscalYearRecords(
+                    fiscalYear: fy,
+                    fiscalEndMonth: endMonth,
+                    targetUserId: targetUserId,
+                  );
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          count > 0
+                              ? '$fy年度（$endMonth月決算）の給与枠を $count ヶ月分一括生成しました'
+                              : '$fy年度（$endMonth月決算）の給与枠はすでに全月作成済みです',
+                        ),
+                        backgroundColor: AppColors.successGreen,
+                      ),
+                    );
+                  }
+                },
+              ),
             ),
-          ),
+          ],
           const SizedBox(height: 16),
         ],
       ),
@@ -718,6 +748,7 @@ class _PayrollSettingsSectionState
     required AppThemePalette palette,
     required UserPayrollMaster master,
     required PayrollNotifier payrollNotifier,
+    required bool canManagePayroll,
   }) {
     final prevYearMonths = [
       for (int m = 1; m <= 5; m++)
@@ -841,36 +872,37 @@ class _PayrollSettingsSectionState
                   fontWeight: FontWeight.bold,
                 ),
               ),
-              GestureDetector(
-                onTap: () async {
-                  final juneKey = '$_taxNoticeYear-06';
-                  final juneText = _getResidentTaxController(
-                    juneKey,
-                    master,
-                  ).text.trim();
-                  if (juneText.isEmpty) return;
-                  final juneVal = CurrencyFormatter.parse(juneText);
-                  final updatedMap = Map<String, double>.from(
-                    master.residentTaxByYearMonth,
-                  );
-                  for (final ym in currentNoticeMonths.skip(1)) {
-                    updatedMap[ym] = juneVal;
-                    _getResidentTaxController(ym, master).text =
-                        CurrencyFormatter.format(juneVal);
-                  }
-                  await payrollNotifier.saveMaster(
-                    master.copyWith(residentTaxByYearMonth: updatedMap),
-                  );
-                },
-                child: const Text(
-                  '[ 7月〜5月へ6月分をコピー ]',
-                  style: TextStyle(
-                    color: AppColors.flightOrange,
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
+              if (canManagePayroll)
+                GestureDetector(
+                  onTap: () async {
+                    final juneKey = '$_taxNoticeYear-06';
+                    final juneText = _getResidentTaxController(
+                      juneKey,
+                      master,
+                    ).text.trim();
+                    if (juneText.isEmpty) return;
+                    final juneVal = CurrencyFormatter.parse(juneText);
+                    final updatedMap = Map<String, double>.from(
+                      master.residentTaxByYearMonth,
+                    );
+                    for (final ym in currentNoticeMonths.skip(1)) {
+                      updatedMap[ym] = juneVal;
+                      _getResidentTaxController(ym, master).text =
+                          CurrencyFormatter.format(juneVal);
+                    }
+                    await payrollNotifier.saveMaster(
+                      master.copyWith(residentTaxByYearMonth: updatedMap),
+                    );
+                  },
+                  child: const Text(
+                    '[ 7月〜5月へ6月分をコピー ]',
+                    style: TextStyle(
+                      color: AppColors.flightOrange,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
           const SizedBox(height: 8),
@@ -884,6 +916,7 @@ class _PayrollSettingsSectionState
                     ymKey: currentNoticeMonths[row * 2],
                     master: master,
                     payrollNotifier: payrollNotifier,
+                    enabled: canManagePayroll,
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -893,6 +926,7 @@ class _PayrollSettingsSectionState
                     ymKey: currentNoticeMonths[row * 2 + 1],
                     master: master,
                     payrollNotifier: payrollNotifier,
+                    enabled: canManagePayroll,
                   ),
                 ),
               ],
@@ -908,6 +942,7 @@ class _PayrollSettingsSectionState
     required String ymKey,
     required UserPayrollMaster master,
     required PayrollNotifier payrollNotifier,
+    required bool enabled,
   }) {
     final parts = ymKey.split('-');
     final shortLabel = '${parts[0].substring(2)}/${parts[1]}月';
@@ -931,6 +966,7 @@ class _PayrollSettingsSectionState
             height: 34,
             child: TextField(
               controller: ctrl,
+              enabled: enabled,
               keyboardType: TextInputType.number,
               inputFormatters: [CurrencyFormatter.inputFormatter()],
               textAlign: TextAlign.right,
@@ -941,7 +977,7 @@ class _PayrollSettingsSectionState
                 );
               },
               style: TextStyle(
-                color: palette.textPrimary,
+                color: enabled ? palette.textPrimary : palette.textSecondary,
                 fontFamily: 'Monospace',
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
@@ -987,6 +1023,7 @@ class _PayrollSettingsSectionState
     required String label,
     required TextEditingController controller,
     required ValueChanged onChanged,
+    bool enabled = true,
   }) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1002,6 +1039,7 @@ class _PayrollSettingsSectionState
           height: 36,
           child: TextField(
             controller: controller,
+            enabled: enabled,
             keyboardType: TextInputType.number,
             inputFormatters: [CurrencyFormatter.inputFormatter()],
             textAlign: TextAlign.right,
@@ -1012,7 +1050,7 @@ class _PayrollSettingsSectionState
               );
             },
             style: TextStyle(
-              color: palette.textPrimary,
+              color: enabled ? palette.textPrimary : palette.textSecondary,
               fontFamily: 'Monospace',
               fontSize: 13,
               fontWeight: FontWeight.bold,

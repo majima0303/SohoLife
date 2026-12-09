@@ -26,10 +26,17 @@ class _NotificationSettingsSectionState
     final palette = AppThemePalette.of(context, settings.themeMode);
     final isCorporate = settings.businessMode == BusinessMode.corporate;
 
-    // 個人事業主モード時は給与(3001)と年末調整(4001)の通知設定を自動非表示
-    final targetRuleIds = isCorporate
-        ? const ['1001', '200000', '3001', '4001', '5001']
-        : const ['1001', '200000', '5001'];
+    // 運営形態 ＆ RBACロールに応じた表示通知ルールの絞り込み
+    final List<String> targetRuleIds;
+    if (settings.isMember) {
+      targetRuleIds = isCorporate
+          ? const ['1001', '3001', '4001']
+          : const ['1001'];
+    } else {
+      targetRuleIds = isCorporate
+          ? const ['1001', '200000', '3001', '4001', '5001']
+          : const ['1001', '200000', '5001'];
+    }
 
     final enabledCount = targetRuleIds
         .where((id) => settings.getNotificationRule(id).isEnabled)

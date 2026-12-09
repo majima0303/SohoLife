@@ -2,7 +2,7 @@
 
 * **対象ディレクトリ**: `lib/features/sales/`
 * **永続化領域**: `vault_sales`
-* **運営形態制限**: なし（1人法人・個人事業主の両方で利用可能。源泉徴収着金時の借方科目のみ運営形態に連動）
+* **運営形態・権限制限**: 法人・1人法人・個人事業主の両方で利用可能。RBAC上 **`admin` / `accountant` のみアクセス可**（`member` ロール時はホーム・設定・通知から完全非表示）。
 * **前提ファイル**: `README.md`, `00_system_overview.md`, `01_common_foundation.md`
 
 ---
@@ -47,7 +47,7 @@
 
 ---
 
-## 3. 金額計算・インボイス端数・源泉徴収・一部入金・1:N請求ガード
+## 3. 金額計算・インボイス端数・源泉徴収・一部入金・1:N請求・監査記録
 
 1. **複数明細 ＆ インボイス端数処理**:
    * 複数明細行（`SalesItem`、値引き行はマイナス単価）に対応し、税率区分ごと（`standard10` 10% / `reduced8` 8% / `exempt0` 0%）の合算額に対して `TaxRoundingHelper.calcConsumptionTax` で1回ずつ1円未満切り捨てを行う。外税・内税両モード対応。
@@ -59,6 +59,8 @@
 4. **見積 1:N 請求起票 ＆ 事前保存付き連続コピー**:
    * 見積の `[ 請求作成 ]` から親見積IDを引き継いだ単月請求書を初期ステータス「請求待ち（`ordered`）」・取引先/件名固定ロックで起票。
    * `[ 保存して翌月複製 ]` 押下時は編集中内容を自動保存したうえで翌月シフトした新規レコードへシート内で連続切替する（請求コピー時は親見積紐づけを継承）。
+5. **監査ログの実際操作者記録**:
+   * 請求確定（`confirmBill`）・入金消込（`recordPayment`）・赤伝取消（`cancelSales`）・貸倒処理（`markBadDebt`）・確定後訂正（`saveRecord`）時は、元の伝票作成者ではなく**実際に操作を実行したログインユーザー（`settingsProvider.userId`）**を `operatorUserId` および `updatedBy` に記録し、UI上は表示名変換して表示する（UID非表示）。
 
 ---
 
@@ -70,7 +72,7 @@
 2. **詳細画面 (`SalesDetailPage` - パターンA 2ペイン対応)**:
    * `SohoGlassAppBar` ＋ `FiscalPeriodSelector` ＋ 年度累計2×2 KPIカード（期間絞り込みに影響されず年度累計を安定表示）。
    * `Wrap` 折り返し対応ステータスフィルタチップ、伝票単位複合検索バー（明細品目名は検索ノイズ防止のため除外）。
-   * `width >= 760pt` で `SohoMasterDetailLayout`（左 `360pt` 一覧 ＋ 右最大 `720pt` 伝票詳細・着金履歴・監査履歴・PDF出力）に2ペイン分割。一覧行は `SohoAdaptiveRecordTile` ＋ `SohoStatusBadge`。
+   * `width >= 760pt` で `SohoMasterDetailLayout`（左 `360pt` 一覧 ＋ 右最大 `720pt` 伝票詳細・着金履歴・監査履歴・PDF出力）に2ペイン分割。初期未選択（右ペインブランク）とし、**同一行の再タップまたはフィルタ変更で選択解除（ブランク化）**する。
 3. **見積・売上登録シート (`SalesQuickSheet`) ＆ 入金消込シート (`SalesPaymentSheet`)**:
    * `SalesQuickSheet` は `showSohoAdaptiveSheet` ワイドモーダル対応（`width >= 720pt` で左右2カラム化）。下部折りたたみに電帳法改訂履歴（`SalesAuditHistorySection`：各版の `[ 第X版再現 ]` PDF出力）を配置。
    * `SalesPaymentSheet` は標準モーダル（`maxWidth: 520pt`）で着金消込・過年度ガードを実行。

@@ -186,11 +186,10 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
         .fold<double>(0.0, (double sum, ExpenseRecord e) => sum + e.amount);
 
     ExpenseRecord? selectedRecord;
-    if (filtered.isNotEmpty) {
-      selectedRecord = filtered.firstWhere(
-        (ExpenseRecord r) => r.id == selectedRecordId,
-        orElse: () => filtered.first,
-      );
+    if (selectedRecordId != null) {
+      selectedRecord = filtered
+          .where((ExpenseRecord r) => r.id == selectedRecordId)
+          .firstOrNull;
     }
 
     final masterPane = buildMasterPane(
@@ -447,6 +446,60 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                 ),
               ],
             ),
+          ),
+        ),
+        // 事後重複検知バナー（同一日付・金額・支払先が一致する確定明細が2件以上）
+        SliverToBoxAdapter(
+          child: Builder(
+            builder: (BuildContext bCtx) {
+              final confirmed = allExpenses
+                  .where((ExpenseRecord e) => e.status != ApprovalStatus.draft)
+                  .toList();
+              final dupKeys = <String>{};
+              final seen = <String>{};
+              for (final e in confirmed) {
+                final v = e.vendor.trim();
+                if (v.isEmpty) continue;
+                final key =
+                    '${e.userId}_${DateFormat('yyyy-MM-dd').format(e.date)}_${e.amount.round()}_$v';
+                if (!seen.add(key)) dupKeys.add(key);
+              }
+              if (dupKeys.isEmpty) return const SizedBox.shrink();
+              return Container(
+                margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.warningOrange.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: AppColors.warningOrange.withValues(alpha: 0.6),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.content_copy_rounded,
+                      color: AppColors.warningOrange,
+                      size: 16,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '同一日付・金額・支払先の重複疑い明細が ${dupKeys.length}グループ あります',
+                        style: const TextStyle(
+                          color: AppColors.warningOrange,
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
           ),
         ),
         // 未読取・エラー（リトライ可能）仮登録明細がある場合の「一括OCRリトライ」バナー
@@ -730,7 +783,9 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
       ],
       onTap: () {
         if (isTwoPane) {
-          setState(() => selectedRecordId = item.id);
+          setState(() {
+            selectedRecordId = (selectedRecordId == item.id) ? null : item.id;
+          });
         } else {
           showModalBottomSheet(
             context: context,
@@ -985,8 +1040,8 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                   const SizedBox(height: 8),
                   buildDetailRow(
                     palette,
-                    '給与精算紐づけID',
-                    record.linkedSalaryId!,
+                    '給与精算連携',
+                    '給与明細へ紐づけ済',
                     valueColor: AppColors.successGreen,
                   ),
                 ],

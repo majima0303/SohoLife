@@ -9,13 +9,13 @@
 
 ### 1.1 第1階層：9領域 JSON Vault (`lib/core/vault/vault_storage.dart`)
 データの肥大化や破損リスクを局所化するため、JSON永続化領域を機能単位で9つに分離する。
-1. `vault_settings`: テナント共通設定（`AppSettings`）・メンバーマスタ・モジュール有効化状態・通知ルール
+1. `vault_settings`: テナント共通設定（`AppSettings`）・メンバーマスタ（`TenantMember`）・モジュール有効化状態・通知ルール
 2. `vault_attendance`: 日次勤怠予実・GPS拠点マスタ・案件プリセット
-3. `vault_expenses`: 経費明細・勘定科目マスタ
+3. `vault_expenses`: 経費明細・勘定科目マスタ・監査履歴
 4. `vault_fixed_costs`: 定額固定費マスタ
-5. `vault_sales`: 見積・請求・入金消込明細・取引先マスタ
-6. `vault_payroll`: 給与・役員報酬明細・給与固定控除マスタ
-7. `vault_accounting`: 特例ダイレクト仕訳・年度別期首残高・確定済み年度ロック・監査ログ
+5. `vault_sales`: 見積・請求・入金消込明細・監査履歴・取引先マスタ
+6. `vault_payroll`: 給与・役員報酬明細・給与固定控除マスタ・住民税12ヶ月マスタ
+7. `vault_accounting`: 特例ダイレクト仕訳・年度別期首残高・確定済み年度ロック・ロック監査ログ
 8. `vault_year_end_tax`: 年末調整申告・計算結果明細
 9. `vault_tax_payment`: 納税スケジュール・申告確定・納付履歴
 
@@ -38,7 +38,7 @@
 ```dart
 /// 運営形態モード
 enum BusinessMode {
-  corporate('corporate', '1人法人'),
+  corporate('corporate', '法人・1人法人'),
   soleProprietor('soleProprietor', '個人事業主');
 
   const BusinessMode(this.code, this.label);
@@ -74,9 +74,9 @@ enum ModuleType {
   attendance,   // 勤怠管理
   expense,      // 経費管理
   sales,        // 販売・売上管理
-  payroll,      // 給与・役員報酬（※1人法人専用）
+  payroll,      // 給与・役員報酬（※法人・1人法人専用）
   accounting,   // 会計・決算
-  yearEndTax,   // 年末調整（※1人法人専用）
+  yearEndTax,   // 年末調整（※法人・1人法人専用）
   taxPayment,   // 納税管理
 }
 
@@ -95,7 +95,6 @@ abstract class BaseRecord {
   bool get isDeleted;         // 論理削除フラグ (true = ゴミ箱移動済)
 }
 ```
-
 ### 2.2 ユーザー識別子（UID）非表示統制 ＆ 削除保護・監査ログ原則
 1. **UID完全非表示・表示名変換**: 認証UIDや内部ID（`userId`, `createdBy`, `updatedBy`, `approvedByUserId`, `operatorUserId`, `owner` 等）は画面UI・メンバー切替ピル・監査履歴・帳票PDFへ一切出力しない。必ずユーザーマスタの `displayName` / `employeeName` へ変換し（未解決時は `'管理者'` 等へフォールバック）、監査ログや法定帳票には保存時点の氏名スナップショットを凍結保持する。
 2. **管理コード（`displayCode`）統一**: ユーザー向け画面の検索・コピーには `displayCode`（`ATT-0001` 等）のみを使用し、UUID（`id`）は内部結合専用とする。
@@ -132,43 +131,32 @@ abstract class BaseRecord {
 * **ディープフライトネイビー (`0xFF102A43`)**: 基調ヘッダー・信頼・業務基盤
 * **フライトオレンジ (`0xFFF18F01`)**: 要対応タスク・未処理アラート・選択枠線（`1.5pt`）・主操作アクセント
 * **成功グリーン (`0xFF2E7D32`)**: 完了・確定・正常ステータス・一致バッジ
-* **5テーマ動的追従 (`AppThemePalette.of(context, settings.themeMode)`)**:
-  1. OSシステム自動追従 (`system` / `MediaQuery.platformBrightnessOf(context)` 監視)
-  2. ディープネイビー (`navy` / 標準ダーク)
-  3. OLEDブラック (`oled`)
-  4. スレートグレー (`slate`)
-  5. クリーンライト (`light`)
-* **タイポグラフィ ＆ スタイル**:
-  * 金額・税額・残高・労働時間・日付・時刻・`displayCode`・インボイスT番号・版数・KPI数値は**等幅フォント（Monospace）必須**。
-  * 労働時間は小文字 `h`（`8.0h`, `9.9h`）、未退勤は `--:-- (勤務中)`、日跨ぎ退勤は `翌03:00` 表記、日付は `yyyy年 M月 d日` 基調。
-  * Inset Grouped カード（角丸 `14pt〜16pt`）、すりガラス効果（`BackdropFilter` `sigmaX: 10〜16, sigmaY: 10〜16`）、画面遷移は `CupertinoPageRoute`。
+* **5テーマ動的追従 (`AppThemePalette.of(context, settings.themeMode)`)**: `system`（OS自動追従）/ `navy`（ディープネイビー）/ `oled`（OLEDブラック）/ `slate`（スレートグレー）/ `light`（クリーンライト）。
+* **タイポグラフィ ＆ スタイル**: 金額・税額・残高・労働時間・日付・時刻・`displayCode`・インボイスT番号・版数・KPI数値は**等幅フォント（Monospace）必須**。労働時間は小文字 `h`（`8.0h`）、日跨ぎ退勤は `翌03:00` 表記。
 
 ### 4.2 ブレイクポイント ＆ レイアウト適応パターン (`responsive_helper.dart` / `soho_responsive_widgets.dart`)
 * **ブレイクポイント (`SohoBreakpoint`)**: `compact`（`< 600pt`）、`medium`（`600pt <= width < 900pt`）、`expanded`（`>= 900pt`）。
 * **パターンA：Master-Detail 2ペイン (`SohoMasterDetailLayout` / 適用：経費・販売・給与・会計・納税)**:
-  * `width >= 760pt`: 左ペイン（固定幅 `360pt〜420pt`：期間・検索・一覧、選択カードはオレンジ `1.5pt` 枠線）＋ 右ペイン（残り幅・上寄せ `Alignment.topCenter`・最大幅 `720pt〜760pt`：`SohoDetailPaneHeader` ＋ 詳細内容）。
+  * `width >= 760pt`: 左ペイン（固定幅 `360pt〜420pt`：期間・検索・一覧、選択カードはオレンジ `1.5pt` 枠線）＋ 右ペイン（残り幅・上寄せ `Alignment.topCenter`・最大幅 `720pt〜760pt`：`SohoDetailPaneHeader` ＋ 詳細内容）。初期未選択（右ペインブランク）とし、**同一行の再タップまたは年度・フィルタ変更で選択解除（ブランク化）**する。
   * `width < 760pt`: 1カラム縦スクロール、行タップで `showSohoAdaptiveSheet` 起動。
-* **パターンB：勤怠2ペイン (`SohoMasterDetailLayout` / 適用：勤怠詳細)**:
-  * `width >= 760pt`: 左ペイン（`360pt〜400pt`：月次KPI・日別リスト）＋ 右ペイン（`SohoDetailPaneHeader` ＋ GPS稼働マップ＆タイムライン）。
-* **パターンC：中央コンテナ制限 (`SohoResponsiveContainer` / 適用：年末調整詳細・設定画面・通帳ビュー)**:
-  * 大画面時も `maxWidth: 840pt` で中央配置。
+* **パターンB：勤怠2ペイン (`SohoMasterDetailLayout` / 適用：勤怠詳細)**: `width >= 760pt` で左ペイン（月次KPI・日別リスト）＋ 右ペイン（`SohoDetailPaneHeader` ＋ GPS稼働マップ＆タイムライン）。
+* **パターンC：中央コンテナ制限 (`SohoResponsiveContainer` / 適用：年末調整詳細・設定画面・通帳ビュー)**: 大画面時も `maxWidth: 840pt`（年調2ペイン時は `maxWidth: 1200pt`）で中央配置。
 
 ### 4.3 共通UIコンポーネント規格
-* **`SohoDetailPaneHeader`（右ペイン共通3段ヘッダー）**: 1段目 `SohoStatusBadge`＋属性タグ（`Wrap`）、2段目 タイトル（`20pt` 太字）＋ `displayCode`（タップコピー可）、3段目 左寄せ `Wrap` 操作ボタン群（主操作オレンジ塗り ➔ 副操作・PDF枠線 ➔ 削除赤枠）。
-* **`SohoAdaptiveRecordTile`（明細タイル自動変形）**: 描画幅 `maxWidth < 420pt` で3行表示、`maxWidth >= 420pt` で2行表示へ自動変形。
+* **`SohoDetailPaneHeader`（右ペイン共通3段ヘッダー）**: 1段目 `SohoStatusBadge`＋属性タグ（`Wrap`）、2段目 タイトル（`20pt` 太字）＋ `displayCode`（タップコピー可・UID非表示）、3段目 左寄せ `Wrap` 操作ボタン群（主操作オレンジ塗り ➔ 副操作・PDF枠線 ➔ 削除赤枠）。
+* **`SohoAdaptiveRecordTile`（明細タイル自動変形）**: 描画幅 `maxWidth < 420pt` で3行表示、`maxWidth >= 420pt` で2行表示へ自動変形（最下部に任意 `bottomWidget` スロット配置可）。
 * **`SohoStatusBadge` / `SohoTagBadge`**: メインバッジは**高さ `22pt` 固定・最小横幅 `68pt` 固定**、補助タグは高さ `20pt` 固定。
-* **`showSohoAdaptiveSheet`（適応型モーダル）**: `width < 600pt` は下端すりガラスボトムシート（最大高さ `90%`）、`width >= 600pt` は中央すりガラスダイアログ（標準 `maxWidth: 520pt`、ワイド指定時 `maxWidth: 860pt` かつ `width >= 720pt` で左右2カラム化）。
-* **期間セレクター**: `FiscalPeriodSelector`（販売・会計・納税共通：年度切替＋12ヶ月範囲選択＋全月リセット）および `SohoSingleMonthBar`（給与・勤怠共通：年度切替＋単月選択、`width < 360pt` で月数字短縮）。
-* **確定年度ロックバナー (`SohoLockBanner`)**: `closedFiscalYears` 該当画面の上部に統一表示。
-* **アクセシビリティ・保護**: `textScaler.clamp(0.85, 1.30)`、数値への `FittedBox(fit: BoxFit.scaleDown)`、回転・開閉時の入力維持、`Esc` キー閉じ対応。
+* **`SohoTargetUserSelectorPill`（対象者切替ピル）**: マルチユーザー時（`admin` / `accountant` かつ有効メンバー2名以上）のみ表示し、UIDではなく `displayName` / `employeeName` で対象者を切り替える（1人法人・個人事業主・`member` ロール時は非表示）。
+* **`showSohoAdaptiveSheet`（適応型モーダル）**: `width < 600pt` は下端ボトムシート（最大高さ `90%`）、`width >= 600pt` は中央ダイアログ（標準 `maxWidth: 520pt`、ワイド時 `maxWidth: 860pt` かつ `width >= 720pt` で左右2カラム化）。
+* **期間セレクター ＆ ロックバナー**: `FiscalPeriodSelector`、`SohoSingleMonthBar`、`SohoLockBanner`（確定年度ロック警告）。
 
 ---
 
 ## 5. 帳票PDFプレビュー ＆ OSローカル通知基盤
 
 ### 5.1 共通帳票PDFプレビュー (`SohoDocumentPreviewPage`)
-* 販売（見積・請求・過去版再現）、給与（給与支払明細書）、年末調整（源泉徴収票・源泉徴収簿）、会計（PL/BS・元帳）、勤怠（勤務表）の全帳票は `SohoDocumentPreviewPage` 経由でプレビュー・印刷・保存・共有する（※納税管理はPDF出力非搭載）。
-* アセット同梱日本語フォント（`Noto Sans JP`）および共通設定の自社情報・自社印影（`companySealId` 未登録時は枠ごと非表示）を使用する。
+* 勤怠（勤務表）、販売（見積・請求・過去版再現）、給与（給与支払明細書）、年末調整（源泉徴収票・源泉徴収簿）、会計（PL/BS・元帳）の全帳票は `SohoDocumentPreviewPage` 経由でプレビュー・印刷・保存・共有する（※納税管理はPDF出力非搭載）。
+* アセット同梱日本語フォント（`Noto Sans JP`）および共通設定の自社情報・自社印影（`companySealId` 未登録時は枠ごと非表示）を使用し、認証UIDは一切印字しない。
 
 ### 5.2 OSローカル通知基盤 (`NotificationService` / `NotificationRuleConfig`)
 完全オフライン動作。設定ルール（ON/OFF、基準日の何営業日前から開始するか、通知時刻 初期値 `08:00`）に基づき、**未完了対象がある場合のみ開始日〜基準日まで毎日通知**し、完了・非該当・モジュールOFF時は即座に予約通知をキャンセルする（ノイズゼロ原則）。OS通知OFF時もホーム画面上の強調表示（`hasPendingTask`）は常時稼働する。

@@ -13,6 +13,8 @@ import '../../core/utils/currency_formatter.dart';
 import '../../core/vault/receipt_storage_repository.dart';
 import '../../core/widgets/soho_common_widgets.dart';
 import '../../core/widgets/soho_glass_app_bar.dart';
+import '../../core/widgets/soho_target_user_selector_pill.dart';
+import '../../core/widgets/soho_glass_app_bar.dart';
 import '../accounting/accounting_provider.dart';
 import '../payroll/payroll_provider.dart';
 import '../settings/settings_provider.dart';
@@ -116,13 +118,16 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
       ),
       if (canSwitchUser) ...[
         const SizedBox(height: 10),
-        _buildTargetUserSelectorPill(
+        SohoTargetUserSelectorPill(
           palette: palette,
-          members: activeMembers,
+          includeAllOption: false,
           selectedUserId: state.selectedUserId,
-          onChanged: (newUserId) => notifier.selectUser(newUserId),
+          onSelected: (newUserId) {
+            if (newUserId != null) notifier.selectUser(newUserId);
+          },
         ),
       ],
+
       if (record.workflowStatus == YearEndTaxStatus.rejected &&
           record.rejectionReason != null) ...[
         const SizedBox(height: 8),
@@ -309,9 +314,10 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {
-          // No.5: PC横長画面 (width >= 760pt) 2ペイン＋中央コンテナ最適化
+          // No.5: PC横長画面 (width >= 760pt) 2ペイン＋上寄せ中央コンテナ最適化
           if (constraints.maxWidth >= 760) {
-            return Center(
+            return Align(
+              alignment: Alignment.topCenter,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 1200),
                 child: Padding(

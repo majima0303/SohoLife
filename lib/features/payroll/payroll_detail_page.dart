@@ -35,7 +35,7 @@ class PayrollDetailPage extends ConsumerStatefulWidget {
 class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
   String? selectedUserId;
   int selectedFiscalYear = DateTime.now().year;
-  String selectedMonthKey = DateFormat('yyyy-MM').format(DateTime.now());
+  String? selectedMonthKey;
   bool initializedFiscalYear = false;
 
   @override
@@ -301,9 +301,10 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
       currentFiscalYear,
       effectiveFiscalEnd,
     );
-    final String activeMonthKey = fiscalMonthKeys.contains(selectedMonthKey)
+    final String? activeMonthKey =
+        (selectedMonthKey != null && fiscalMonthKeys.contains(selectedMonthKey))
         ? selectedMonthKey
-        : fiscalMonthKeys.first;
+        : null;
 
     final List<PayrollRecord> userYearRecords =
         payrollState.records
@@ -317,10 +318,12 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
           ..sort((a, b) => a.monthKey.compareTo(b.monthKey));
 
     PayrollRecord? selectedRecord;
-    for (final r in userYearRecords) {
-      if (r.monthKey == activeMonthKey) {
-        selectedRecord = r;
-        break;
+    if (activeMonthKey != null) {
+      for (final r in userYearRecords) {
+        if (r.monthKey == activeMonthKey) {
+          selectedRecord = r;
+          break;
+        }
       }
     }
 
@@ -443,7 +446,7 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
     required int currentFiscalYear,
     required int effectiveFiscalEnd,
     required List<String> fiscalMonthKeys,
-    required String activeMonthKey,
+    required String? activeMonthKey,
     required List<PayrollRecord> userYearRecords,
     required double yearGrossSum,
     required double yearDeductionSum,
@@ -711,36 +714,40 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
 
     return GestureDetector(
       onTap: () async {
+        if (isWide) {
+          setState(() {
+            selectedMonthKey = (selectedMonthKey == monthKey) ? null : monthKey;
+          });
+          return;
+        }
         setState(() => selectedMonthKey = monthKey);
-        if (!isWide) {
-          if (record != null) {
-            await showSohoAdaptiveSheet<void>(
-              context: context,
-              palette: palette,
-              isWide: true,
-              builder: (BuildContext _) => PayrollEditSheet(
-                recordId: record.id,
-                closedFiscalYears: closedFiscalYears,
-                fiscalEndMonth: effectiveFiscalEnd,
-              ),
-            );
-          } else if (canEditRole) {
-            final created = await notifier.ensureRecordForMonth(
-              targetUserId: activeUserId,
-              monthKey: monthKey,
-            );
-            if (!context.mounted) return;
-            await showSohoAdaptiveSheet<void>(
-              context: context,
-              palette: palette,
-              isWide: true,
-              builder: (BuildContext _) => PayrollEditSheet(
-                recordId: created.id,
-                closedFiscalYears: closedFiscalYears,
-                fiscalEndMonth: effectiveFiscalEnd,
-              ),
-            );
-          }
+        if (record != null) {
+          await showSohoAdaptiveSheet<void>(
+            context: context,
+            palette: palette,
+            isWide: true,
+            builder: (BuildContext _) => PayrollEditSheet(
+              recordId: record.id,
+              closedFiscalYears: closedFiscalYears,
+              fiscalEndMonth: effectiveFiscalEnd,
+            ),
+          );
+        } else if (canEditRole) {
+          final created = await notifier.ensureRecordForMonth(
+            targetUserId: activeUserId,
+            monthKey: monthKey,
+          );
+          if (!context.mounted) return;
+          await showSohoAdaptiveSheet<void>(
+            context: context,
+            palette: palette,
+            isWide: true,
+            builder: (BuildContext _) => PayrollEditSheet(
+              recordId: created.id,
+              closedFiscalYears: closedFiscalYears,
+              fiscalEndMonth: effectiveFiscalEnd,
+            ),
+          );
         }
       },
       child: SohoGroupedCard(
@@ -824,7 +831,7 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
     required AppThemePalette palette,
     required AppSettings appSettings,
     required List<int> closedFiscalYears,
-    required String activeMonthKey,
+    required String? activeMonthKey,
     required PayrollRecord? selectedRecord,
     required String activeUserId,
     required bool canEditRole,
@@ -834,6 +841,15 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
     final notifier = ref.read(payrollProvider.notifier);
     final int effectiveFiscalEnd =
         widget.fiscalEndMonth ?? appSettings.effectiveFiscalEndMonth;
+
+    if (activeMonthKey == null) {
+      return Center(
+        child: Text(
+          '左のタイムラインから対象月を選択してください',
+          style: TextStyle(color: palette.textSecondary, fontSize: 13),
+        ),
+      );
+    }
 
     if (selectedRecord == null) {
       return Padding(

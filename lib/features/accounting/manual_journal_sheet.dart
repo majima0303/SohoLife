@@ -117,6 +117,7 @@ class _ManualJournalSheetState extends ConsumerState<ManualJournalSheet> {
     }
 
     final now = DateTime.now();
+    final appSettings = ref.read(settingsProvider);
     final existing = widget.editEntry;
     final all = ref.read(manualJournalListProvider);
     final dateStr = DateFormat('yyyyMMdd').format(_selectedDate);
@@ -134,8 +135,10 @@ class _ManualJournalSheetState extends ConsumerState<ManualJournalSheet> {
             date: _selectedDate,
             sequenceNumber: nextSeq,
           ),
-      tenantId: existing?.tenantId ?? accSettings.tenantId,
-      userId: existing?.userId ?? accSettings.userId,
+      tenantId: existing?.tenantId ?? appSettings.tenantId,
+      userId: existing?.userId ?? appSettings.userId,
+      createdBy: existing?.createdBy ?? appSettings.userId,
+      updatedBy: appSettings.userId,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
       version: existing != null ? existing.version + 1 : 1,
@@ -170,7 +173,8 @@ class _ManualJournalSheetState extends ConsumerState<ManualJournalSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = AppThemePalette.fromMode(
+    final palette = AppThemePalette.of(
+      context,
       ref.watch(settingsProvider.select((s) => s.themeMode)),
     );
     final isEdit = widget.editEntry != null;

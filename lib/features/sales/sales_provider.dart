@@ -90,13 +90,13 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
     if (!isNew) {
       final existing = state.firstWhere((r) => r.id == record.id);
       if (_isClosedDate(_resolveRecordBaseDate(existing))) return;
-
+      final operatorId = _ref.read(settingsProvider).userId;
       if (existing.salesStatus.hasAccountingEntry) {
         final cleanSnapshot = existing.copyWith(auditLogs: const []).toJson();
         final auditLog = SalesAuditLog(
           id: RecordHelper.generateRecordId('aud'),
           timestamp: DateTime.now(),
-          operatorUserId: record.userId,
+          operatorUserId: operatorId,
           action: 'update',
           snapshotBefore: cleanSnapshot,
           reason: (auditReason != null && auditReason.trim().isNotEmpty)
@@ -283,16 +283,17 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
       0,
     );
     final expectedPayDate = BusinessDayHelper.adjustForward(rawDueDate);
-
+    final operatorId = _ref.read(settingsProvider).userId;
     final cleanSnap = record.copyWith(auditLogs: const []).toJson();
     final auditLog = SalesAuditLog(
       id: RecordHelper.generateRecordId('aud'),
       timestamp: DateTime.now(),
-      operatorUserId: record.userId,
+      operatorUserId: operatorId,
       action: 'confirmBill',
       snapshotBefore: cleanSnap,
       reason: '請求確定',
     );
+
     final updatedAuditLogs = List<SalesAuditLog>.from(record.auditLogs)
       ..add(auditLog);
 
@@ -329,12 +330,12 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
     final SalesStatus newStatus = markAsReceived
         ? SalesStatus.received
         : SalesStatus.billed;
-
+    final operatorId = _ref.read(settingsProvider).userId;
     final cleanSnap = record.copyWith(auditLogs: const []).toJson();
     final auditLog = SalesAuditLog(
       id: RecordHelper.generateRecordId('aud'),
       timestamp: DateTime.now(),
-      operatorUserId: record.userId,
+      operatorUserId: operatorId,
       action: markAsReceived ? 'statusChange' : 'paymentEntry',
       snapshotBefore: cleanSnap,
       reason: '着金消込処理 (${entry.receivedAmount.toInt()}円)',
@@ -366,12 +367,12 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
     if (_isClosedDate(cancelledAt)) return;
     final record = state.firstWhere((r) => r.id == id);
     if (_isClosedDate(_resolveRecordBaseDate(record))) return;
-
+    final operatorId = _ref.read(settingsProvider).userId;
     final cleanSnap = record.copyWith(auditLogs: const []).toJson();
     final auditLog = SalesAuditLog(
       id: RecordHelper.generateRecordId('aud'),
       timestamp: DateTime.now(),
-      operatorUserId: record.userId,
+      operatorUserId: operatorId,
       action: 'cancel',
       snapshotBefore: cleanSnap,
       reason: reason,
@@ -395,12 +396,12 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
   Future<void> markBadDebt(String id, String reason) async {
     final record = state.firstWhere((r) => r.id == id);
     if (_isClosedDate(_resolveRecordBaseDate(record))) return;
-
+    final operatorId = _ref.read(settingsProvider).userId;
     final cleanSnap = record.copyWith(auditLogs: const []).toJson();
     final auditLog = SalesAuditLog(
       id: RecordHelper.generateRecordId('aud'),
       timestamp: DateTime.now(),
-      operatorUserId: record.userId,
+      operatorUserId: operatorId,
       action: 'badDebt',
       snapshotBefore: cleanSnap,
       reason: reason,

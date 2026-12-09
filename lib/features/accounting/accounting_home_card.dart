@@ -18,7 +18,7 @@ class AccountingHomeCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final appThemeMode = ref.watch(settingsProvider.select((s) => s.themeMode));
-    final palette = AppThemePalette.fromMode(appThemeMode);
+    final palette = AppThemePalette.of(context, appThemeMode);
 
     final statements = ref.watch(fiscalYearFinancialStatementsProvider);
     final isTaxExcluded = ref.watch(effectiveIsTaxExcludedProvider);

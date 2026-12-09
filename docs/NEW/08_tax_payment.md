@@ -2,7 +2,7 @@
 
 * **対象ディレクトリ**: `lib/features/tax_payment/`
 * **永続化領域**: `vault_tax_payment`
-* **運営形態制限**: なし（ただし `AppSettings.businessMode` に応じて表示する税目・申告スケジュール・税率計算式を自動切替）
+* **運営形態・権限制限**: 法人・1人法人・個人事業主のモードに応じて税目・スケジュールを自動切替。RBAC上 **`admin` / `accountant` のみアクセス可**（`member` ロール時はホーム・設定・通知から完全非表示）。
 * **関連ファイル**: `README.md`, `00_system_overview.md`, `01_common_foundation.md`
 
 ---
@@ -13,8 +13,8 @@
   * 会計の `preTaxFinancialStatementsProvider`（納税仕訳自身を除外した税引前PL/BSスナップショット）および消費税課税区分（`taxableType`）を自動取得し、法人税・地方法人税・法人住民税・法人事業税・消費税・申告所得税・個人事業税の試算税額を自動算出する。
   * 中間納付完了（`isPaid == true`）、決算未払確定（`isTaxConfirmed == true`）、確定・定期納付完了（`isPaid == true`）の各イベントが、会計の `LedgerSynthesisService` に2段階仕訳ソースとして渡される。
   * 会計の確定年度（`closedFiscalYears`）に納付日や決算期末日が属する納税レコードは、編集・ステータス変更が完全ロックされる（`SohoLockBanner` 表示）。
-* **給与 (`06_payroll.md`) ＆ 年末調整 (`09_year_end_tax.md`) との連携（1人法人モード時）**:
-  * 支払完了（`paid`）給与の源泉徴収税額合計、および年末調整確定時の還付/徴収差額（`yearEndTaxAdjustment`）が、源泉所得税スケジュール（毎月納付または納期特例）の納付予定額へ自動反映される。
+* **給与 (`06_payroll.md`) ＆ 年末調整 (`09_year_end_tax.md`) との連携（法人・1人法人モード時）**:
+  * 支払完了（`paid`）となった**全メンバー合算の給与明細**の源泉徴収税額、および年末調整確定時の還付/徴収差額（`yearEndTaxAdjustment`）が、源泉所得税スケジュール（毎月納付または納期特例）の納付予定額へ自動反映される。
 * **ホーム・通知連携**:
   * 法定納付期限が近づいている未納タスク（`hasPendingTask == true`）がある場合、ホームカードをフライトオレンジ枠線で強調し自動展開する。
   * OSローカル通知（ID: `5001`〜`5023`）と連動し、**対象税目のみ**法定納付期限（`dueDate`・土日祝後ろ倒し補正後）の `10` 営業日前〜当日朝 `08:00` に毎日通知を発火する（`isPaid == true` または `isApplicable == false` で即座に通知停止）。
@@ -32,7 +32,7 @@
 ### 2.1 スケジュール自動生成 ＆ 休日後ろ倒し補正 (`tax_schedule_generator.dart`)
 事業年度・決算月（`fiscalEndMonth`）および運営形態（`businessMode`）に基づき、年間納税スケジュールを自動生成する。すべての法定納付期限（`dueDate`）は `BusinessDayHelper.adjustForward` により土日祝の翌営業日へ後ろ倒し補正する。
 
-1. **1人法人モード (`BusinessMode.corporate`)**:
+1. **法人・1人法人モード (`BusinessMode.corporate`)**:
    * **法人税・地方法人税**（確定申告：決算日の翌日から2ヶ月以内／中間申告：期首から8ヶ月以内、前期税額20万円超時）
    * **消費税・地方消費税**（確定申告：決算日の翌日から2ヶ月以内／中間申告：前期年税額48万円超時）
    * **法人住民税（均等割＋法人税割）・法人事業税（特別法人事業税含む）**（確定申告：決算日の翌日から2ヶ月以内／中間申告）
@@ -64,10 +64,10 @@
 
 1. **ホームカード (`TaxPaymentHomeCard`)**:
    * 直近の納付予定税目・期限・試算/確定税額（Monospace）、期限超過/迫るアラートバッジ、年間納税進捗サマリー、詳細画面リンク。
-   * 常時アクションバー：`[ 納税スケジュール・試算確認 ＞ ]` クイックリンク。
+   * 常時アクションバー：`[ 詳細画面へ > ]` クイックリンク（重複アクションボタンは配置しない）。
 2. **納税詳細画面 (`TaxPaymentDetailPage` - パターンA 2ペイン対応)**:
-   * `SohoGlassAppBar` ＋ `FiscalPeriodSelector` ＋ 年間納税進捗・試算/確定合計サマリーカード。
-   * `width >= 760pt` で `SohoMasterDetailLayout`（左 `360pt`：事業年度切替・フィルタ・税目一覧 ／ 右最大 `720pt`：`SohoDetailPaneHeader`・税額根拠内訳・申告確定/納付完了アクション・仕訳連動プレビュー）に2ペイン分割。一覧行は `SohoAdaptiveRecordTile` ＋ `SohoStatusBadge`。
+   * `SohoGlassAppBar`（右上に `[ 最新試算額と再同期 ]` ボタン配置）＋ `FiscalPeriodSelector` ＋ 年間納税進捗・試算/確定合計サマリーカード。
+   * `width >= 760pt` で `SohoMasterDetailLayout`（左 `360pt`：事業年度切替・フィルタ・税目一覧 ／ 右最大 `720pt`：`SohoDetailPaneHeader`・税額根拠内訳・申告確定/納付完了アクション・仕訳連動プレビュー）に2ペイン分割。初期未選択（右ペインブランク）とし、**同一税目カードの再タップまたは年度・フィルタ変更で選択解除（ブランク化）**する。
 3. **税額試算・申告確定・納付記録シート (`TaxPaymentEditSheet`)**:
    * `showSohoAdaptiveSheet` 適用。自動試算値と申告書確定値の比較入力（`[ 申告書確定額と一致させる ]` ワンタップボタン）、実納付日・納付額入力、「該当なし（対象外）」スイッチ。
 4. **設定画面セクション (`TaxPaymentSettingsSection`)**:

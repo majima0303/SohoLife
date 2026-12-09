@@ -294,6 +294,11 @@ class GeneralTenantSection extends ConsumerWidget {
       fontWeight: FontWeight.w600,
       fontFamily: 'Monospace',
     );
+    final visibleMemberList = settings.isMember
+        ? settings.members
+              .where((m) => m.id == settings.activeMemberId)
+              .toList()
+        : settings.members;
 
     return Card(
       color: palette.card,
@@ -342,12 +347,14 @@ class GeneralTenantSection extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
 
-            // メンバー一覧 ＆ 追加（adminのみ追加・権限編集可）
+            // メンバー一覧 ＆ 追加（adminは全員編集可、accountantは全員閲覧可、memberは自分のみ表示）
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'テナントメンバー管理 (${settings.activeMembers.length}名有効)',
+                  settings.isMember
+                      ? 'マイプロフィール情報'
+                      : 'テナントメンバー管理 (${settings.activeMembers.length}名有効)',
                   style: labelStyle,
                 ),
                 if (canManage)
@@ -371,7 +378,7 @@ class GeneralTenantSection extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 6),
-            ...settings.members.map((m) {
+            ...visibleMemberList.map((m) {
               final isCurrent = m.id == settings.activeMemberId;
               return Container(
                 margin: const EdgeInsets.only(bottom: 6),

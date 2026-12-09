@@ -2,7 +2,7 @@
 
 * **対象ディレクトリ**: `lib/features/accounting/`
 * **永続化領域**: `vault_accounting`
-* **運営形態制限**: なし（ただし個人事業主モード時は決算月を `12月` 固定ロック、勘定科目を個人用［元入金・事業主貸・事業主借等］へ自動適合）
+* **運営形態・権限制限**: 法人・1人法人・個人事業主の両方で利用可能（個人事業主モード時は決算月を `12月` 固定ロック、勘定科目を個人用［元入金・事業主貸・事業主借等］へ自動適合）。RBAC上 **`admin` / `accountant` のみアクセス可**（`member` ロール時はホーム・設定・通知から完全非表示）。
 * **前提ファイル**: `README.md`, `00_system_overview.md`, `01_common_foundation.md`
 
 ---
@@ -34,13 +34,13 @@
    * `cancelled`（赤伝取消）：操作日基準の反対仕訳（税抜経理時は仮受消費税も分離反対起票、着金済時は返金反対仕訳も合成）。
    * `badDebt`（貸倒済）：`貸倒損失 ／ 売掛金`。
 2. **経費 (`expense`)**:
-   * 本登録確定経費（`status == approved`）：会社払いは `未払金` / `普通預金` / `現金`、個人立替経費は `役員借入金`（法人）または `事業主借`（個人）として合成（仮登録 `draft` は除外）。※社会保険料の会社負担分（法定福利費）は経費・定額固定費側の確定明細から合成し、給与仕訳との二重計上を防止する。
+   * 本登録確定経費（`status == approved`）：会社払いは `未払金` / `普通預金` / `現金`、個人立替経費は `役員借入金`（法人）または `事業主借`（個人）として合成（仮登録 `draft`・申請中 `pending` は除外）。※社会保険料の会社負担分（法定福利費）は経費・定額固定費側の確定明細から合成し、給与仕訳との二重計上を防止する。
 3. **給与 (`payroll` ※法人時)**:
    * `paid`（支払完了）のみ対象：`役員報酬`・`給与手当`・`役員借入金`（立替精算分） ／ `預り金`（社保・源泉・住民税・年調調整）・`普通預金`。
 4. **納税 (`tax`)**:
    * 中間納付完了（`仮払法人税等` / `仮払消費税`）、決算未払確定（`isTaxConfirmed == true` かつ決算期末日基準で `法人税、住民税及び事業税 ／ 仮払法人税等・未払法人税等`）、確定・定期納付完了（`未払法人税等` / `預り金` / `事業主貸` / `租税公課` の消込）。
 5. **特例ダイレクト仕訳 (`manual`)**:
-   * `ManualJournalEntry` として `vault_accounting` に保存される決算整理仕訳・受取利息・銀行手数料・減価償却費等の手動振替伝票。
+   * `ManualJournalEntry` として `vault_accounting` に保存される決算整理仕訳・受取利息・銀行手数料・減価償却費等の手動振替伝票（操作者ID `createdBy` / `updatedBy` を記録）。
 
 ### 2.2 消費税課税区分 ＆ 経理方式設定 (`AccountingSettings`)
 * `taxableType`（課税区分：`auto` / `exempt` 免税 / `standard` 本則課税 / `twentyPercentSpecial` 2割特例 / `simplified` 簡易課税）および `taxAccountingMethod`（経理方式：`auto` / `taxExcluded` 税抜経理 / `taxIncluded` 税込経理）を設定・保持し、仕訳合成および納税モジュールの消費税試算へ連動する。
@@ -55,7 +55,7 @@
 2. **閲覧専用12ヶ月通帳ビュー (`AnnualLedgerSheet`)**:
    * 会計機能からのみ遷移する完全閲覧専用画面（大画面時 `maxWidth: 840pt`）。期首普通預金残高からの12ヶ月入出金・月末推算残高推移表（Monospace）を表示し、実口座残高を入力することで差額一致照合バッジ（差額ゼロ時：成功グリーン `OK`）を表示する。
 3. **年度末繰越実行 ＆ 管理者再オープン (`FiscalLockAuditLog`)**:
-   * 会計詳細画面最下部の `[ 年度末繰越を実行 ]` ボタンにより対象年度を `closedFiscalYears` に登録し、期末BS残高を翌年度期首残高へ自動引き継ぎする。
+   * 会計詳細画面の `[ 年度末繰越を実行 ]` ボタンにより対象年度を `closedFiscalYears` に登録し、期末BS残高を翌年度期首残高へ自動引き継ぎするとともに、**実際の操作者ID（`settingsProvider.userId`）**を `FiscalLockAuditLog` へ記録する。
    * `admin` 権限ユーザーに限り設定画面からロック解除（再オープン）が可能であり、警告ダイアログおよび**解除理由の入力を必須**として `FiscalLockAuditLog`（日時・操作者表示名［UID非表示］・対象年度・`close`/`reopen`・理由）へ不可逆記録する。
 
 ---
@@ -67,9 +67,9 @@
    * 常時アクションバー：`[ 📊 通帳ビュー・元帳確認 ＞ ]` クイックリンク。
 2. **会計・決算詳細画面 (`AccountingDetailPage` - パターンA 2ペイン対応)**:
    * `SohoGlassAppBar` ＋ `FiscalPeriodSelector` ＋ PL/BSサマリーカード。
-   * `width >= 760pt` で `SohoMasterDetailLayout`（左 `360pt`：期間セレクター・科目/発生源フィルタ・仕訳元帳リスト ／ 右最大 `720pt`：PL/BSサマリー・選択仕訳の貸借詳細・元伝票ドリルダウン・通帳ビュー切替）に2ペイン分割。一覧行は `SohoAdaptiveRecordTile` ＋ `SohoStatusBadge`。
+   * `width >= 760pt` で `SohoMasterDetailLayout`（左 `380pt`：年度切替・決算クイック指標・3ビュー切替ナビ［`損益計算書(P/L) ＆ 貸借対照表(B/S)` / `仕訳帳` / `総勘定元帳`］ ／ 右最大 `820pt`：選択ビューの帳票・明細）に2ペイン分割。
    * エクスポート：外部会計ソフト互換CSV（汎用 / 弥生 / freee / MFクラウド）および帳票PDF出力（`services/accounting_pdf_service.dart` ➔ `SohoDocumentPreviewPage`）。最下部に `[ 年度末繰越を実行 ]` アクションバー配置。
 3. **特例ダイレクト仕訳モーダル (`ManualJournalSheet`)**:
-   * `showSohoAdaptiveSheet` 適用。確定年度内の日付選択不可ガード、貸借一致バリデーション、消費税区分、摘要、決算整理仕訳フラグ。
+   * `showSohoAdaptiveSheet` 適用。確定年度内の日付選択不可ガード、貸借一致バリデーション、消費税区分、摘要、決算整理仕訳フラグ、操作者メタデータ記録。
 4. **設定画面セクション (`AccountingSettingsSection`)**:
-   * 対象年度切替、消費税課税区分・経理方式設定、年度別BS主要科目期首残高設定（`isAutoCarriedOver == true` 時ロック）、確定完了年度管理および `FiscalLockAuditLog` 履歴表示。
+   * 対象年度切替、消費税課税区分・経理方式設定、年度別BS主要科目期首残高設定（`isAutoCarriedOver == true` 時ロック）、確定完了年度管理（`admin` ロールのみロック解除可）および `FiscalLockAuditLog` 履歴表示。

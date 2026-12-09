@@ -17,7 +17,7 @@ class SalesHomeCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final appThemeMode = ref.watch(settingsProvider.select((s) => s.themeMode));
-    final palette = AppThemePalette.fromMode(appThemeMode);
+    final palette = AppThemePalette.of(context, appThemeMode);
 
     final currentMonthRecords = ref.watch(currentMonthSalesProvider);
     final totalConfirmedSales = ref.watch(
