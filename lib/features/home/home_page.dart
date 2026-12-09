@@ -19,6 +19,7 @@ import '../settings/settings_page.dart';
 import '../settings/settings_provider.dart';
 import '../tax_payment/tax_payment_provider.dart';
 import '../year_end_tax/year_end_tax_provider.dart';
+import '../../core/widgets/simulated_user_switcher_pill.dart';
 
 /// 🚨 画面最上部バナー表示用の未完了タスク項目モデル
 class _PendingTaskAlert {
@@ -212,6 +213,7 @@ class HomePage extends ConsumerWidget {
 
     final activeTypes = ModuleType.values.where((type) {
       if (!settings.activeModules.contains(type)) return false;
+      if (!settings.canAccessModule(type)) return false;
       if (!isCorporate &&
           (type == ModuleType.payroll || type == ModuleType.yearEndTax)) {
         return false;
@@ -268,6 +270,7 @@ class HomePage extends ConsumerWidget {
         backgroundColor: palette.card.withValues(alpha: 0.85),
         elevation: 0,
         actions: [
+          const SimulatedUserSwitcherPill(),
           IconButton(
             icon: const Icon(
               Icons.settings_rounded,

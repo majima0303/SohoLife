@@ -102,11 +102,12 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
     );
   }
 
-  /// 重複登録のチェック (同一日付・同一金額・同一支払先または件名)
+  /// 重複登録のチェック (同一ユーザー・同一日付・同一金額・同一支払先または件名)
   bool isDuplicate(ExpenseRecord record) {
     final dateStr = DateFormat('yyyy-MM-dd').format(record.date);
     for (final existing in state.values) {
       if (existing.id == record.id) continue;
+      if (existing.userId != record.userId) continue;
       final existingDateStr = DateFormat('yyyy-MM-dd').format(existing.date);
       if (existingDateStr == dateStr &&
           existing.amount == record.amount &&
@@ -399,6 +400,61 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
       await _repository.saveExpensesMap(updatedMap);
     }
   }
+
+  /// 管理者・経理による立替経費の承認 (`pending` -> `approved`)
+  Future<void> approveExpense({
+    required String expenseId,
+    required String operatorUserId,
+  }) async {
+    final target = state[expenseId];
+    if (target == null || target.isDeleted) return;
+
+    final now = DateTime.now();
+    final beforeSnap = target.toJson()..['auditLogs'] = [];
+    final auditLog = ExpenseAuditLog(
+      id: RecordHelper.generateRecordId('aud'),
+      timestamp: now,
+      operatorUserId: operatorUserId,
+      action: AuditActionType.update,
+      snapshotBefore: beforeSnap,
+      reason: '立替経費の申請を承認',
+    );
+    final updated = target.copyWith(
+      status: ApprovalStatus.approved,
+      updatedBy: operatorUserId,
+      updatedAt: now,
+      auditLogs: [...target.auditLogs, auditLog],
+    );
+    await saveExpense(updated);
+  }
+
+  /// 管理者・経理による立替経費の差戻し (`pending` -> `rejected`)
+  Future<void> rejectExpense({
+    required String expenseId,
+    required String operatorUserId,
+    required String reason,
+  }) async {
+    final target = state[expenseId];
+    if (target == null || target.isDeleted) return;
+
+    final now = DateTime.now();
+    final beforeSnap = target.toJson()..['auditLogs'] = [];
+    final auditLog = ExpenseAuditLog(
+      id: RecordHelper.generateRecordId('aud'),
+      timestamp: now,
+      operatorUserId: operatorUserId,
+      action: AuditActionType.update,
+      snapshotBefore: beforeSnap,
+      reason: reason.trim().isNotEmpty ? '差戻し: ${reason.trim()}' : '立替経費を差戻し',
+    );
+    final updated = target.copyWith(
+      status: ApprovalStatus.rejected,
+      updatedBy: operatorUserId,
+      updatedAt: now,
+      auditLogs: [...target.auditLogs, auditLog],
+    );
+    await saveExpense(updated);
+  }
 }
 
 /// 経費データ Riverpod プロバイダ
@@ -408,7 +464,16 @@ final expenseProvider =
       return ExpenseNotifier(repo, ref);
     });
 
-/// 🏢 定額固定費マスタ状態管理 Notifier
+/// 🏢 定額固定費マスタ状態管理 Notifier/// RBAC ＆ 対象者切替ピル適用済みの有効経費リスト Provider
+final visibleExpensesProvider = Provider<List<ExpenseRecord>>((ref) {
+  final all = ref.watch(expenseProvider).values.where((e) => !e.isDeleted);
+  final targetUserId = ref.watch(effectiveTargetUserIdProvider);
+  if (targetUserId == null) {
+    return all.toList();
+  }
+  return all.where((e) => e.userId == targetUserId).toList();
+});
+
 class FixedCostsNotifier extends StateNotifier<Map<String, FixedCostRecord>> {
   final ExpenseRepository _repository;
 

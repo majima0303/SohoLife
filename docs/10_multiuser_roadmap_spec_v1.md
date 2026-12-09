@@ -1,30 +1,69 @@
-# 10. マルチユーザー・クラウド拡張ロードマップ仕様書 (v1)
+# 10. マルチユーザー・クラウド同期拡張ロードマップ仕様書
 
-## 1. 基本方針
-
-SOHO LIFE は初期リリースでは「1人1端末の完全スタンドアロン（ローカルJSON Vault完結）」として動作するが、将来の「従業員追加・税理士共有・マルチデバイス同期・クラウドDB移行」をアプリ再構築なしで実現できるよう、全データモデルとリポジトリ層に先行設計を組み込んでいる。
-
----
-
-## 2. 先行実装済みの拡張基盤
-
-1. **`BaseRecord` V3 メタフィールド統一**:
-   * 全業務レコードが `id`（UUID）, `displayCode`, `tenantId`, `userId`, `status`（`ApprovalStatus`）, `createdBy`, `updatedBy`, `createdAt`, `updatedAt`, `version`（楽観的ロック）, `isDeleted`（論理削除）を保持。
-   * RDB（PostgreSQL等）やクラウドドキュメントDB（Firestore / Supabase等）へスキーマ変換なしでそのまま移行可能。
-2. **ストレージ分離設計**:
-   * 設定・トランザクション（9領域 JSON Vault）とバイナリデータ（`ReceiptStorageRepository`：領収書・控除証明書・印影）を分離しているため、クラウド移行時はバイナリをオブジェクトストレージ（S3 / Cloud Storage等）へ差し替えるだけで対応できる。
-   * 端末固有設定（`LocalDeviceSettingsStorage`）は同期対象から分離済み。
-3. **ロール・権限（RBAC）と承認ワークフロー枠組み**:
-   * ユーザーロール区分（`admin`: 管理者 / `accountant`: 経理・税理士 / `member`: 一般メンバー）を保持。
-   * 1人法人オーナー自身の登録は即時 `ApprovalStatus.approved`（自動承認）となるが、複数メンバー運用時は `pending`（申請中）→ `approved`（承認済）/ `rejected`（差戻し）の承認フローがそのまま活性化する。
-   * 画面・帳票上はUIDを一切表示せず、ユーザーマスタの表示名・氏名（`displayName` / `employeeName`）を表示する規約を徹底済み。
+* **対象範囲**: テナント管理・RBAC権限・クラウドDB同期（Supabase）・オフラインキュー・リアルタイム通知・競合解決
+* **関連ファイル**: `README.md`, `00_system_overview.md`, `01_common_foundation.md`
 
 ---
 
-## 3. 段階移行フェーズ計画
+## 1. 3段階進化モデル（Single ➔ Local Multi ➔ Cloud Sync）
 
-| フェーズ | 段階名称 | 主な実装・拡張内容 |
-| :--- | :--- | :--- |
-| **Stage 1（現行）** | スタンドアロン完結版 | ローカル9領域Vault ＋ バイナリ分離ストレージ。手動JSONバックアップ/リストア（先祖返り防止チェック付）。 |
-| **Stage 2** | 1法人・複数メンバー対応 | テナント内メンバー管理（従業員・役員・税理士閲覧権限）、立替経費の申請/承認ワークフロー、年末調整のメンバー別提出・承認。 |
-| **Stage 3** | クラウド同期・マルチデバイス対応 | Repository層のクラウドDBアダプタ実装、`updatedAt` ＋ `version` による楽観的ロック・差分同期、バイナリファイルのクラウドストレージ同期。 |
+| ステージ            | 形態名                          | アーキテクチャ・概要                                                                                                                           |
+| :------------------ | :------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Stage 1（現行）** | **Single-User Local**           | 1人法人・個人事業主向け完全オフラインローカル動作（9領域 JSON Vault）。オーナー1名（`admin`）で全機能を運用。                                  |
+| **Stage 2（次期）** | **Local Multi-User Simulation** | 同一端末内での複数メンバーマスタ登録・操作ユーザー切替・RBAC権限（`admin` / `accountant` / `member`）・承認ワークフロー・UID非表示統制の検証。 |
+| **Stage 3（将来）** | **Cloud Sync Multi-Tenant**     | Supabase（PostgreSQL ＋ Auth ＋ Storage ＋ Realtime）をバックエンドとした複数端末・複数人リアルタイム同期（オフラインファースト維持）。        |
+
+---
+
+## 2. テナント・メンバー・RBAC権限設計 (`TenantMember` / `UserRole`)
+
+### 2.1 3ロール権限制御マトリクス
+* **`admin`（管理者／代表者）**: 全データの閲覧・作成・編集・削除・承認・年度末繰越・ロック解除・メンバー管理・設定変更のフル権限。
+* **`accountant`（経理・税理士）**: 全メンバーの勤怠・経費・販売・給与・会計・納税・年末調整の閲覧・承認・確定・帳票出力・仕訳処理が可能（メンバー権限変更・全データ初期化は不可）。
+* **`member`（一般メンバー・従業員）**: 自身の勤怠打刻・自身の経費申請・自身の年末調整申告の閲覧・編集・提出のみ可能（他メンバーの給与・売上・会計・納税・設定は閲覧・編集不可）。
+
+### 2.2 UID非表示・表示名変換の徹底
+* 認証プロバイダ発行の `auth.uid()` は DB 内部の `tenant_members.user_id` および RLS ポリシー判定のみに使用し、クライアントUI・監査ログ・PDFには常に `display_name` / `employee_name`（および保存時スナップショット）を描画する。
+
+---
+
+## 3. Supabase データベース設計 ＆ Row Level Security (RLS)
+
+### 3.1 コアテーブル構成（`BaseRecord` V3 準拠）
+* `tenants`（`id`, `company_name`, `business_mode`, `fiscal_end_month`, `invoice_number`, ...）
+* `tenant_members`（`id`, `tenant_id`, `user_id`, `display_name`, `employee_name`, `role`, `dependents_count`, `is_active`）
+* 各業務テーブル（`attendances`, `expenses`, `fixed_costs`, `sales`, `payrolls`, `manual_journals`, `opening_balances`, `year_end_taxes`, `tax_payments`, `audit_logs`）はすべて `BaseRecord` V3 カラム（`id`, `display_code`, `tenant_id`, `user_id`, `status`, `created_by`, `updated_by`, `created_at`, `updated_at`, `version`, `is_deleted`）を標準装備する。
+* バイナリファイル（領収書・控除証明書・自社印影）は Supabase Storage のプライベートバケット（`tenant-assets/{tenant_id}/{category}/{file_id}`）へ暗号化格納し、Signed URL 経由で取得・ローカルキャッシュする（`LocalDeviceSettingsStorage` の Gemini APIキーやテーマ設定はクラウドへ同期しない）。
+
+### 3.2 RLS（行レベルセキュリティ）ポリシー原則
+* 全テーブルで RLS を強制有効化し、`tenant_id IN (SELECT tenant_id FROM tenant_members WHERE user_id = auth.uid() AND is_active = true)` を基本境界とする。
+* 一般メンバー（`member`）に対しては `user_id = auth.uid()` の行のみ SELECT / INSERT / UPDATE を許可する。
+* **監査ログのDBレベル改ざん防止**: `audit_logs` テーブルには `SELECT` と `INSERT` ポリシーのみを付与し、`UPDATE` / `DELETE` ポリシーを一切定義しない（DBレベルで不可逆性を保証）。
+
+---
+
+## 4. オフラインファースト同期エンジン（Outboxキュー ＆ 競合解決）
+
+1. **Outboxパターン (`SyncOutboxQueue`)**:
+   * ローカルでの作成・更新・論理削除は即座にローカルVaultへ反映したうえで、差分ペイロードを `sync_outbox` キューへ積む。オンライン検知時にバックグラウンドで順次サーバーへ Push し、サーバー変更は Delta Pull（`updated_at > last_synced_at`）で取得する。
+2. **楽観的ロック ＆ 競合解決 (`version` / `updatedAt`)**:
+   * 更新時は `version` 番号を照合し、同一レコードの同時編集競合を検知した場合は原則 **Last-Write-Wins (`updatedAt` 優先)** で自動マージしつつ、確定済みステータス（`approved` / `paid` / `completed`）や会計ロック（`closedFiscalYears`）に対する上書き衝突はサーバー側トリガーで拒否しクライアントへ競合通知を返す。
+
+---
+
+## 5. 段階移行ロードマップ（Phase 8：混合全6ステップ確定版）
+
+1. **Step 1：疑似マルチユーザーモード実装 ＆ ローカルE2E検証（Stage 2 完成）**
+   * 既存の9領域ローカルVault上で、複数 `TenantMember` の登録・操作ユーザー切替・対象者切替ピル（2名以上時のみ表示）・3ロールRBAC権限ガード・UID完全非表示統制・部門横断承認ワークフロー（経費申請➔承認➔給与精算、年調提出➔承認➔給与/納税還流）のE2E動作を検証・完成させる。
+2. **Step 2：リポジトリ抽象化層の導入 ＆ クラウド基盤構築（Supabase）**
+   * 各業務Featureの直接JSON Vault読み書きを `Repository` インターフェース配下へ整理し、`LocalVaultRepository` と `CloudSyncRepository` を Riverpod DI で切替可能にする。
+   * 並行して Supabase プロジェクトを構築し、Supabase Auth（Magic Link / OAuth・招待コード参加）、`BaseRecord` V3 テーブル群、RLSポリシー（監査ログ `UPDATE`/`DELETE` 禁止含む）、プライベート Storage バケットを整備する。
+3. **Step 3：オフライン・ファースト同期エンジン ＆ 初回クラウド移行ツール**
+   * ローカル即反映＋差分ペイロードを積む `SyncOutboxQueue`（オンライン検知時の順次 Push および `updated_at` 基準の Delta Pull）を実装する。
+   * 既存のローカル統合JSONバックアップ（9領域Vault＋バイナリ）からクラウドテナントへ安全に一括インポートする初回データ移行ツールを実装する。
+4. **Step 4：リアルタイム通知 ＆ 承認ワークフロー連携（FCM / APNs）**
+   * Supabase Realtime および FCM / APNs と連携し、経費申請・年調提出・承認・差戻しイベント発生時の承認者／申請者へのプッシュ通知、アプリ内通知バッジ、同期ステータスインジケーターを実装する。
+5. **Step 5：競合解決 UI ＆ マルチデバイスロック制御**
+   * 複数端末での同時編集時に `version` / `updatedAt` の衝突を検知した際の比較マージ・競合通知UIを実装し、確定済みステータス（`approved` / `paid` / `completed`）および会計ロック年度（`closedFiscalYears`）に対する上書き衝突をサーバー・クライアント双方で確実に遮断する。
+6. **Step 6：本番セキュリティ監査 ＆ パフォーマンス・負荷テスト**
+   * 別テナント・別ロール（`member` による他者給与/会計アクセスや監査ログ改ざん試行等）の遮断を確認するペネトレーションテスト、および数千件規模の明細・仕訳合成・同期負荷テストを実施する。

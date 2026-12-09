@@ -5,7 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/vault/local_device_settings_storage.dart';
@@ -179,6 +179,7 @@ class _ReceiptBatchImportSheetState
     if (_pendingFiles.isEmpty || _isSubmitting) return;
 
     setState(() => _isSubmitting = true);
+    final messenger = ScaffoldMessenger.of(context);
 
     try {
       final hasApiKey = ref.read(geminiApiKeyProvider).trim().isNotEmpty;
@@ -189,7 +190,7 @@ class _ReceiptBatchImportSheetState
       if (!mounted) return;
       Navigator.pop(context, created.length);
 
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(
           content: Text(
             hasApiKey
@@ -203,7 +204,7 @@ class _ReceiptBatchImportSheetState
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(
           content: Text('一括登録中にエラーが発生しました: $e'),
           backgroundColor: AppColors.errorRed,

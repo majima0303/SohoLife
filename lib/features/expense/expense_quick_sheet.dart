@@ -306,12 +306,19 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
     final nextStatus = isReimb
         ? (widget.initialRecord?.settlementStatus ?? SettlementStatus.unsettled)
         : SettlementStatus.settled;
+    // 一般メンバー(member)による個人立替経費の新規/本登録時は「申請中(pending)」にする
+    final nextApprovalStatus = (appSettings.isMember && isReimb)
+        ? ApprovalStatus.pending
+        : ApprovalStatus.approved;
+
     final record = ExpenseRecord(
       id: id,
       displayCode: widget.initialRecord?.displayCode ?? displayCode,
       tenantId: appSettings.tenantId,
-      userId: appSettings.userId,
-      status: ApprovalStatus.approved,
+      userId: widget.initialRecord?.userId ?? appSettings.userId,
+      createdBy: widget.initialRecord?.createdBy ?? appSettings.userId,
+      updatedBy: appSettings.userId,
+      status: nextApprovalStatus,
       date: selectedDate,
       title: title.isEmpty
           ? (vendor.isNotEmpty ? vendor : selectedCategory)

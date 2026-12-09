@@ -1,0 +1,184 @@
+# 01. 共通基盤仕様書（データ・モデル・ヘルパー・UI・PDF・通知）
+
+* **対象ディレクトリ**: `lib/core/models/`, `lib/core/vault/`, `lib/core/utils/`, `lib/core/theme/`, `lib/core/widgets/`, `lib/core/presentation/`, `lib/core/services/`
+* **関連ファイル**: `README.md`, `00_system_overview.md`
+
+---
+
+## 1. 3階層データ永続化 ＆ バックアップ復元仕様
+
+### 1.1 第1階層：9領域 JSON Vault (`lib/core/vault/vault_storage.dart`)
+データの肥大化や破損リスクを局所化するため、JSON永続化領域を機能単位で9つに分離する。
+1. `vault_settings`: テナント共通設定（`AppSettings`）・メンバーマスタ・モジュール有効化状態・通知ルール
+2. `vault_attendance`: 日次勤怠予実・GPS拠点マスタ・案件プリセット
+3. `vault_expenses`: 経費明細・勘定科目マスタ
+4. `vault_fixed_costs`: 定額固定費マスタ
+5. `vault_sales`: 見積・請求・入金消込明細・取引先マスタ
+6. `vault_payroll`: 給与・役員報酬明細・給与固定控除マスタ
+7. `vault_accounting`: 特例ダイレクト仕訳・年度別期首残高・確定済み年度ロック・監査ログ
+8. `vault_year_end_tax`: 年末調整申告・計算結果明細
+9. `vault_tax_payment`: 納税スケジュール・申告確定・納付履歴
+
+### 1.2 第2階層・第3階層の分離
+* **第2階層：バイナリ分離ストレージ (`ReceiptStorageRepository` / `lib/core/vault/receipt_storage_repository.dart`)**:
+  * 領収書画像、控除証明書画像/PDF、自社印影PNG等のバイナリデータはJSON Vault内にBase64直書きせず、アプリ専用ディレクトリ配下へ分離保存し、JSON側にはID文字列のみを保持する。
+* **第3階層：端末ローカル設定 (`LocalDeviceSettingsStorage`)**:
+  * Gemini APIキー、カラーテーマ（5パターン）、表示言語、端末側GPSバックグラウンド許可・OSローカル通知許可は、セキュリティ保護および複数端末間での混線防止のため**統合JSONバックアップおよびクラウド同期の対象外**とし、端末ローカルへ独立保存する。
+
+### 1.3 統合JSONバックアップ ＆ 先祖返り防止リストア
+* **出力内容**: 第1階層（9領域Vault）＋ 第2階層（`ReceiptStorageRepository` 全バイナリのBase64同梱）＋ メタ情報（`exportedAt`, `schemaVersion`）を1ファイルで出力（第3階層は除外）。
+* **先祖返り防止ガード**: リストア時、バックアップの最新更新日時（`exportedAt` / 各レコード `updatedAt`）と端末側の最新更新日時（`lastUpdatedAt`）を比較し、**端末側より古いバックアップの場合は警告ダイアログを表示して通常復元をブロック**する（ユーザーが明示的に「強制上書き復元」を選択した場合のみ実行可能）。
+
+---
+
+## 2. 共通基底モデル (`BaseRecord` V3) ＆ 列挙型・統制ルール
+
+### 2.1 共通インターフェース ＆ Enum定義 (`lib/core/models/base_record.dart`)
+
+```dart
+/// 運営形態モード
+enum BusinessMode {
+  corporate('corporate', '1人法人'),
+  soleProprietor('soleProprietor', '個人事業主');
+
+  const BusinessMode(this.code, this.label);
+  final String code;
+  final String label;
+}
+
+/// 共通承認ステータス（全業務レコード共通）
+enum ApprovalStatus {
+  draft('draft', '下書き・仮登録'),
+  pending('pending', '申請中・承認待ち'),
+  approved('approved', '承認済・確定'),
+  rejected('rejected', '差戻し');
+
+  const ApprovalStatus(this.code, this.label);
+  final String code;
+  final String label;
+}
+
+/// 共通ユーザーロール（RBAC権限管理用）
+enum UserRole {
+  admin('admin', '管理者'),
+  accountant('accountant', '経理・税理士'),
+  member('member', '一般メンバー');
+
+  const UserRole(this.code, this.label);
+  final String code;
+  final String label;
+}
+
+/// モジュール種別定義（表示・設定の固定順序）
+enum ModuleType {
+  attendance,   // 勤怠管理
+  expense,      // 経費管理
+  sales,        // 販売・売上管理
+  payroll,      // 給与・役員報酬（※1人法人専用）
+  accounting,   // 会計・決算
+  yearEndTax,   // 年末調整（※1人法人専用）
+  taxPayment,   // 納税管理
+}
+
+/// 全業務レコード・マスタ共通基底インターフェース (BaseRecord V3)
+abstract class BaseRecord {
+  String get id;              // 内部一意UUID (RecordHelper.generateRecordId)
+  String get displayCode;     // 人間可読管理コード (例: ATT-0001, YET-2026)
+  String get tenantId;        // テナント（法人/事業主）識別ID
+  String get userId;          // 対象ユーザーID (※UI・帳票上は完全非表示)
+  ApprovalStatus get status;  // 承認・確定ステータス
+  String get createdBy;       // 作成者ユーザーID
+  String get updatedBy;       // 最終更新者ユーザーID
+  DateTime get createdAt;     // 作成日時 (ISO8601)
+  DateTime get updatedAt;     // 最終更新日時 (ISO8601 / 同期・先祖返り判定基準)
+  int get version;            // 楽観的ロック用リビジョン番号 (更新ごとに +1)
+  bool get isDeleted;         // 論理削除フラグ (true = ゴミ箱移動済)
+}
+```
+
+### 2.2 ユーザー識別子（UID）非表示統制 ＆ 削除保護・監査ログ原則
+1. **UID完全非表示・表示名変換**: 認証UIDや内部ID（`userId`, `createdBy`, `updatedBy`, `approvedByUserId`, `operatorUserId`, `owner` 等）は画面UI・メンバー切替ピル・監査履歴・帳票PDFへ一切出力しない。必ずユーザーマスタの `displayName` / `employeeName` へ変換し（未解決時は `'管理者'` 等へフォールバック）、監査ログや法定帳票には保存時点の氏名スナップショットを凍結保持する。
+2. **管理コード（`displayCode`）統一**: ユーザー向け画面の検索・コピーには `displayCode`（`ATT-0001` 等）のみを使用し、UUID（`id`）は内部結合専用とする。
+3. **論理削除と参照マスタ保護**: 業務レコードは `isDeleted = true` の論理削除（設定画面ゴミ箱から復元または `purgeTrash` 完全消去可）。過去レコードから参照済みのマスタ（GPS拠点、案件プリセット、使用済み勘定科目等）は物理削除を禁止し、`isActive = false` で無効化する。
+4. **不可逆監査ログ（Append-Only）**: 売上・経費の電帳法改訂履歴（`auditLogs`）および会計ロック履歴（`FiscalLockAuditLog`）は追記専用とし、編集・削除・ゴミ箱消去を禁止する。
+5. **日時・通貨統制**: 業務日付はタイムゾーンずれ防止のためローカル日付（`DateTime(year, month, day)`）を基準とし、初期通貨は円貨（`JPY` / 記号 `'¥'`、整数演算）で統一する。
+
+---
+
+## 3. 共通ビジネスロジックヘルパー仕様 (`lib/core/utils/`)
+
+### 3.1 `BusinessDayHelper`（営業日・祝日・年度判定）
+* `bool isBusinessDay(DateTime date)`: 土日および日本の国民の祝日・振替休日・国民の休日に該当しない場合 `true`。
+* `DateTime adjustBackward(DateTime date)`: 非営業日の場合、直前の営業日へ**前倒し補正**（給与支払予定日）。
+* `DateTime adjustForward(DateTime date)`: 非営業日の場合、直後の営業日へ**後ろ倒し補正**（請求入金予定日、固定費引落日、納税法定納付期限）。
+* `DateTime addBusinessDays(DateTime baseDate, int days)` / `subtractBusinessDays(DateTime baseDate, int days)`: 営業日ベースで N 営業日後・前を算出（通知開始日、年調12月還流締切［支払日の5営業日前］）。
+* `bool isClosedFiscalYear(DateTime targetDate, int fiscalEndMonth, List<int> closedFiscalYears)`: 対象日が属する事業年度が会計側で繰越確定ロック済みか判定。
+
+### 3.2 `TaxRoundingHelper`（税額・端数切り捨て統制）
+* `int calcConsumptionTax({required double amount, required double taxRate, required bool isTaxIncluded})`: 税率区分合算額から消費税額を算出し**1円未満切り捨て**（`floor`）。
+* `double floorToUnit(double value, int unit)`: 指定単位未満を切り捨て（課税給与所得の `1,000円` 未満切り捨て、年調年税額・各種税額の `100円` 未満切り捨て）。
+
+### 3.3 `RecordHelper`（採番・検索正規化）
+* `String generateRecordId()`: 一意のUUIDv4を生成。
+* `String generateSequenceDisplayCode(String prefix, int sequenceNumber)`: プレフィックス＋ゼロ埋め連番コード生成（例: `ATT-0001`, `EXP-0012`）。
+* `String generateYearlyDisplayCode(String prefix, int year)`: 年度単位コード生成（例: `YET-2026`）。
+* `String normalizeForSearch(String input)`: 全角英数字→半角、大文字→小文字、前後空白トリムによる検索表記ゆれ吸収。
+
+---
+
+## 4. デザインシステム・レスポンシブ・共通UI部品 (`lib/core/theme/`, `lib/core/widgets/`)
+
+### 4.1 3軸カラー統治 ＆ 5パターン動的テーマ (`app_colors.dart` / `app_theme.dart`)
+* **ディープフライトネイビー (`0xFF102A43`)**: 基調ヘッダー・信頼・業務基盤
+* **フライトオレンジ (`0xFFF18F01`)**: 要対応タスク・未処理アラート・選択枠線（`1.5pt`）・主操作アクセント
+* **成功グリーン (`0xFF2E7D32`)**: 完了・確定・正常ステータス・一致バッジ
+* **5テーマ動的追従 (`AppThemePalette.of(context, settings.themeMode)`)**:
+  1. OSシステム自動追従 (`system` / `MediaQuery.platformBrightnessOf(context)` 監視)
+  2. ディープネイビー (`navy` / 標準ダーク)
+  3. OLEDブラック (`oled`)
+  4. スレートグレー (`slate`)
+  5. クリーンライト (`light`)
+* **タイポグラフィ ＆ スタイル**:
+  * 金額・税額・残高・労働時間・日付・時刻・`displayCode`・インボイスT番号・版数・KPI数値は**等幅フォント（Monospace）必須**。
+  * 労働時間は小文字 `h`（`8.0h`, `9.9h`）、未退勤は `--:-- (勤務中)`、日跨ぎ退勤は `翌03:00` 表記、日付は `yyyy年 M月 d日` 基調。
+  * Inset Grouped カード（角丸 `14pt〜16pt`）、すりガラス効果（`BackdropFilter` `sigmaX: 10〜16, sigmaY: 10〜16`）、画面遷移は `CupertinoPageRoute`。
+
+### 4.2 ブレイクポイント ＆ レイアウト適応パターン (`responsive_helper.dart` / `soho_responsive_widgets.dart`)
+* **ブレイクポイント (`SohoBreakpoint`)**: `compact`（`< 600pt`）、`medium`（`600pt <= width < 900pt`）、`expanded`（`>= 900pt`）。
+* **パターンA：Master-Detail 2ペイン (`SohoMasterDetailLayout` / 適用：経費・販売・給与・会計・納税)**:
+  * `width >= 760pt`: 左ペイン（固定幅 `360pt〜420pt`：期間・検索・一覧、選択カードはオレンジ `1.5pt` 枠線）＋ 右ペイン（残り幅・上寄せ `Alignment.topCenter`・最大幅 `720pt〜760pt`：`SohoDetailPaneHeader` ＋ 詳細内容）。
+  * `width < 760pt`: 1カラム縦スクロール、行タップで `showSohoAdaptiveSheet` 起動。
+* **パターンB：勤怠2ペイン (`SohoMasterDetailLayout` / 適用：勤怠詳細)**:
+  * `width >= 760pt`: 左ペイン（`360pt〜400pt`：月次KPI・日別リスト）＋ 右ペイン（`SohoDetailPaneHeader` ＋ GPS稼働マップ＆タイムライン）。
+* **パターンC：中央コンテナ制限 (`SohoResponsiveContainer` / 適用：年末調整詳細・設定画面・通帳ビュー)**:
+  * 大画面時も `maxWidth: 840pt` で中央配置。
+
+### 4.3 共通UIコンポーネント規格
+* **`SohoDetailPaneHeader`（右ペイン共通3段ヘッダー）**: 1段目 `SohoStatusBadge`＋属性タグ（`Wrap`）、2段目 タイトル（`20pt` 太字）＋ `displayCode`（タップコピー可）、3段目 左寄せ `Wrap` 操作ボタン群（主操作オレンジ塗り ➔ 副操作・PDF枠線 ➔ 削除赤枠）。
+* **`SohoAdaptiveRecordTile`（明細タイル自動変形）**: 描画幅 `maxWidth < 420pt` で3行表示、`maxWidth >= 420pt` で2行表示へ自動変形。
+* **`SohoStatusBadge` / `SohoTagBadge`**: メインバッジは**高さ `22pt` 固定・最小横幅 `68pt` 固定**、補助タグは高さ `20pt` 固定。
+* **`showSohoAdaptiveSheet`（適応型モーダル）**: `width < 600pt` は下端すりガラスボトムシート（最大高さ `90%`）、`width >= 600pt` は中央すりガラスダイアログ（標準 `maxWidth: 520pt`、ワイド指定時 `maxWidth: 860pt` かつ `width >= 720pt` で左右2カラム化）。
+* **期間セレクター**: `FiscalPeriodSelector`（販売・会計・納税共通：年度切替＋12ヶ月範囲選択＋全月リセット）および `SohoSingleMonthBar`（給与・勤怠共通：年度切替＋単月選択、`width < 360pt` で月数字短縮）。
+* **確定年度ロックバナー (`SohoLockBanner`)**: `closedFiscalYears` 該当画面の上部に統一表示。
+* **アクセシビリティ・保護**: `textScaler.clamp(0.85, 1.30)`、数値への `FittedBox(fit: BoxFit.scaleDown)`、回転・開閉時の入力維持、`Esc` キー閉じ対応。
+
+---
+
+## 5. 帳票PDFプレビュー ＆ OSローカル通知基盤
+
+### 5.1 共通帳票PDFプレビュー (`SohoDocumentPreviewPage`)
+* 販売（見積・請求・過去版再現）、給与（給与支払明細書）、年末調整（源泉徴収票・源泉徴収簿）、会計（PL/BS・元帳）、勤怠（勤務表）の全帳票は `SohoDocumentPreviewPage` 経由でプレビュー・印刷・保存・共有する（※納税管理はPDF出力非搭載）。
+* アセット同梱日本語フォント（`Noto Sans JP`）および共通設定の自社情報・自社印影（`companySealId` 未登録時は枠ごと非表示）を使用する。
+
+### 5.2 OSローカル通知基盤 (`NotificationService` / `NotificationRuleConfig`)
+完全オフライン動作。設定ルール（ON/OFF、基準日の何営業日前から開始するか、通知時刻 初期値 `08:00`）に基づき、**未完了対象がある場合のみ開始日〜基準日まで毎日通知**し、完了・非該当・モジュールOFF時は即座に予約通知をキャンセルする（ノイズゼロ原則）。OS通知OFF時もホーム画面上の強調表示（`hasPendingTask`）は常時稼働する。
+
+| 通知ID             | 対象モジュール   | トリガー基準日・条件                                            | 開始初期値              | 自動停止条件                                                            |
+| :----------------- | :--------------- | :-------------------------------------------------------------- | :---------------------- | :---------------------------------------------------------------------- |
+| **`1001`**         | 勤怠管理         | 月末最終営業日（未締め・打刻漏れ時）／ 出勤後12時間経過未退勤時 | `3` 営業日前 ／ 12h経過 | 月次締め確定・退勤完了・時刻クリア時                                    |
+| **`200000`〜**     | 販売・売上       | 入金予定日（`expectedPayDate`・土日祝後ろ倒し補正後）           | `3` 営業日前            | 入金完了（`received`）または取消（`cancelled`）時                       |
+| **`3001`**         | 経費 / 給与      | 給与支払予定日（土日祝前倒し補正後）※未精算立替経費あり時       | `7` 営業日前            | 未精算経費0件、または給与 `reserved`/`paid` 遷移時                      |
+| **`3002`**         | 経費管理         | 個別精算支払日（`settlementDate`）当日朝 `08:30`                | 当日                    | 精算完了（`settled`）遷移時                                             |
+| **`4001`**         | 年末調整（本人） | 12月給与還流締切日（12月給与支払日の5営業日前）                 | `7` 営業日前            | 年調ステータスが `completed` になった時                                 |
+| **`4002`**         | 年末調整（担当） | 提出実行（`pendingApproval`）イベント発生時                     | 即時（`0`日）           | 承認完了（`completed`）または差戻し（`rejected`）時                     |
+| **`5001`〜`5023`** | 納税管理         | 法定納付期限日（`dueDate`・土日祝後ろ倒し補正後）               | `10` 営業日前           | 納付完了（`isPaid == true`）または該当なし（`isApplicable == false`）時 |

@@ -46,8 +46,9 @@ class SettingsPage extends ConsumerWidget {
     final isSoleProprietor =
         settings.businessMode == BusinessMode.soleProprietor;
 
-    // 個人事業主モード時は「給与・役員報酬」「年末調整」を完全非表示
+    // 個人事業主モード ＆ RBACロールに応じた表示モジュール絞り込み
     final visibleModules = ModuleType.values.where((type) {
+      if (!settings.canAccessModule(type)) return false;
       if (isSoleProprietor &&
           (type == ModuleType.payroll || type == ModuleType.yearEndTax)) {
         return false;
@@ -58,8 +59,10 @@ class SettingsPage extends ConsumerWidget {
     final children = List<Widget>.empty(growable: true);
     children.add(_buildGroupHeader('グループA：事業者・共通基盤設定'));
     children.add(const GeneralTenantSection());
-    children.add(const SizedBox(height: 12));
-    children.add(const IssuerSealSection());
+    if (settings.canEditTenantAndSeal) {
+      children.add(const SizedBox(height: 12));
+      children.add(const IssuerSealSection());
+    }
     children.add(const SizedBox(height: 12));
     children.add(const NotificationSettingsSection());
     children.add(const SizedBox(height: 24));
@@ -69,7 +72,9 @@ class SettingsPage extends ConsumerWidget {
       Padding(
         padding: const EdgeInsets.only(bottom: 12, left: 4, right: 4),
         child: Text(
-          '初期値はすべてOFFです。ONにした機能だけがスタート画面および設定画面で活性化します。',
+          settings.isMember
+              ? '一般メンバー権限では「勤怠・経費・年末調整」の個人設定のみ利用可能です。'
+              : '初期値はすべてOFFです。ONにした機能だけがスタート画面および設定画面で活性化します。',
           style: TextStyle(
             fontSize: 12,
             height: 1.4,
@@ -78,6 +83,7 @@ class SettingsPage extends ConsumerWidget {
         ),
       ),
     );
+
     for (final type in visibleModules) {
       final isRegistered = registry.containsKey(type);
       final isEnabled = settings.activeModules.contains(type);
@@ -188,9 +194,11 @@ class SettingsPage extends ConsumerWidget {
       );
     }
 
-    children.add(const SizedBox(height: 24));
-    children.add(_buildGroupHeader('グループC：データ統合管理 (Single Source of Truth)'));
-    children.add(const DataManagementSection());
+    if (!settings.isMember) {
+      children.add(const SizedBox(height: 24));
+      children.add(_buildGroupHeader('グループC：データ統合管理 (Single Source of Truth)'));
+      children.add(const DataManagementSection());
+    }
     children.add(const SizedBox(height: 32));
 
     return Scaffold(

@@ -22,6 +22,8 @@ import 'expense_quick_sheet.dart';
 import 'receipt_batch_import_sheet.dart';
 import 'receipt_ocr_queue_notifier.dart';
 import 'receipt_preview_box.dart';
+import '../../core/widgets/soho_target_user_selector_pill.dart';
+import '../settings/tenant_member_model.dart';
 
 /// 🧾 経費明細 ＆ 証憑管理一覧画面（1カラム / 2ペイン自動切替）
 class ExpenseDetailPage extends ConsumerStatefulWidget {
@@ -128,11 +130,15 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
       59,
     );
 
+    final effectiveTargetUserId = ref.watch(effectiveTargetUserIdProvider);
+
     final allExpenses =
         expensesMap.values
             .where(
               (ExpenseRecord e) =>
                   !e.isDeleted &&
+                  (effectiveTargetUserId == null ||
+                      e.userId == effectiveTargetUserId) &&
                   !e.date.isBefore(rangeStart) &&
                   !e.date.isAfter(rangeEnd),
             )
@@ -298,6 +304,7 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     required bool isTwoPane,
     required ExpenseRecord? selectedRecord,
   }) {
+    final appSettings = ref.watch(settingsProvider);
     final retryableItems = allExpenses
         .where(
           (ExpenseRecord e) =>
@@ -338,6 +345,25 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
             ),
           ),
         ),
+        if (appSettings.canSwitchTargetUser)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: SohoTargetUserSelectorPill(
+                key: ValueKey(
+                  'exp_target_${appSettings.activeMemberId}_${appSettings.activeMembers.length}',
+                ),
+                palette: palette,
+                includeAllOption: true,
+                selectedUserId: ref.watch(rawTargetUserIdProvider),
+                onSelected: (String? newUserId) {
+                  ref.read(rawTargetUserIdProvider.notifier).state = newUserId;
+                  setState(() => selectedRecordId = null);
+                },
+              ),
+            ),
+          ),
+
         if (isClosedYear)
           const SliverToBoxAdapter(
             child: Padding(
@@ -746,6 +772,18 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
         record.settlementStatus != SettlementStatus.unsettled;
     final canEditOrDelete = !isClosedYear && !isSettlementLocked;
     final taxRateLabel = '${(record.taxRate * 100).round()}%';
+
+    final appSettings = ref.watch(settingsProvider);
+    final applicantName = TenantMember.resolveDisplayName(
+      appSettings.members,
+      record.userId,
+    );
+    final isPendingApproval = record.status == ApprovalStatus.pending;
+    final canApproveThis =
+        !isClosedYear &&
+        appSettings.canApproveAndManagePayroll &&
+        isPendingApproval;
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Column(
@@ -758,15 +796,63 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
             subtitle: [
               DateFormat('yyyy/MM/dd').format(record.date),
               if (record.vendor.trim().isNotEmpty) record.vendor.trim(),
+              if (appSettings.isMultiUserMode) '申請者: $applicantName',
             ].join('  /  '),
             badges: [
               SohoStatusBadge(label: statusLabel, color: statusColor),
+              if (record.status == ApprovalStatus.pending)
+                const SohoTagBadge(
+                  label: '承認待ち',
+                  color: AppColors.warningOrange,
+                ),
+              if (record.status == ApprovalStatus.rejected)
+                const SohoTagBadge(label: '差戻し', color: AppColors.errorRed),
               SohoTagBadge(
                 label: record.category,
                 color: palette.textSecondary,
               ),
             ],
             actions: [
+              if (canApproveThis) ...[
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.successGreen,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () async {
+                    await ref
+                        .read(expenseProvider.notifier)
+                        .approveExpense(
+                          expenseId: record.id,
+                          operatorUserId: appSettings.userId,
+                        );
+                  },
+                  icon: const Icon(Icons.check_circle_outline, size: 15),
+                  label: const Text(
+                    '承認する',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.errorRed,
+                    side: BorderSide(
+                      color: AppColors.errorRed.withValues(alpha: 0.5),
+                    ),
+                  ),
+                  onPressed: () async {
+                    await ref
+                        .read(expenseProvider.notifier)
+                        .rejectExpense(
+                          expenseId: record.id,
+                          operatorUserId: appSettings.userId,
+                          reason: '詳細画面より差戻し',
+                        );
+                  },
+                  icon: const Icon(Icons.undo_rounded, size: 15),
+                  label: const Text('差戻し', style: TextStyle(fontSize: 12)),
+                ),
+              ],
               if (canEditOrDelete) ...[
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
@@ -805,6 +891,7 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
               ],
             ],
           ),
+
           if (record.ocrErrorMessage != null &&
               record.ocrErrorMessage!.isNotEmpty) ...[
             const SizedBox(height: 12),
@@ -946,6 +1033,64 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
             palette: palette,
             height: 280,
           ),
+          if (record.auditLogs.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: palette.card,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: palette.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '電帳法 変更・承認履歴（監査ログ）',
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  ...record.auditLogs.reversed.map((log) {
+                    final operatorName = TenantMember.resolveDisplayName(
+                      appSettings.members,
+                      log.operatorUserId,
+                    );
+                    final ts = DateFormat('yyyy/MM/dd HH:mm')
+                        .format(log.timestamp);
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Row(
+                        children: [
+                          Text(
+                            ts,
+                            style: TextStyle(
+                              fontFamily: 'Monospace',
+                              fontSize: 10.5,
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '${log.reason ?? log.action.label}（操作: $operatorName）',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: palette.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );

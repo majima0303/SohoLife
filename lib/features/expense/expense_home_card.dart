@@ -21,6 +21,7 @@ class ExpenseHomeCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final expenseMap = ref.watch(expenseProvider);
     final settingsState = ref.watch(settingsProvider);
+    final effectiveUserId = ref.watch(effectiveTargetUserIdProvider);
     final isCorporate = settingsState.businessMode == BusinessMode.corporate;
     final palette = AppThemePalette.fromMode(settingsState.themeMode);
 
@@ -38,11 +39,16 @@ class ExpenseHomeCard extends ConsumerWidget {
     final currentYear = now.year;
     final currentMonth = now.month;
 
-    // 今月の有効な経費明細リスト抽出 (isDeleted == false)
-    final monthlyExpenses = expenseMap.values.where((e) {
-      return !e.isDeleted &&
-          e.date.year == currentYear &&
-          e.date.month == currentMonth;
+    // RBAC適用済みの対象レコード抽出（member時は自分のデータのみ）
+    final visibleAll = expenseMap.values.where(
+      (e) =>
+          !e.isDeleted &&
+          (effectiveUserId == null || e.userId == effectiveUserId),
+    );
+
+    // 今月の有効な経費明細リスト抽出
+    final monthlyExpenses = visibleAll.where((e) {
+      return e.date.year == currentYear && e.date.month == currentMonth;
     }).toList()..sort((a, b) => b.date.compareTo(a.date));
 
     // 今月の確定経費合計額
@@ -50,10 +56,9 @@ class ExpenseHomeCard extends ConsumerWidget {
 
     // 未精算立替経費件数 (1人法人モード時)
     final unsettledCount = isCorporate
-        ? expenseMap.values
+        ? visibleAll
               .where(
                 (e) =>
-                    !e.isDeleted &&
                     e.isReimbursable &&
                     e.settlementStatus == SettlementStatus.unsettled,
               )
@@ -61,8 +66,8 @@ class ExpenseHomeCard extends ConsumerWidget {
         : 0;
 
     // T番号不備件数 (空欄以外の形式エラー)
-    final invalidInvoiceCount = expenseMap.values
-        .where((e) => !e.isDeleted && !e.isValidInvoiceNumber)
+    final invalidInvoiceCount = visibleAll
+        .where((e) => !e.isValidInvoiceNumber)
         .length;
 
     final hasPendingTask = unsettledCount > 0 || invalidInvoiceCount > 0;

@@ -6,8 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/module_type.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/record_helper.dart';
 import '../../core/vault/receipt_storage_repository.dart';
 import '../../core/vault/vault_storage.dart';
+import 'tenant_member_model.dart';
 
 /// 👤 ユーザー権限ロール Enum (`spec_core-v5.md` 準拠)
 enum UserRole {
@@ -32,12 +34,12 @@ enum BusinessMode {
 
 /// 🔔 機能別OSローカル通知ルール設定モデル (`spec_core-v5.md` 第7.2項準拠)
 class NotificationRuleConfig {
-  final String ruleId; // '1001', '200000', '3001', '4001', '5001'
+  final String ruleId;
   final String moduleTitle;
   final bool isEnabled;
-  final int daysBefore; // ○営業日前
-  final int notifyHour; // 通知時刻（時: 0〜23）
-  final int notifyMinute; // 通知時刻（分: 0〜59）
+  final int daysBefore;
+  final int notifyHour;
+  final int notifyMinute;
 
   const NotificationRuleConfig({
     required this.ruleId,
@@ -113,12 +115,12 @@ class NotificationRuleConfig {
   };
 }
 
-/// ⚙️ アプリ共通設定モデル (`spec_core-v5.md` 準拠)
+/// ⚙️ アプリ共通設定モデル (`spec_core-v5.md` / `10_multiuser_roadmap.md` 準拠)
 class AppSettings {
   final String companyName;
   final String tenantId;
-  final String userId;
-  final UserRole userRole;
+  final List<TenantMember> members;
+  final String activeMemberId;
   final BusinessMode businessMode;
   final AppThemeMode themeMode;
   final Set<ModuleType> activeModules;
@@ -132,22 +134,17 @@ class AppSettings {
   final String bankAccountInfo;
   final String? companySealId;
 
-  // --- ユーザー共通労務・税務属性 ---
-  final String employeeName;
-  final int dependentsCount;
+  // --- 事業年度決算月 ---
   final int fiscalEndMonth;
 
   // --- 機能別OS通知ルール設定 ---
   final Map<String, NotificationRuleConfig> notificationRules;
 
-  int get effectiveFiscalEndMonth =>
-      businessMode == BusinessMode.soleProprietor ? 12 : fiscalEndMonth;
-
   const AppSettings({
     required this.companyName,
     required this.tenantId,
-    required this.userId,
-    required this.userRole,
+    required this.members,
+    required this.activeMemberId,
     required this.businessMode,
     required this.themeMode,
     required this.activeModules,
@@ -158,18 +155,71 @@ class AppSettings {
     this.invoiceNumber = '',
     this.bankAccountInfo = '',
     this.companySealId,
-    this.employeeName = '',
-    this.dependentsCount = 0,
     this.fiscalEndMonth = 3,
     this.notificationRules = const {},
   });
 
+  List<TenantMember> get activeMembers =>
+      members.where((m) => m.isActive).toList();
+
+  bool get isMultiUserMode => activeMembers.length >= 2;
+
+  TenantMember get currentMember {
+    final active = activeMembers;
+    if (active.isEmpty) {
+      return members.isNotEmpty
+          ? members.first
+          : const TenantMember(
+              id: 'mem-owner',
+              userId: 'owner',
+              displayName: 'オーナー',
+              role: UserRole.admin,
+            );
+    }
+    return active.firstWhere(
+      (m) => m.id == activeMemberId,
+      orElse: () => active.first,
+    );
+  }
+
+  // 既存コード互換ゲッター
+  String get userId => currentMember.userId;
+  UserRole get userRole => currentMember.role;
+  String get employeeName => currentMember.employeeName;
+  int get dependentsCount => currentMember.dependentsCount;
+
+  // 3ロール RBAC 権限判定ゲッター
+  bool get isAdmin => userRole == UserRole.admin;
+  bool get isAccountant => userRole == UserRole.accountant;
+  bool get isMember => userRole == UserRole.member;
+  bool get canApproveAndManagePayroll => isAdmin || isAccountant;
+  bool get canSwitchTargetUser => isMultiUserMode && (isAdmin || isAccountant);
+  bool get canEditTenantAndSeal => isAdmin;
+  bool get canManageMembers => isAdmin;
+
+  bool canAccessModule(ModuleType type) {
+    if (!isMember) return true;
+    return type == ModuleType.attendance ||
+        type == ModuleType.expense ||
+        type == ModuleType.yearEndTax;
+  }
+
+  int get effectiveFiscalEndMonth =>
+      businessMode == BusinessMode.soleProprietor ? 12 : fiscalEndMonth;
+
   factory AppSettings.initial() {
+    const ownerMember = TenantMember(
+      id: 'mem-owner',
+      userId: 'owner',
+      displayName: 'オーナー',
+      employeeName: '',
+      role: UserRole.admin,
+    );
     return AppSettings(
       companyName: 'SOHO LIFE Office',
       tenantId: 'default-tenant',
-      userId: 'owner',
-      userRole: UserRole.admin,
+      members: const [ownerMember],
+      activeMemberId: ownerMember.id,
       businessMode: BusinessMode.corporate,
       themeMode: AppThemeMode.navy,
       activeModules: const {},
@@ -200,8 +250,8 @@ class AppSettings {
   AppSettings copyWith({
     String? companyName,
     String? tenantId,
-    String? userId,
-    UserRole? userRole,
+    List<TenantMember>? members,
+    String? activeMemberId,
     BusinessMode? businessMode,
     AppThemeMode? themeMode,
     Set<ModuleType>? activeModules,
@@ -213,16 +263,14 @@ class AppSettings {
     String? bankAccountInfo,
     String? companySealId,
     bool clearCompanySeal = false,
-    String? employeeName,
-    int? dependentsCount,
     int? fiscalEndMonth,
     Map<String, NotificationRuleConfig>? notificationRules,
   }) {
     return AppSettings(
       companyName: companyName ?? this.companyName,
       tenantId: tenantId ?? this.tenantId,
-      userId: userId ?? this.userId,
-      userRole: userRole ?? this.userRole,
+      members: members ?? this.members,
+      activeMemberId: activeMemberId ?? this.activeMemberId,
       businessMode: businessMode ?? this.businessMode,
       themeMode: themeMode ?? this.themeMode,
       activeModules: activeModules ?? this.activeModules,
@@ -235,8 +283,6 @@ class AppSettings {
       companySealId: clearCompanySeal
           ? null
           : (companySealId ?? this.companySealId),
-      employeeName: employeeName ?? this.employeeName,
-      dependentsCount: dependentsCount ?? this.dependentsCount,
       fiscalEndMonth: fiscalEndMonth ?? this.fiscalEndMonth,
       notificationRules: notificationRules ?? this.notificationRules,
     );
@@ -246,8 +292,8 @@ class AppSettings {
     return {
       'companyName': companyName,
       'tenantId': tenantId,
-      'userId': userId,
-      'userRole': userRole.name,
+      'members': members.map((m) => m.toJson()).toList(),
+      'activeMemberId': activeMemberId,
       'businessMode': businessMode.name,
       'themeMode': themeMode.name,
       'activeModules': activeModules.map((m) => m.name).toList(),
@@ -258,8 +304,6 @@ class AppSettings {
       'invoiceNumber': invoiceNumber,
       'bankAccountInfo': bankAccountInfo,
       'companySealId': companySealId,
-      'employeeName': employeeName,
-      'dependentsCount': dependentsCount,
       'fiscalEndMonth': fiscalEndMonth,
       'notificationRules': notificationRules.map(
         (key, value) => MapEntry(key, value.toJson()),
@@ -273,18 +317,39 @@ class AppSettings {
       (e) => e.name == modeStr,
       orElse: () => BusinessMode.corporate,
     );
-
     final themeStr = json['themeMode'] as String? ?? 'navy';
     final themeMode = AppThemeMode.values.firstWhere(
       (e) => e.name == themeStr,
       orElse: () => AppThemeMode.navy,
     );
 
-    final roleStr = json['userRole'] as String? ?? 'admin';
-    final userRole = UserRole.values.firstWhere(
-      (e) => e.name == roleStr,
-      orElse: () => UserRole.admin,
-    );
+    final rawMembers = json['members'] as List<dynamic>?;
+    final List<TenantMember> parsedMembers;
+    if (rawMembers != null && rawMembers.isNotEmpty) {
+      parsedMembers = rawMembers
+          .whereType<Map>()
+          .map((e) => TenantMember.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+    } else {
+      final legacyUserId = json['userId'] as String? ?? 'owner';
+      final legacyEmpName = json['employeeName'] as String? ?? '';
+      final legacyRoleStr = json['userRole'] as String? ?? 'admin';
+      final legacyRole = UserRole.values.firstWhere(
+        (e) => e.name == legacyRoleStr,
+        orElse: () => UserRole.admin,
+      );
+      parsedMembers = [
+        TenantMember(
+          id: 'mem-owner',
+          userId: legacyUserId,
+          displayName: legacyEmpName.isNotEmpty ? legacyEmpName : 'オーナー',
+          employeeName: legacyEmpName,
+          role: legacyRole,
+          dependentsCount: (json['dependentsCount'] as num?)?.toInt() ?? 0,
+        ),
+      ];
+    }
+
     final activeList = (json['activeModules'] as List<dynamic>?) ?? [];
     final activeModules = activeList
         .map(
@@ -295,10 +360,6 @@ class AppSettings {
         )
         .toSet();
     final updatedAtStr = json['lastUpdatedAt'] as String?;
-    final lastUpdatedAt = updatedAtStr != null
-        ? DateTime.tryParse(updatedAtStr) ?? DateTime.now()
-        : DateTime.now();
-
     final mergedRules = Map<String, NotificationRuleConfig>.from(
       NotificationRuleConfig.defaults(),
     );
@@ -314,20 +375,21 @@ class AppSettings {
     return AppSettings(
       companyName: json['companyName'] as String? ?? 'SOHO LIFE Office',
       tenantId: json['tenantId'] as String? ?? 'default-tenant',
-      userId: json['userId'] as String? ?? 'owner',
-      userRole: userRole,
+      members: parsedMembers,
+      activeMemberId:
+          json['activeMemberId'] as String? ?? parsedMembers.first.id,
       businessMode: businessMode,
       themeMode: themeMode,
       activeModules: activeModules,
-      lastUpdatedAt: lastUpdatedAt,
+      lastUpdatedAt: updatedAtStr != null
+          ? DateTime.tryParse(updatedAtStr) ?? DateTime.now()
+          : DateTime.now(),
       postalCode: json['postalCode'] as String? ?? '',
       address: json['address'] as String? ?? '',
       phoneNumber: json['phoneNumber'] as String? ?? '',
       invoiceNumber: json['invoiceNumber'] as String? ?? '',
       bankAccountInfo: json['bankAccountInfo'] as String? ?? '',
       companySealId: json['companySealId'] as String?,
-      employeeName: json['employeeName'] as String? ?? '',
-      dependentsCount: (json['dependentsCount'] as num?)?.toInt() ?? 0,
       fiscalEndMonth: (json['fiscalEndMonth'] as num?)?.toInt() ?? 3,
       notificationRules: mergedRules,
     );
@@ -367,16 +429,80 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     await _saveToVault();
   }
 
+  Future<void> switchSimulatedMember(String memberId) async {
+    final target = state.activeMembers.where((m) => m.id == memberId);
+    if (target.isEmpty) return;
+    state = state.copyWith(activeMemberId: memberId);
+    await _saveToVault();
+  }
+
+  Future<void> addTenantMember({
+    required String displayName,
+    String employeeName = '',
+    UserRole role = UserRole.member,
+    int dependentsCount = 0,
+  }) async {
+    if (!state.canManageMembers) return;
+    final trimmed = displayName.trim();
+    if (trimmed.isEmpty) return;
+
+    final newMember = TenantMember(
+      id: RecordHelper.generateRecordId('mem'),
+      userId: RecordHelper.generateRecordId('usr'),
+      displayName: trimmed,
+      employeeName: employeeName.trim().isNotEmpty
+          ? employeeName.trim()
+          : trimmed,
+      role: role,
+      dependentsCount: dependentsCount.clamp(0, 20),
+    );
+    state = state.copyWith(members: [...state.members, newMember]);
+    await _saveToVault();
+  }
+
+  Future<String?> updateTenantMember(TenantMember updatedMember) async {
+    if (!state.canManageMembers) return '管理者権限が必要です';
+    final activeAdmins = state.activeMembers
+        .where((m) => m.role == UserRole.admin)
+        .toList();
+    final isLastAdmin =
+        activeAdmins.length == 1 && activeAdmins.first.id == updatedMember.id;
+    if (isLastAdmin &&
+        (!updatedMember.isActive || updatedMember.role != UserRole.admin)) {
+      return '最後の有効な管理者（Admin）はロール変更または無効化できません';
+    }
+
+    final nextMembers = state.members
+        .map((m) => m.id == updatedMember.id ? updatedMember : m)
+        .toList();
+    var nextActiveId = state.activeMemberId;
+    if (!updatedMember.isActive && updatedMember.id == nextActiveId) {
+      final fallback = nextMembers.firstWhere((m) => m.isActive);
+      nextActiveId = fallback.id;
+    }
+    state = state.copyWith(members: nextMembers, activeMemberId: nextActiveId);
+    await _saveToVault();
+    return null;
+  }
+
   Future<void> updateEmployeeTaxProfile({
     String? employeeName,
     int? dependentsCount,
   }) async {
-    state = state.copyWith(
-      employeeName: employeeName ?? state.employeeName,
+    final cur = state.currentMember;
+    final updated = cur.copyWith(
+      employeeName: employeeName ?? cur.employeeName,
+      displayName: (employeeName != null && employeeName.trim().isNotEmpty)
+          ? employeeName.trim()
+          : cur.displayName,
       dependentsCount: dependentsCount != null
           ? dependentsCount.clamp(0, 20)
-          : state.dependentsCount,
+          : cur.dependentsCount,
     );
+    final nextMembers = state.members
+        .map((m) => m.id == cur.id ? updated : m)
+        .toList();
+    state = state.copyWith(members: nextMembers);
     await _saveToVault();
   }
 
@@ -439,8 +565,7 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
   }
 
   Future<void> updateUserRole(UserRole role) async {
-    state = state.copyWith(userRole: role);
-    await _saveToVault();
+    await updateTenantMember(state.currentMember.copyWith(role: role));
   }
 
   Future<void> updateBusinessMode(BusinessMode mode) async {
@@ -477,7 +602,6 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     await _saveToVault();
   }
 
-  /// リストア事前検証：バックアップ内の更新日時が現在より古い（先祖返り）かを判定
   ({bool isValid, bool isDegradation, DateTime? backupDate})
   checkBackupDegradation(String jsonString) {
     try {
@@ -534,7 +658,6 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     }
   }
 
-  /// 論理削除済み(isDeleted: true)のレコード件数を全Vaultから試算
   Future<int> countLogicalDeletedRecords() async {
     int total = 0;
     try {
@@ -563,7 +686,6 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     return total;
   }
 
-  /// ゴミ箱を空にする (論理削除されたデータを物理消去)
   Future<void> purgeTrash() async {
     try {
       final allVaults = await _vaultStorage.exportSingleJsonVault();
@@ -577,7 +699,6 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
             final Map<String, dynamic> cleaned = {};
             vaultData.forEach((key, val) {
               if (val is Map<String, dynamic> && val['isDeleted'] == true) {
-                // 除外 (物理消去)
               } else {
                 cleaned[key] = val;
               }
@@ -598,7 +719,6 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     } catch (_) {}
   }
 
-  /// 全Vaultデータの完全初期化
   Future<void> resetAllData() async {
     final currentTenant = state.tenantId;
     await _vaultStorage.clearAllVaults();
@@ -614,4 +734,17 @@ final settingsProvider = StateNotifierProvider<SettingsNotifier, AppSettings>((
   final vault = ref.watch(vaultStorageProvider);
   final receiptStorage = ref.watch(receiptStorageRepositoryProvider);
   return SettingsNotifier(vault, receiptStorage);
+});
+
+/// 業務画面の閲覧対象ユーザーID（null = 全員表示 ※admin/accountantのみ許容）
+final rawTargetUserIdProvider = StateProvider<String?>((ref) => null);
+
+/// RBAC強制適用済みの閲覧対象ユーザーID（memberは強制的に自分自身のuserIdへロック）
+final effectiveTargetUserIdProvider = Provider<String?>((ref) {
+  final settings = ref.watch(settingsProvider);
+  if (settings.isMember) return settings.userId;
+  final raw = ref.watch(rawTargetUserIdProvider);
+  if (raw == null) return null;
+  final exists = settings.activeMembers.any((m) => m.userId == raw);
+  return exists ? raw : null;
 });
