@@ -514,12 +514,28 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                         onPressed: isClosedYear
                                             ? null
                                             : () {
+                                                final now = DateTime.now();
+                                                final baseIn =
+                                                    _clockIn ??
+                                                    DateTime(
+                                                      targetDate.year,
+                                                      targetDate.month,
+                                                      targetDate.day,
+                                                      now.hour,
+                                                      now.minute,
+                                                    );
                                                 _showTimePicker(
                                                   context,
-                                                  _clockIn ?? DateTime.now(),
+                                                  baseIn,
                                                   (dt) {
                                                     setState(
-                                                      () => _clockIn = dt,
+                                                      () => _clockIn = DateTime(
+                                                        targetDate.year,
+                                                        targetDate.month,
+                                                        targetDate.day,
+                                                        dt.hour,
+                                                        dt.minute,
+                                                      ),
                                                     );
                                                   },
                                                   palette,
@@ -601,12 +617,29 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                         onPressed: isClosedYear
                                             ? null
                                             : () {
+                                                final now = DateTime.now();
+                                                final baseOut =
+                                                    _clockOut ??
+                                                    DateTime(
+                                                      targetDate.year,
+                                                      targetDate.month,
+                                                      targetDate.day,
+                                                      now.hour,
+                                                      now.minute,
+                                                    );
                                                 _showTimePicker(
                                                   context,
-                                                  _clockOut ?? DateTime.now(),
+                                                  baseOut,
                                                   (dt) {
                                                     setState(
-                                                      () => _clockOut = dt,
+                                                      () =>
+                                                          _clockOut = DateTime(
+                                                            targetDate.year,
+                                                            targetDate.month,
+                                                            targetDate.day,
+                                                            dt.hour,
+                                                            dt.minute,
+                                                          ),
                                                     );
                                                   },
                                                   palette,
@@ -1000,14 +1033,34 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
     final map = ref.read(attendanceProvider);
     final existing =
         map[_targetDateKey] ?? AttendanceRecord(dateKey: _targetDateKey);
+    final targetDate = DateTime.tryParse(_targetDateKey) ?? DateTime.now();
+
+    final normalizedIn = _clockIn == null
+        ? null
+        : DateTime(
+            targetDate.year,
+            targetDate.month,
+            targetDate.day,
+            _clockIn!.hour,
+            _clockIn!.minute,
+          );
+    final normalizedOut = _clockOut == null
+        ? null
+        : DateTime(
+            targetDate.year,
+            targetDate.month,
+            targetDate.day,
+            _clockOut!.hour,
+            _clockOut!.minute,
+          );
 
     final updated = existing.copyWith(
       dayType: _dayType,
       expectedHours: _expectedHours,
-      clockIn: _clockIn,
-      clearClockIn: _clockIn == null,
-      clockOut: _clockOut,
-      clearClockOut: _clockOut == null,
+      clockIn: normalizedIn,
+      clearClockIn: normalizedIn == null,
+      clockOut: normalizedOut,
+      clearClockOut: normalizedOut == null,
       breakHours: _breakHours,
       isOvernight: _isOvernight,
       allocations: allocationsList,

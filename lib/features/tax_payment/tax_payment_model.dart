@@ -52,9 +52,12 @@ class TaxPaymentSettings {
   final double corporateTaxRateOver8M; // 法人税 年800万円超 本則税率 (初期値: 23.2%)
   final double corporateInhabitantTaxRate; // 法人住民税 法人税割標準率 (初期値: 7.0%)
   final double corporateEqualizationTax; // 法人住民税 均等割年額 (初期値: 70,000円)
+  final double corporateInterimThreshold; // 法人税中間申告判定基準額 (初期値: 200,000円)
 
   // 個人事業主・消費税プリセット（初期値・変更可能）
   final double personalBlueReturnDeduction; // 個人青色申告特別控除 (初期値: 650,000円)
+  final double personalBusinessTaxRate; // 個人事業税 標準税率 (初期値: 5.0%)
+  final double personalEstimatedTaxThreshold; // 予定納税判定基準額 (初期値: 150,000円)
   final double simplifiedConsumptionRatio; // 簡易課税 みなし仕入率 (初期値: 50.0%)
 
   const TaxPaymentSettings({
@@ -66,7 +69,10 @@ class TaxPaymentSettings {
     this.corporateTaxRateOver8M = 23.2,
     this.corporateInhabitantTaxRate = 7.0,
     this.corporateEqualizationTax = 70000.0,
+    this.corporateInterimThreshold = 200000.0,
     this.personalBlueReturnDeduction = 650000.0,
+    this.personalBusinessTaxRate = 5.0,
+    this.personalEstimatedTaxThreshold = 150000.0,
     this.simplifiedConsumptionRatio = 50.0,
   });
 
@@ -79,7 +85,10 @@ class TaxPaymentSettings {
     double? corporateTaxRateOver8M,
     double? corporateInhabitantTaxRate,
     double? corporateEqualizationTax,
+    double? corporateInterimThreshold,
     double? personalBlueReturnDeduction,
+    double? personalBusinessTaxRate,
+    double? personalEstimatedTaxThreshold,
     double? simplifiedConsumptionRatio,
   }) {
     return TaxPaymentSettings(
@@ -98,8 +107,14 @@ class TaxPaymentSettings {
           corporateInhabitantTaxRate ?? this.corporateInhabitantTaxRate,
       corporateEqualizationTax:
           corporateEqualizationTax ?? this.corporateEqualizationTax,
+      corporateInterimThreshold:
+          corporateInterimThreshold ?? this.corporateInterimThreshold,
       personalBlueReturnDeduction:
           personalBlueReturnDeduction ?? this.personalBlueReturnDeduction,
+      personalBusinessTaxRate:
+          personalBusinessTaxRate ?? this.personalBusinessTaxRate,
+      personalEstimatedTaxThreshold:
+          personalEstimatedTaxThreshold ?? this.personalEstimatedTaxThreshold,
       simplifiedConsumptionRatio:
           simplifiedConsumptionRatio ?? this.simplifiedConsumptionRatio,
     );
@@ -114,7 +129,10 @@ class TaxPaymentSettings {
     'corporateTaxRateOver8M': corporateTaxRateOver8M,
     'corporateInhabitantTaxRate': corporateInhabitantTaxRate,
     'corporateEqualizationTax': corporateEqualizationTax,
+    'corporateInterimThreshold': corporateInterimThreshold,
     'personalBlueReturnDeduction': personalBlueReturnDeduction,
+    'personalBusinessTaxRate': personalBusinessTaxRate,
+    'personalEstimatedTaxThreshold': personalEstimatedTaxThreshold,
     'simplifiedConsumptionRatio': simplifiedConsumptionRatio,
   };
 
@@ -134,8 +152,15 @@ class TaxPaymentSettings {
           (json['corporateInhabitantTaxRate'] as num?)?.toDouble() ?? 7.0,
       corporateEqualizationTax:
           (json['corporateEqualizationTax'] as num?)?.toDouble() ?? 70000.0,
+      corporateInterimThreshold:
+          (json['corporateInterimThreshold'] as num?)?.toDouble() ?? 200000.0,
       personalBlueReturnDeduction:
           (json['personalBlueReturnDeduction'] as num?)?.toDouble() ?? 650000.0,
+      personalBusinessTaxRate:
+          (json['personalBusinessTaxRate'] as num?)?.toDouble() ?? 5.0,
+      personalEstimatedTaxThreshold:
+          (json['personalEstimatedTaxThreshold'] as num?)?.toDouble() ??
+          150000.0,
       simplifiedConsumptionRatio:
           (json['simplifiedConsumptionRatio'] as num?)?.toDouble() ?? 50.0,
     );

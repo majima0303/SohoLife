@@ -8,10 +8,9 @@ import '../../core/utils/business_day_helper.dart';
 import '../../core/widgets/cockpit_module_card.dart';
 import '../settings/settings_provider.dart';
 import 'tax_payment_detail_page.dart';
-import 'tax_payment_edit_sheet.dart';
 import 'tax_payment_provider.dart';
 
-/// 🏛️ スタート画面・納税管理デュアルアクションコックピットカード
+/// 🏛️ スタート画面・納税管理コックピットカード
 class TaxPaymentHomeCard extends ConsumerWidget {
   const TaxPaymentHomeCard({super.key});
 
@@ -148,39 +147,7 @@ class TaxPaymentHomeCard extends ConsumerWidget {
           ],
         ],
       ),
-      alwaysActions: [
-        Expanded(
-          child: OutlinedButton.icon(
-            onPressed: next == null
-                ? null
-                : () => showTaxPaymentEditSheet(context, next),
-            icon: const Icon(Icons.edit_note, size: 16),
-            label: const Text('申告確定・納付登録', style: TextStyle(fontSize: 11)),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.flightOrange,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () {
-              Navigator.push(
-                context,
-                CupertinoPageRoute(
-                  builder: (_) => const TaxPaymentDetailPage(),
-                ),
-              );
-            },
-            icon: const Icon(Icons.calendar_month, size: 16),
-            label: const Text(
-              '年間スケジュール',
-              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-            ),
-          ),
-        ),
-      ],
+      alwaysActions: const [],
     );
   }
 }

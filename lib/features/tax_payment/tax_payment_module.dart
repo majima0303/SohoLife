@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 
 import '../../core/constants/module_type.dart';
 import '../../core/module/soho_module.dart';
@@ -21,7 +21,7 @@ class TaxPaymentModule implements SohoModule {
   @override
   void openDetailPage(BuildContext context) {
     Navigator.of(context)
-        .push(MaterialPageRoute(builder: (_) => const TaxPaymentDetailPage()));
+        .push(CupertinoPageRoute(builder: (_) => const TaxPaymentDetailPage()));
   }
 
   @override

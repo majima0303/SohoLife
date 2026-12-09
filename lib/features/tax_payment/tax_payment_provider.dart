@@ -6,6 +6,7 @@ import '../../core/widgets/fiscal_period_selector.dart';
 import '../accounting/accounting_provider.dart';
 import '../payroll/payroll_provider.dart';
 import '../settings/settings_provider.dart';
+import '../year_end_tax/year_end_tax_provider.dart';
 import 'tax_calculation_service.dart';
 import 'tax_payment_model.dart';
 import 'tax_payment_notification_handler.dart';
@@ -86,7 +87,7 @@ class TaxPaymentNotifier extends StateNotifier<TaxPaymentState> {
     await syncYearSchedules(_ref.read(selectedTaxFiscalYearProvider));
   }
 
-  /// 指定年度のスケジュールを生成・最新会計データと同期
+  /// 指定年度のスケジュールを生成・最新会計・給与・年調データと同期
   Future<void> syncYearSchedules(int fiscalYear) async {
     if (!_isLoaded) return;
     final calc = _ref.read(taxCalculationServiceProvider);
@@ -98,6 +99,7 @@ class TaxPaymentNotifier extends StateNotifier<TaxPaymentState> {
     final accSettings = _ref.read(accountingSettingsProvider);
     final isEffectiveTaxable = _ref.read(effectiveIsTaxableBusinessProvider);
     final payrolls = _ref.read(payrollProvider).records;
+    final yearEndTaxes = _ref.read(yearEndTaxProvider).records;
 
     final synced = calc.generateOrSyncSchedulesForYear(
       fiscalYear: fiscalYear,
@@ -109,6 +111,7 @@ class TaxPaymentNotifier extends StateNotifier<TaxPaymentState> {
       taxableType: accSettings.taxableType,
       isEffectiveTaxable: isEffectiveTaxable,
       payrollRecords: payrolls,
+      yearEndTaxRecords: yearEndTaxes,
     );
 
     final others = state.records
@@ -165,7 +168,6 @@ final taxPaymentProvider =
       final repo = ref.watch(taxPaymentRepositoryProvider);
       final notifier = TaxPaymentNotifier(repo, ref);
 
-      // 事業形態・決算月・給与明細・会計課税区分の変化を監視して自動再同期
       ref.listen(
         settingsProvider.select(
           (s) => (s.businessMode, s.effectiveFiscalEndMonth),
@@ -174,6 +176,9 @@ final taxPaymentProvider =
             notifier.syncYearSchedules(ref.read(selectedTaxFiscalYearProvider)),
       );
       ref.listen(payrollProvider, (_, _) {
+        notifier.syncYearSchedules(ref.read(selectedTaxFiscalYearProvider));
+      });
+      ref.listen(yearEndTaxProvider, (_, _) {
         notifier.syncYearSchedules(ref.read(selectedTaxFiscalYearProvider));
       });
       ref.listen(accountingSettingsProvider, (_, _) {

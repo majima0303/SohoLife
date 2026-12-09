@@ -129,8 +129,8 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     final monthPrefix = '$year-${month.toString().padLeft(2, '0')}-';
     final effectiveDateKey =
         (_selectedDateKey != null && _selectedDateKey!.startsWith(monthPrefix))
-        ? _selectedDateKey!
-        : '${monthPrefix}01';
+        ? _selectedDateKey
+        : null;
 
     final masterPane = _buildMasterPane(
       context: context,
@@ -155,7 +155,7 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
       context: context,
       palette: palette,
       dateKey: effectiveDateKey,
-      record: attendanceMap[effectiveDateKey],
+      record: effectiveDateKey != null ? attendanceMap[effectiveDateKey] : null,
       settings: settings,
       isClosedYear: isClosedYear,
     );
@@ -224,7 +224,7 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     required double totalPaidLeaveDays,
     required double billableRatio,
     required bool isTwoPane,
-    required String selectedDateKey,
+    required String? selectedDateKey,
   }) {
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
@@ -469,6 +469,8 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
         0.0;
     final isWeekend = !BusinessDayHelper.isBusinessDay(dateObj);
     final isToday = DateFormat('yyyy-MM-dd').format(DateTime.now()) == dateKey;
+    final isClockedIn = record?.isClockedIn ?? false;
+    final isForgotClockOut = isClockedIn && !isToday;
     final weekdayStr = ['月', '火', '水', '木', '金', '土', '日'][dateObj.weekday - 1];
 
     String timeRangeStr = '--:-- 〜 --:--';
@@ -487,7 +489,7 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
         final outStr = DateFormat('HH:mm').format(roundedOut);
         timeRangeStr = '$inStr 〜 ${record.isOvernight ? "翌" : ""}$outStr';
       } else {
-        timeRangeStr = '$inStr 〜 勤務中';
+        timeRangeStr = isToday ? '$inStr 〜 勤務中' : '$inStr 〜 退勤未打刻';
       }
     }
 
@@ -500,26 +502,29 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
         record?.id ??
         'ATT-${dateKey.replaceAll("-", "")}';
 
+    // オレンジ枠線は「明細選択中」専用にし、退勤打刻忘れのみ赤枠で警告表示
     final borderColor = isSelected
         ? AppColors.flightOrange
-        : (isToday
-              ? AppColors.flightOrange.withValues(alpha: 0.85)
+        : (isForgotClockOut
+              ? AppColors.errorRed.withValues(alpha: 0.75)
               : (isWeekend
                     ? palette.border.withValues(alpha: 0.5)
                     : palette.border));
 
+    final cardColor = isSelected
+        ? AppColors.flightOrange.withValues(alpha: 0.12)
+        : (isForgotClockOut
+              ? AppColors.errorRed.withValues(alpha: 0.05)
+              : palette.card);
+
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
-        color: isSelected
-            ? AppColors.flightOrange.withValues(alpha: 0.12)
-            : (isToday
-                  ? AppColors.flightOrange.withValues(alpha: 0.06)
-                  : palette.card),
+        color: cardColor,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: borderColor,
-          width: (isSelected || isToday) ? 1.5 : 1.0,
+          width: (isSelected || isForgotClockOut) ? 1.5 : 1.0,
         ),
       ),
       child: ListTile(
@@ -528,14 +533,19 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
           width: 42,
           height: 42,
           decoration: BoxDecoration(
-            color: isWeekend ? palette.background : palette.card,
+            color: isToday
+                ? AppColors.infoBlue.withValues(alpha: 0.12)
+                : (isWeekend ? palette.background : palette.card),
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
-              color: dateObj.weekday == DateTime.sunday
-                  ? AppColors.errorRed.withValues(alpha: 0.5)
-                  : (dateObj.weekday == DateTime.saturday
-                        ? AppColors.infoBlue.withValues(alpha: 0.5)
-                        : palette.border),
+              color: isToday
+                  ? AppColors.infoBlue
+                  : (dateObj.weekday == DateTime.sunday
+                        ? AppColors.errorRed.withValues(alpha: 0.5)
+                        : (dateObj.weekday == DateTime.saturday
+                              ? AppColors.infoBlue.withValues(alpha: 0.5)
+                              : palette.border)),
+              width: isToday ? 1.4 : 1.0,
             ),
           ),
           child: Column(
@@ -544,24 +554,28 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
               Text(
                 '${dateObj.day}',
                 style: TextStyle(
-                  color: dateObj.weekday == DateTime.sunday
-                      ? AppColors.errorRed
-                      : (dateObj.weekday == DateTime.saturday
-                            ? AppColors.infoBlue
-                            : palette.textPrimary),
+                  color: isToday
+                      ? AppColors.infoBlue
+                      : (dateObj.weekday == DateTime.sunday
+                            ? AppColors.errorRed
+                            : (dateObj.weekday == DateTime.saturday
+                                  ? AppColors.infoBlue
+                                  : palette.textPrimary)),
                   fontSize: 14,
                   fontWeight: FontWeight.bold,
                   fontFamily: 'Monospace',
                 ),
               ),
               Text(
-                weekdayStr,
+                isToday ? '今日' : weekdayStr,
                 style: TextStyle(
-                  color: dateObj.weekday == DateTime.sunday
-                      ? AppColors.errorRed
-                      : (dateObj.weekday == DateTime.saturday
-                            ? AppColors.infoBlue
-                            : palette.textSecondary),
+                  color: isToday
+                      ? AppColors.infoBlue
+                      : (dateObj.weekday == DateTime.sunday
+                            ? AppColors.errorRed
+                            : (dateObj.weekday == DateTime.saturday
+                                  ? AppColors.infoBlue
+                                  : palette.textSecondary)),
                   fontSize: 10,
                   fontWeight: FontWeight.w600,
                 ),
@@ -589,11 +603,13 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                       ),
                     ),
                   ),
-                  if (record?.isClockedIn ?? false) ...[
+                  if (isClockedIn) ...[
                     const SizedBox(width: 6),
-                    const SohoStatusBadge(
-                      label: '勤務中',
-                      color: AppColors.flightOrange,
+                    SohoStatusBadge(
+                      label: isToday ? '勤務中' : '退勤未打刻',
+                      color: isToday
+                          ? AppColors.successGreen
+                          : AppColors.errorRed,
                     ),
                   ],
                   if (record?.isAutoClockedIn ?? false) ...[
@@ -607,7 +623,7 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
               ),
             ),
             const SizedBox(width: 6),
-            SohoTagBadge(label: displayCode, color: AppColors.flightOrange),
+            SohoTagBadge(label: displayCode, color: palette.textSecondary),
           ],
         ),
         subtitle: Padding(
@@ -659,7 +675,9 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
         ),
         onTap: () {
           if (isTwoPane) {
-            setState(() => _selectedDateKey = dateKey);
+            setState(() {
+              _selectedDateKey = (_selectedDateKey == dateKey) ? null : dateKey;
+            });
           } else {
             showModalBottomSheet(
               context: context,
@@ -676,11 +694,20 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
   Widget _buildDetailPane({
     required BuildContext context,
     required AppThemePalette palette,
-    required String dateKey,
+    required String? dateKey,
     required AttendanceRecord? record,
     required AttendanceSettings settings,
     required bool isClosedYear,
   }) {
+    if (dateKey == null) {
+      return Center(
+        child: Text(
+          '左の一覧から日付を選択してください',
+          style: TextStyle(color: palette.textSecondary, fontSize: 13),
+        ),
+      );
+    }
+
     final parsedDate = DateTime.tryParse(dateKey) ?? _selectedMonth;
     final isWeekend = !BusinessDayHelper.isBusinessDay(parsedDate);
     final dayType =

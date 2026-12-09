@@ -5,6 +5,7 @@ import '../../core/utils/record_helper.dart';
 import '../../core/utils/tax_rounding_helper.dart';
 import '../accounting/accounting_model.dart';
 import '../payroll/payroll_model.dart';
+import '../year_end_tax/year_end_tax_model.dart';
 import 'tax_payment_model.dart';
 
 /// 🏛️ 納税スケジュール生成・2段階税率仮算出・前年中間判定エンジン (`TaxCalculationService`)
@@ -96,11 +97,15 @@ class TaxCalculationService {
     return TaxRoundingHelper.floorToUnit(withReconstruction, 100);
   }
 
-  /// 個人事業主モード：個人事業税仮算出（事業主控除290万円・標準税率5.0%・100円未満切捨）
-  double calcPersonalBusinessTax({required double businessProfit}) {
+  /// 個人事業主モード：個人事業税仮算出（事業主控除290万円・設定税率・100円未満切捨）
+  double calcPersonalBusinessTax({
+    required double businessProfit,
+    required TaxPaymentSettings settings,
+  }) {
     final taxable = math.max(0.0, businessProfit - 2900000.0);
     if (taxable <= 0) return 0.0;
-    return TaxRoundingHelper.floorToUnit(taxable * 0.05, 100);
+    final rate = settings.personalBusinessTaxRate / 100.0;
+    return TaxRoundingHelper.floorToUnit(taxable * rate, 100);
   }
 
   /// 消費税仮算出（免税 / 2割特例 / 簡易課税 / 本則課税対応・100円未満切捨）
@@ -131,13 +136,16 @@ class TaxCalculationService {
     return TaxRoundingHelper.floorToUnit(rawTax, 100);
   }
 
-  /// 給与明細（Vault給与）からの期間内源泉徴収預り金集計（年調過不足還流反映済）
+  /// 給与明細＋年末調整確定実績からの期間内源泉徴収預り金集計
   double sumWithholdingTaxForRange({
     required List<PayrollRecord> payrollRecords,
+    required List<YearEndTaxRecord> yearEndTaxRecords,
     required DateTime start,
     required DateTime end,
   }) {
     double total = 0.0;
+    final reflectedYears = <String>{};
+
     for (final p in payrollRecords) {
       if (p.isDeleted || p.payrollStatus != PayrollStatus.paid) continue;
       if (p.scheduledPayDate.isBefore(start) ||
@@ -145,6 +153,26 @@ class TaxCalculationService {
         continue;
       }
       total += (p.incomeTax - p.yearEndTaxAdjustment);
+      if (p.yearEndTaxAdjustment != 0) {
+        reflectedYears.add(p.monthKey.substring(0, 4));
+      }
+    }
+
+    // 年末調整モジュール確定済（completed）で給与未反映の過不足額（+還付/-徴収）を加減算
+    for (final y in yearEndTaxRecords) {
+      if (y.isDeleted || !y.isCompleted) continue;
+      final yearNum = int.tryParse(y.yearKey);
+      if (yearNum == null) continue;
+      final reflectDate =
+          y.targetMonth == TaxAdjustmentTargetMonth.decemberPayroll
+          ? DateTime(yearNum, 12, 25)
+          : DateTime(yearNum + 1, 1, 25);
+      if (reflectDate.isBefore(start) || reflectDate.isAfter(end)) continue;
+
+      final unreflectedDelta = y.adjustmentAmount - y.alreadyReflectedAmount;
+      if (unreflectedDelta != 0) {
+        total -= unreflectedDelta;
+      }
     }
     return math.max(0.0, total);
   }
@@ -171,6 +199,7 @@ class TaxCalculationService {
     required TaxableBusinessType taxableType,
     required bool isEffectiveTaxable,
     required List<PayrollRecord> payrollRecords,
+    List<YearEndTaxRecord> yearEndTaxRecords = const [],
   }) {
     final prefix = settings.autoPrefix.endsWith('-')
         ? settings.autoPrefix
@@ -184,7 +213,6 @@ class TaxCalculationService {
       }
     }
 
-    // 前年度確定額マップ（中間納税判定用）
     double prevConfirmed(TaxCategory cat) {
       double sum = 0.0;
       for (final r in existingRecords) {
@@ -201,7 +229,6 @@ class TaxCalculationService {
       return sum;
     }
 
-    // 中間納付完了額マップ（期末申告書控除反映用）
     double paidInterimAmount(TaxCategory cat) {
       double sum = 0.0;
       for (final r in existingRecords) {
@@ -256,7 +283,6 @@ class TaxCalculationService {
             sequenceNumber: seq,
           );
       seq++;
-
       if (prev != null) {
         final interimDeducted = type == TaxPaymentType.finalReturn
             ? paidInterimAmount(category)
@@ -291,21 +317,15 @@ class TaxCalculationService {
     }
 
     if (isCorporate) {
-      // 【1人法人モード】
       final interimDue = DateTime(
         fyDates.start.year,
         fyDates.start.month + 8,
         0,
-      ); // 開始から6ヶ月経過後2ヶ月以内（例: 4月開始 -> 11月末）
-      final finalDue = DateTime(
-        fyDates.end.year,
-        fyDates.end.month + 3,
-        0,
-      ); // 決算月末から2ヶ月後
+      );
+      final finalDue = DateTime(fyDates.end.year, fyDates.end.month + 3, 0);
 
-      // 1. 法人税・地方法人税（中間 -> 期末）
       final prevCorp = prevConfirmed(TaxCategory.corporateTax);
-      final hasCorpInterim = prevCorp > 200000.0;
+      final hasCorpInterim = prevCorp > settings.corporateInterimThreshold;
       final estCorpInterim = hasCorpInterim
           ? TaxRoundingHelper.floorToUnit(prevCorp / 2.0, 100)
           : 0.0;
@@ -334,7 +354,6 @@ class TaxCalculationService {
         ),
       );
 
-      // 2. 法人住民税・事業税（中間 -> 期末）
       final prevInhab = prevConfirmed(TaxCategory.corporateInhabitantTax);
       final estInhabInterim = hasCorpInterim
           ? TaxRoundingHelper.floorToUnit(prevInhab / 2.0, 100)
@@ -364,7 +383,6 @@ class TaxCalculationService {
         ),
       );
 
-      // 3. 消費税および地方消費税（中間 -> 期末）
       final prevCons = prevConfirmed(TaxCategory.consumptionTax);
       final hasConsInterim = isEffectiveTaxable && prevCons > 480000.0;
       final estConsInterim = hasConsInterim
@@ -391,13 +409,8 @@ class TaxCalculationService {
           estimatedAmount: estConsumptionTax,
         ),
       );
-      // 4. 源泉所得税（納期特例 7/10・翌1/20 または 毎月翌月10日）
-      if (settings.isSpecialWithholdingProvision) {
-        final h1Start = DateTime(fiscalYear, 1, 1);
-        final h1End = DateTime(fiscalYear, 6, 30);
-        final h2Start = DateTime(fiscalYear, 7, 1);
-        final h2End = DateTime(fiscalYear, 12, 31);
 
+      if (settings.isSpecialWithholdingProvision) {
         generated.add(
           buildOrMerge(
             category: TaxCategory.withholdingIncomeTax,
@@ -407,8 +420,9 @@ class TaxCalculationService {
             defaultApplicable: true,
             estimatedAmount: sumWithholdingTaxForRange(
               payrollRecords: payrollRecords,
-              start: h1Start,
-              end: h1End,
+              yearEndTaxRecords: yearEndTaxRecords,
+              start: DateTime(fiscalYear, 1, 1),
+              end: DateTime(fiscalYear, 6, 30),
             ),
           ),
         );
@@ -421,8 +435,9 @@ class TaxCalculationService {
             defaultApplicable: true,
             estimatedAmount: sumWithholdingTaxForRange(
               payrollRecords: payrollRecords,
-              start: h2Start,
-              end: h2End,
+              yearEndTaxRecords: yearEndTaxRecords,
+              start: DateTime(fiscalYear, 7, 1),
+              end: DateTime(fiscalYear, 12, 31),
             ),
           ),
         );
@@ -434,16 +449,16 @@ class TaxCalculationService {
             1,
           );
           final mEnd = DateTime(mStart.year, mStart.month + 1, 0);
-          final due = DateTime(mStart.year, mStart.month + 1, 10);
           generated.add(
             buildOrMerge(
               category: TaxCategory.withholdingIncomeTax,
               type: TaxPaymentType.periodic,
               periodLabel: '${mStart.year}年${mStart.month}月分 源泉所得税',
-              rawDueDate: due,
+              rawDueDate: DateTime(mStart.year, mStart.month + 1, 10),
               defaultApplicable: true,
               estimatedAmount: sumWithholdingTaxForRange(
                 payrollRecords: payrollRecords,
+                yearEndTaxRecords: yearEndTaxRecords,
                 start: mStart,
                 end: mEnd,
               ),
@@ -452,10 +467,8 @@ class TaxCalculationService {
         }
       }
     } else {
-      // 【個人事業主モード】
-      // 1. 申告所得税（予定納税 第1期 7/31・第2期 11/30 -> 確定申告 翌3/15）
       final prevInc = prevConfirmed(TaxCategory.personalIncomeTax);
-      final hasEstimatedTax = prevInc >= 150000.0;
+      final hasEstimatedTax = prevInc >= settings.personalEstimatedTaxThreshold;
       final estInstallment = hasEstimatedTax
           ? TaxRoundingHelper.floorToUnit(prevInc / 3.0, 100)
           : 0.0;
@@ -494,7 +507,7 @@ class TaxCalculationService {
           ),
         ),
       );
-      // 2. 消費税（中間納付 8/31 -> 確定申告 翌3/31）
+
       final prevCons = prevConfirmed(TaxCategory.consumptionTax);
       final hasConsInterim = isEffectiveTaxable && prevCons > 480000.0;
       final estConsInterim = hasConsInterim
@@ -523,7 +536,6 @@ class TaxCalculationService {
         ),
       );
 
-      // 3. 個人住民税（普通徴収 4期分割: 6月・8月・10月・翌1月末）
       final residentMonths = [
         (y: fiscalYear, m: 6, label: '第1期'),
         (y: fiscalYear, m: 8, label: '第2期'),
@@ -543,9 +555,9 @@ class TaxCalculationService {
         );
       }
 
-      // 4. 個人事業税（第1期 8月末・第2期 11月末）
       final estBizTaxTotal = calcPersonalBusinessTax(
         businessProfit: taxableIncome,
+        settings: settings,
       );
       final halfBizTax = TaxRoundingHelper.floorToUnit(
         estBizTaxTotal / 2.0,

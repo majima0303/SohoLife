@@ -1,26 +1,28 @@
 import 'dart:math' as math;
-import 'dart:ui';
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/soho_responsive_widgets.dart';
 import '../settings/settings_provider.dart';
 import 'tax_payment_model.dart';
 import 'tax_payment_provider.dart';
 
-/// 🏛️ 申告確定税額・納付完了登録ボトムシート表示ヘルパー
+/// 🏛️ 申告確定税額・納付完了登録 適応型モーダル表示ヘルパー (`showSohoAdaptiveSheet`)
 Future<void> showTaxPaymentEditSheet(
   BuildContext context,
   TaxPaymentRecord record,
 ) {
-  return showModalBottomSheet<void>(
+  final container = ProviderScope.containerOf(context);
+  final themeMode = container.read(settingsProvider).themeMode;
+  final palette = AppThemePalette.of(context, themeMode);
+
+  return showSohoAdaptiveSheet<void>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
+    palette: palette,
+    isWide: false,
     builder: (_) => TaxPaymentEditSheet(record: record),
   );
 }
@@ -81,6 +83,14 @@ class _TaxPaymentEditSheetState extends ConsumerState<TaxPaymentEditSheet> {
     return math.max(0.0, _parsedInputAmount);
   }
 
+  void _syncWithEstimated() {
+    final est = widget.record.estimatedTaxAmount.round();
+    setState(() {
+      _amountCtrl.text = est.toString();
+      _isTaxConfirmed = true;
+    });
+  }
+
   Future<void> _pickPaidDate() async {
     final picked = await showDatePicker(
       context: context,
@@ -130,274 +140,260 @@ class _TaxPaymentEditSheetState extends ConsumerState<TaxPaymentEditSheet> {
     final nf = NumberFormat('#,###');
     final isFinal = r.paymentType == TaxPaymentType.finalReturn;
     final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.fromMode(appSettings.themeMode);
+    final palette = AppThemePalette.of(context, appSettings.themeMode);
 
-    return ClipRRect(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-        child: Container(
-          decoration: BoxDecoration(
-            color: palette.card.withValues(alpha: 0.96),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
-            border: Border(top: BorderSide(color: palette.border, width: 1.0)),
-          ),
-          padding: EdgeInsets.only(
-            left: 16,
-            right: 16,
-            top: 12,
-            bottom: MediaQuery.of(context).viewInsets.bottom + 16,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    margin: const EdgeInsets.only(bottom: 10),
-                    decoration: BoxDecoration(
-                      color: palette.textSecondary.withValues(alpha: 0.35),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.account_balance,
-                      color: AppColors.flightOrange,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '${r.taxCategory.label}（${r.displayCode}）',
-                        style: TextStyle(
-                          fontFamily: 'Monospace',
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
-                          color: palette.textPrimary,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      icon: Icon(Icons.close, color: palette.textSecondary),
-                    ),
-                  ],
-                ),
-                Text(
-                  '${r.targetPeriod} / 法定期限: ${DateFormat('yyyy/MM/dd').format(r.dueDate)}',
-                  style: TextStyle(fontSize: 12, color: palette.textSecondary),
-                ),
-                const Divider(height: 20),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: palette.background.withValues(alpha: 0.6),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: palette.border),
-                  ),
-                  child: Row(
-                    children: [
-                      Text(
-                        'システム仮試算額（参考）',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: palette.textSecondary,
-                        ),
-                      ),
-                      const Spacer(),
-                      Text(
-                        '¥${nf.format(r.estimatedTaxAmount.round())}',
-                        style: TextStyle(
-                          fontFamily: 'Monospace',
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
-                          color: palette.textPrimary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _amountCtrl,
-                  keyboardType: TextInputType.number,
+    return SingleChildScrollView(
+      padding: EdgeInsets.only(
+        left: 16,
+        right: 16,
+        top: 12,
+        bottom: MediaQuery.of(context).viewInsets.bottom + 16,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.account_balance,
+                color: AppColors.flightOrange,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '${r.taxCategory.label}（${r.displayCode}）',
                   style: TextStyle(
                     fontFamily: 'Monospace',
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
                     color: palette.textPrimary,
                   ),
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    labelText: isFinal ? '申告書 確定年税額（円）' : '納付書 確定税額（円）',
-                    prefixText: '¥ ',
-                    filled: true,
-                    fillColor: palette.background.withValues(alpha: 0.6),
-                    border: const OutlineInputBorder(),
-                  ),
                 ),
-                if (isFinal && r.interimDeductedTax > 0) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: AppColors.flightOrange.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Column(
-                      children: [
-                        Row(
-                          children: [
-                            Text(
-                              '中間納付済 控除額',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: palette.textPrimary,
-                              ),
-                            ),
-                            const Spacer(),
-                            Text(
-                              '- ¥${nf.format(r.interimDeductedTax.round())}',
-                              style: TextStyle(
-                                fontFamily: 'Monospace',
-                                fontSize: 11,
-                                color: palette.textPrimary,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const Divider(height: 12),
-                        Row(
-                          children: [
-                            Text(
-                              '期末 差引納付税額',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: palette.textPrimary,
-                              ),
-                            ),
-                            const Spacer(),
-                            Text(
-                              '¥${nf.format(_effectivePayableAmount.round())}',
-                              style: const TextStyle(
-                                fontFamily: 'Monospace',
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.flightOrange,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 12),
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    '申告書・納付書で税額確定済',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      color: palette.textPrimary,
-                    ),
-                  ),
-                  subtitle: Text(
-                    'ONにすると確定税額として決算未払計上・スケジュールに反映します',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: palette.textSecondary,
-                    ),
-                  ),
-                  value: _isTaxConfirmed,
-                  activeTrackColor: AppColors.flightOrange,
-                  onChanged: (v) => setState(() => _isTaxConfirmed = v),
-                ),
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    '納付完了済（普通預金出金）',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      color: palette.textPrimary,
-                    ),
-                  ),
-                  subtitle: Text(
-                    'ONにすると会計元帳・通帳ビューへ自動記帳されます',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: palette.textSecondary,
-                    ),
-                  ),
-                  value: _isPaid,
-                  activeTrackColor: AppColors.flightOrange,
-                  onChanged: (v) => setState(() {
-                    _isPaid = v;
-                    if (v) _isTaxConfirmed = true;
-                  }),
-                ),
-                if (_isPaid) ...[
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      '実納付日',
+              ),
+              IconButton(
+                onPressed: () => Navigator.of(context).pop(),
+                icon: Icon(Icons.close, color: palette.textSecondary),
+              ),
+            ],
+          ),
+          Text(
+            '${r.targetPeriod} / 法定期限: ${DateFormat('yyyy/MM/dd').format(r.dueDate)}',
+            style: TextStyle(fontSize: 12, color: palette.textSecondary),
+          ),
+          const Divider(height: 20),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: palette.background.withValues(alpha: 0.6),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: palette.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      'システム仮試算額（参考）',
                       style: TextStyle(
+                        fontSize: 12,
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '¥${nf.format(r.estimatedTaxAmount.round())}',
+                      style: TextStyle(
+                        fontFamily: 'Monospace',
+                        fontWeight: FontWeight.bold,
                         fontSize: 13,
                         color: palette.textPrimary,
                       ),
                     ),
-                    trailing: OutlinedButton.icon(
-                      onPressed: _pickPaidDate,
-                      icon: const Icon(Icons.event, size: 16),
-                      label: Text(
-                        DateFormat('yyyy/MM/dd').format(_paidDate),
-                        style: const TextStyle(fontFamily: 'Monospace'),
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _memoCtrl,
-                  style: TextStyle(color: palette.textPrimary),
-                  decoration: InputDecoration(
-                    labelText: 'メモ（e-Tax受付番号・納付方法など）',
-                    filled: true,
-                    fillColor: palette.background.withValues(alpha: 0.6),
-                    border: const OutlineInputBorder(),
-                  ),
+                  ],
                 ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.flightOrange,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    onPressed: _save,
-                    icon: const Icon(Icons.check_circle_outline),
-                    label: const Text(
-                      'この内容で保存・会計連携',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.flightOrange,
+                    side: const BorderSide(color: AppColors.flightOrange),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                  ),
+                  onPressed: _syncWithEstimated,
+                  icon: const Icon(Icons.sync_alt_rounded, size: 16),
+                  label: const Text(
+                    '申告書確定額と一致させる（試算値を反映）',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                   ),
                 ),
               ],
             ),
           ),
-        ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _amountCtrl,
+            keyboardType: TextInputType.number,
+            style: TextStyle(
+              fontFamily: 'Monospace',
+              color: palette.textPrimary,
+            ),
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: isFinal ? '申告書 確定年税額（円）' : '納付書 確定税額（円）',
+              prefixText: '¥ ',
+              filled: true,
+              fillColor: palette.background.withValues(alpha: 0.6),
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          if (isFinal && r.interimDeductedTax > 0) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.flightOrange.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        '中間納付済 控除額',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        '- ¥${nf.format(r.interimDeductedTax.round())}',
+                        style: TextStyle(
+                          fontFamily: 'Monospace',
+                          fontSize: 11,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 12),
+                  Row(
+                    children: [
+                      Text(
+                        '期末 差引納付税額',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        '¥${nf.format(_effectivePayableAmount.round())}',
+                        style: const TextStyle(
+                          fontFamily: 'Monospace',
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.flightOrange,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              '申告書・納付書で税額確定済',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: palette.textPrimary,
+              ),
+            ),
+            subtitle: Text(
+              'ONにすると確定税額として決算未払計上・スケジュールに反映します',
+              style: TextStyle(fontSize: 11, color: palette.textSecondary),
+            ),
+            value: _isTaxConfirmed,
+            activeTrackColor: AppColors.flightOrange,
+            onChanged: (v) => setState(() => _isTaxConfirmed = v),
+          ),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              '納付完了済（普通預金出金）',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: palette.textPrimary,
+              ),
+            ),
+            subtitle: Text(
+              'ONにすると会計元帳・通帳ビューへ自動記帳されます',
+              style: TextStyle(fontSize: 11, color: palette.textSecondary),
+            ),
+            value: _isPaid,
+            activeTrackColor: AppColors.flightOrange,
+            onChanged: (v) => setState(() {
+              _isPaid = v;
+              if (v) _isTaxConfirmed = true;
+            }),
+          ),
+          if (_isPaid) ...[
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                '実納付日',
+                style: TextStyle(fontSize: 13, color: palette.textPrimary),
+              ),
+              trailing: OutlinedButton.icon(
+                onPressed: _pickPaidDate,
+                icon: const Icon(Icons.event, size: 16),
+                label: Text(
+                  DateFormat('yyyy/MM/dd').format(_paidDate),
+                  style: const TextStyle(fontFamily: 'Monospace'),
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          TextField(
+            controller: _memoCtrl,
+            style: TextStyle(color: palette.textPrimary),
+            decoration: InputDecoration(
+              labelText: 'メモ（e-Tax受付番号・納付方法など）',
+              filled: true,
+              fillColor: palette.background.withValues(alpha: 0.6),
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.flightOrange,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: _save,
+              icon: const Icon(Icons.check_circle_outline),
+              label: const Text(
+                'この内容で保存・会計連携',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
