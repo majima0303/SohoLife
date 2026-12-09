@@ -25,7 +25,7 @@ class YearEndTaxState {
   YearEndTaxRecord? get activeRecord {
     final key = selectedYear.toString();
     for (final r in records) {
-      if (r.yearKey == key && r.userId == selectedUserId) {
+      if (!r.isDeleted && r.yearKey == key && r.userId == selectedUserId) {
         return r;
       }
     }
@@ -54,7 +54,7 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
         YearEndTaxState(
           records: const [],
           selectedYear: DateTime.now().year,
-          selectedUserId: 'owner',
+          selectedUserId: _ref.read(settingsProvider).userId,
         ),
       ) {
     _initLoad();
@@ -72,7 +72,13 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
 
   Future<void> _initLoad() async {
     final loaded = await _repo.loadAllRecords();
-    state = state.copyWith(records: loaded);
+    final currentUserId = _ref.read(settingsProvider).userId;
+    state = state.copyWith(
+      records: loaded,
+      selectedUserId: currentUserId.isNotEmpty
+          ? currentUserId
+          : state.selectedUserId,
+    );
     await syncCurrentYearWithPayroll();
   }
 
@@ -82,6 +88,7 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
   }
 
   void selectUser(String userId) {
+    if (userId.isEmpty) return;
     state = state.copyWith(selectedUserId: userId);
     syncCurrentYearWithPayroll();
   }
@@ -89,15 +96,24 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
   /// 該当年の給与実績（vault_payroll）と設定（AppSettings）を自動集計・再計算
   Future<void> syncCurrentYearWithPayroll() async {
     final year = state.selectedYear;
-    final userId = state.selectedUserId;
-    final yearKey = year.toString();
     final settings = _ref.read(settingsProvider);
+
+    // 一般メンバー権限の場合は常に自分自身のユーザーIDに強制固定
+    final effectiveUserId = settings.canApproveAndManagePayroll
+        ? state.selectedUserId
+        : settings.userId;
+    if (effectiveUserId != state.selectedUserId) {
+      state = state.copyWith(selectedUserId: effectiveUserId);
+    }
+
+    final yearKey = year.toString();
     final payrollState = _ref.read(payrollProvider);
+    final payrollRecords = List<PayrollRecord>.from(payrollState.records);
 
     final yearlyPayrolls = _getYearlyPayrolls(
       year,
-      userId,
-      payrollState.records,
+      effectiveUserId,
+      payrollRecords,
     );
 
     final grossSum = yearlyPayrolls.fold<double>(0.0, (s, p) => s + p.grossPay);
@@ -111,20 +127,34 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
       return;
     }
 
+    final targetMember = settings.members
+        .where((m) => m.userId == effectiveUserId)
+        .firstOrNull;
+    final resolvedEmployeeName =
+        (targetMember != null && targetMember.displayName.isNotEmpty)
+        ? targetMember.displayName
+        : (effectiveUserId == settings.userId ? settings.employeeName : '');
+    final resolvedDependentsCount =
+        targetMember?.dependentsCount ??
+        (effectiveUserId == settings.userId ? settings.dependentsCount : 0);
+
     final baseRecord =
         existing ??
         YearEndTaxRecord(
+          tenantId: settings.tenantId,
           yearKey: yearKey,
-          userId: userId,
-          employeeName: settings.employeeName,
-          generalDependentsCount: settings.dependentsCount,
+          userId: effectiveUserId,
+          createdBy: settings.userId,
+          updatedBy: settings.userId,
+          employeeName: resolvedEmployeeName,
+          generalDependentsCount: resolvedDependentsCount,
         );
 
     final updated = YearEndTaxCalculator.calculate(
       baseRecord.copyWith(
         employeeName: baseRecord.employeeName.isNotEmpty
             ? baseRecord.employeeName
-            : settings.employeeName,
+            : resolvedEmployeeName,
         totalGrossIncome: grossSum,
         totalSocialInsurance: socialSum,
         totalWithheldTax: taxSum,
@@ -183,27 +213,30 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
     await _syncNotificationsForRecord(calculated, payrolls);
   }
 
-  /// ③ 承認して完了 ＆ 12月または翌年1月給与の源泉徴収還付へ自動反映
+  /// ③ 承認して完了 ＆ 12月または翌年1月給与の源泉徴収還付へ自動反映（管理者・経理権限のみ）
   Future<void> approveAndReflectToPayroll(
     YearEndTaxRecord input, {
     String? approverUserId,
   }) async {
+    final appSettings = _ref.read(settingsProvider);
+    if (!appSettings.canApproveAndManagePayroll) return;
+
     final year = int.parse(input.yearKey);
     if (_isYearClosed(year)) return;
 
-    final appSettings = _ref.read(settingsProvider);
     final effectiveApproverId =
         (approverUserId != null && approverUserId.isNotEmpty)
         ? approverUserId
         : appSettings.userId;
 
     final payrollState = _ref.read(payrollProvider);
+    final payrollRecords = List<PayrollRecord>.from(payrollState.records);
     final payrollNotifier = _ref.read(payrollProvider.notifier);
 
     final decemberPayDate = _resolveDecemberPayDate(
       year,
       input.userId,
-      payrollState.records,
+      payrollRecords,
     );
     final cutoffDate = BusinessDayHelper.subtractBusinessDays(
       decemberPayDate,
@@ -212,10 +245,11 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
     final now = DateTime.now();
 
     final decPayroll = _findPayrollByMonthKey(
-      payrollState.records,
+      payrollRecords,
       '$year-12',
       input.userId,
     );
+
     final isWithinDecemberDeadline =
         !now.isAfter(cutoffDate) &&
         (decPayroll == null ||
@@ -250,15 +284,17 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
       version: calculated.version + 1,
     );
     await _upsertRecord(completed);
-    await _syncNotificationsForRecord(completed, []);
+    await _syncNotificationsForRecord(completed, const <PayrollRecord>[]);
   }
 
-  /// ④ 差し戻し（理由を添えて本人の入力中へ戻す）
+  /// ④ 差し戻し（理由を添えて本人の入力中へ戻す・管理者・経理権限のみ）
   Future<void> rejectRecord(YearEndTaxRecord input, String reason) async {
+    final appSettings = _ref.read(settingsProvider);
+    if (!appSettings.canApproveAndManagePayroll) return;
+
     final year = int.tryParse(input.yearKey) ?? DateTime.now().year;
     if (_isYearClosed(year)) return;
 
-    final appSettings = _ref.read(settingsProvider);
     final rejected = input.copyWith(
       updatedBy: appSettings.userId,
       workflowStatus: YearEndTaxStatus.rejected,
@@ -270,16 +306,19 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
     await _upsertRecord(rejected);
   }
 
-  /// ⑤ ロック解除・再年調（翌年1月31日まで・過年度ロック保護付き）
+  /// ⑤ ロック解除・再年調（翌年1月31日まで・過年度ロック＆管理者・経理権限保護付き）
   Future<String?> unlockForReAdjustment(
     YearEndTaxRecord completedRecord,
   ) async {
+    final appSettings = _ref.read(settingsProvider);
+    if (!appSettings.canApproveAndManagePayroll) {
+      return '年末調整のロック解除・再年調は管理者または経理担当者のみ実行できます。';
+    }
+
     final year = int.tryParse(completedRecord.yearKey) ?? DateTime.now().year;
     if (_isYearClosed(year)) {
       return '会計モジュールで年度末繰越が確定済みの年度のため、ロック解除・再年調はできません。';
     }
-
-    final appSettings = _ref.read(settingsProvider);
     final unlocked = completedRecord.copyWith(
       updatedBy: appSettings.userId,
       workflowStatus: YearEndTaxStatus.draft,
@@ -292,6 +331,8 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
     return null;
   }
 
+  /// 【集計バグ修正】対象ユーザーID（p.userId == userId）と一致する給与明細のみ抽出
+  /// 【集計バグ修正】対象ユーザーID（p.userId == userId）と一致する給与明細のみ抽出
   List<PayrollRecord> _getYearlyPayrolls(
     int year,
     String userId, [
@@ -302,7 +343,7 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
         .where(
           (p) =>
               !p.isDeleted &&
-              (p.userId == userId || userId == 'owner') &&
+              p.userId == userId &&
               (p.monthKey.startsWith('$year-') ||
                   p.scheduledPayDate.year == year),
         )
@@ -348,12 +389,12 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
         record: record,
         decemberPayDate: decPayDate,
       );
-    } catch (_) {
+    } catch (e) {
       // Windowsデスクトップ実行時やローカル通知未初期化時は例外を吸収して処理を継続
     }
   }
 
-  Future<void> _upsertRecord(YearEndTaxRecord record) async {
+  Future _upsertRecord(YearEndTaxRecord record) async {
     final current = [...state.records];
     final idx = current.indexWhere((r) => r.id == record.id);
     if (idx >= 0) {
@@ -375,6 +416,15 @@ final yearEndTaxProvider =
       ref.listen<PayrollState>(payrollProvider, (prev, next) {
         if (prev?.records != next.records) {
           notifier.syncCurrentYearWithPayroll();
+        }
+      });
+      // ログインユーザー切替時に選択ユーザーも自動同期
+      ref.listen<String>(settingsProvider.select((s) => s.userId), (
+        prev,
+        nextUserId,
+      ) {
+        if (prev != nextUserId && nextUserId.isNotEmpty) {
+          notifier.selectUser(nextUserId);
         }
       });
       return notifier;

@@ -27,14 +27,22 @@ class YearEndTaxHomeCard extends ConsumerWidget {
 
     final palette = AppThemePalette.of(context, appSettings.themeMode);
     final state = ref.watch(yearEndTaxProvider);
-    final record = state.activeRecord;
     final payrollState = ref.watch(payrollProvider);
 
     final year = state.selectedYear;
-    final decPayroll = payrollState.findRecord(
-      state.selectedUserId,
-      '$year-12',
-    );
+    // ホームカードは常に「現在ログイン中のユーザー自身」のレコードを表示する
+    final myUserId = appSettings.userId;
+    final record = state.records
+        .where(
+          (r) =>
+              !r.isDeleted &&
+              r.yearKey == year.toString() &&
+              r.userId == myUserId,
+        )
+        .firstOrNull;
+
+    final decPayroll = payrollState.findRecord(myUserId, '$year-12');
+
     final decPayDate =
         decPayroll?.scheduledPayDate ??
         BusinessDayHelper.adjustBackward(DateTime(year, 12, 25));

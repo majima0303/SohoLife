@@ -158,7 +158,11 @@ class YearEndTaxPdfGenerator {
                 ),
               ]),
               pw.SizedBox(height: 14),
-              _buildPayerFooter(settings, sealImageBytes: sealImageBytes),
+              _buildPayerFooter(
+                settings,
+                recipientName: recipientName,
+                sealImageBytes: sealImageBytes,
+              ),
             ],
           );
         },
@@ -336,7 +340,11 @@ class YearEndTaxPdfGenerator {
                 ),
               ]),
               pw.SizedBox(height: 10),
-              _buildPayerFooter(settings, sealImageBytes: sealImageBytes),
+              _buildPayerFooter(
+                settings,
+                recipientName: recipientName,
+                sealImageBytes: sealImageBytes,
+              ),
             ],
           );
         },
@@ -393,6 +401,7 @@ class YearEndTaxPdfGenerator {
 
   static pw.Widget _buildPayerFooter(
     AppSettings settings, {
+    required String recipientName,
     Uint8List? sealImageBytes,
   }) {
     final hasSeal = sealImageBytes != null && sealImageBytes.isNotEmpty;

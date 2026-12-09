@@ -12,6 +12,7 @@ import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../settings/settings_provider.dart';
 import 'year_end_tax_model.dart';
 import 'year_end_tax_provider.dart';
+import 'year_end_tax_detail_page.dart';
 
 class YearEndTaxEditSheet extends ConsumerStatefulWidget {
   final YearEndTaxRecord record;
@@ -623,34 +624,62 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
                   return ListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
+                    onTap: () => showCertificatePreviewDialog(
+                      context: context,
+                      palette: palette,
+                      tenantId: appSettings.tenantId,
+                      imageIds: _imageIds,
+                      initialIndex: idx,
+                    ),
                     leading: const Icon(
                       Icons.description_outlined,
                       color: AppColors.flightOrange,
                     ),
                     title: Text(
-                      '添付証明書 #${idx + 1}',
+                      '添付証明書 #${idx + 1}（タップで拡大確認）',
                       style: TextStyle(
                         color: palette.textPrimary,
                         fontSize: 12,
                       ),
                     ),
-                    trailing: IconButton(
-                      icon: const Icon(
-                        Icons.delete_outline,
-                        color: AppColors.errorRed,
-                        size: 18,
-                      ),
-                      onPressed: () async {
-                        final ok = await SohoConfirmDeleteDialog.show(
-                          context,
-                          title: '添付証明書の削除',
-                          itemName: '添付証明書 #${idx + 1}',
-                          message: 'この控除証明書の添付を解除しますか？',
-                        );
-                        if (ok) {
-                          setState(() => _imageIds.removeAt(idx));
-                        }
-                      },
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'プレビュー',
+                          icon: const Icon(
+                            Icons.visibility_outlined,
+                            color: AppColors.flightOrange,
+                            size: 18,
+                          ),
+                          onPressed: () => showCertificatePreviewDialog(
+                            context: context,
+                            palette: palette,
+                            tenantId: appSettings.tenantId,
+                            imageIds: _imageIds,
+                            initialIndex: idx,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: '削除',
+                          icon: const Icon(
+                            Icons.delete_outline,
+                            color: AppColors.errorRed,
+                            size: 18,
+                          ),
+                          onPressed: () async {
+                            final ok = await SohoConfirmDeleteDialog.show(
+                              context,
+                              title: '添付証明書の削除',
+                              itemName: '添付証明書 #${idx + 1}',
+                              message: 'この控除証明書の添付を解除しますか？',
+                            );
+                            if (ok) {
+                              setState(() => _imageIds.removeAt(idx));
+                            }
+                          },
+                        ),
+                      ],
                     ),
                   );
                 }).toList(),
