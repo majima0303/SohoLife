@@ -9,6 +9,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/cockpit_module_card.dart';
 import '../../core/widgets/soho_common_widgets.dart';
+import '../../core/widgets/soho_responsive_widgets.dart' hide SohoStatusBadge;
 import '../expense/expense_provider.dart';
 import '../settings/settings_provider.dart';
 import 'payroll_calculator.dart';
@@ -17,7 +18,7 @@ import 'payroll_edit_sheet.dart';
 import 'payroll_model.dart';
 import 'payroll_provider.dart';
 
-/// 👔 給与管理 コックピットホームカード (`PayrollHomeCard` - spec_payroll-v5.md 準拠)
+/// 👔 給与管理 コックピットホームカード (`PayrollHomeCard` - spec_payroll-v7.md 準拠)
 class PayrollHomeCard extends ConsumerWidget {
   const PayrollHomeCard({super.key});
 
@@ -85,15 +86,19 @@ class PayrollHomeCard extends ConsumerWidget {
     final isPastPayDate =
         displayStatus != PayrollStatus.paid && !now.isBefore(displayPayDate);
 
+    final canEdit =
+        appSettings.userRole == UserRole.admin ||
+        appSettings.userRole == UserRole.accountant;
+
     int pendingExpenseCount = 0;
-    if (appSettings.isModuleEnabled(ModuleType.expense) &&
-        currentRecord != null) {
+    if (appSettings.isModuleEnabled(ModuleType.expense) && canEdit) {
       final expenses = ref.watch(expenseProvider);
       pendingExpenseCount = expenses.values
           .where(
             (e) =>
                 !e.isDeleted &&
-                e.linkedSalaryId == currentRecord.id &&
+                e.linkedSalaryId != null &&
+                e.linkedSalaryId!.isNotEmpty &&
                 e.status == ApprovalStatus.pending,
           )
           .length;
@@ -101,9 +106,6 @@ class PayrollHomeCard extends ConsumerWidget {
 
     final hasPendingTask =
         isPastRemind || isPastPayDate || pendingExpenseCount > 0;
-    final canEdit =
-        appSettings.userRole == UserRole.admin ||
-        appSettings.userRole == UserRole.accountant;
 
     return CockpitModuleCard(
       title: '給与管理 // 今月の手取支給額',
@@ -111,7 +113,7 @@ class PayrollHomeCard extends ConsumerWidget {
       icon: Container(
         padding: const EdgeInsets.all(6),
         decoration: BoxDecoration(
-          color: AppColors.flightOrange.withOpacity(0.2),
+          color: AppColors.flightOrange.withValues(alpha: 0.2),
           borderRadius: BorderRadius.circular(8),
         ),
         child: const Icon(
@@ -136,7 +138,6 @@ class PayrollHomeCard extends ConsumerWidget {
           ),
         );
       },
-
       accordionContent: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -169,7 +170,7 @@ class PayrollHomeCard extends ConsumerWidget {
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: palette.background.withOpacity(0.5),
+              color: palette.background.withValues(alpha: 0.5),
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: palette.border),
             ),
@@ -204,6 +205,14 @@ class PayrollHomeCard extends ConsumerWidget {
                   amount: currentRecord?.reimbursedExpenseTotal ?? 0,
                   showPlusSign: true,
                 ),
+                if (currentRecord != null &&
+                    currentRecord.yearEndTaxAdjustment != 0)
+                  SohoKeyValueRow(
+                    palette: palette,
+                    label: '年末調整還付/徴収',
+                    amount: currentRecord.yearEndTaxAdjustment,
+                    showPlusSign: true,
+                  ),
               ],
             ),
           ),
@@ -230,10 +239,10 @@ class PayrollHomeCard extends ConsumerWidget {
                       monthKey: currentMonthKey,
                     );
                 if (context.mounted) {
-                  showModalBottomSheet(
+                  showSohoAdaptiveSheet(
                     context: context,
-                    isScrollControlled: true,
-                    backgroundColor: Colors.transparent,
+                    palette: palette,
+                    isWide: true,
                     builder: (_) => PayrollEditSheet(
                       recordId: rec.id,
                       fiscalEndMonth: appSettings.effectiveFiscalEndMonth,

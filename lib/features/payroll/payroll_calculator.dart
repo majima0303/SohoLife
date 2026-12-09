@@ -131,17 +131,16 @@ class PayrollCalculator {
         rule.basicDeductionMonthly +
         (rule.dependentDeductionUnit * safeDependents);
 
-    // 4. 課税給与所得金額（1,000円未満切り捨てではなく特例算式に基づき円単位控除後）
+    // 4. 課税給与所得金額（特例算式に基づき円単位控除後）
     final taxableIncome = afterSocialIns - salaryDeduction - personalDeductions;
     if (taxableIncome <= 0.0) return 0.0;
 
-    // 5. 速算表（復興特別所得税 2.1% 込み税率）を適用し、10円未満四捨五入または1円未満切り捨て
+    // 5. 速算表（復興特別所得税 2.1% 込み税率）を適用し、10円未満を四捨五入
     for (final bracket in rule.brackets) {
       if (taxableIncome <= bracket.maxTaxable) {
         final rawTax = taxableIncome * bracket.rate - bracket.deduction;
         if (rawTax <= 0.0) return 0.0;
-        // 電算機計算の特例ルールに基づき10円未満を四捨五入（5円以上切上げ・5円未満切捨て）
-        return ((rawTax + 5.0) / 10.0).floor() * 10.0;
+        return TaxRoundingHelper.floorToUnit(rawTax + 5.0, 10);
       }
     }
     return 0.0;

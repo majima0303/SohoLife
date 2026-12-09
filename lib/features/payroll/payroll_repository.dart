@@ -34,18 +34,20 @@ class PayrollRepository {
       }
 
       // 1. 給与共通設定
-      final settingsMap = raw['settings'] as Map<String, dynamic>?;
-      final settings = settingsMap != null
-          ? PayrollSettings.fromJson(settingsMap)
+      final settingsRaw = raw['settings'];
+      final settings = settingsRaw is Map
+          ? PayrollSettings.fromJson(Map<String, dynamic>.from(settingsRaw))
           : const PayrollSettings();
 
       // 2. ユーザー別給与マスタ
       final masters = <String, UserPayrollMaster>{};
-      final mastersMap = raw['masters'] as Map<String, dynamic>?;
-      if (mastersMap != null) {
-        mastersMap.forEach((key, value) {
-          if (value is Map<String, dynamic>) {
-            final master = UserPayrollMaster.fromJson(value);
+      final mastersRaw = raw['masters'];
+      if (mastersRaw is Map) {
+        mastersRaw.forEach((key, value) {
+          if (value is Map) {
+            final master = UserPayrollMaster.fromJson(
+              Map<String, dynamic>.from(value),
+            );
             if (!master.isDeleted) {
               masters[master.targetUserId] = master;
             }
@@ -55,11 +57,13 @@ class PayrollRepository {
 
       // 3. 月次給与明細リスト
       final records = <PayrollRecord>[];
-      final recordsMap = raw['records'] as Map<String, dynamic>?;
-      if (recordsMap != null) {
-        recordsMap.forEach((_, value) {
-          if (value is Map<String, dynamic>) {
-            final record = PayrollRecord.fromJson(value);
+      final recordsRaw = raw['records'];
+      if (recordsRaw is Map) {
+        recordsRaw.forEach((_, value) {
+          if (value is Map) {
+            final record = PayrollRecord.fromJson(
+              Map<String, dynamic>.from(value),
+            );
             if (!record.isDeleted) {
               records.add(record);
             }

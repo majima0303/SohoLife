@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/module_type.dart';
 import '../../core/models/base_record.dart';
+import '../../core/services/notification_service.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
@@ -12,6 +13,32 @@ import '../settings/settings_provider.dart';
 import 'payroll_calculator.dart';
 import 'payroll_model.dart';
 import 'payroll_repository.dart';
+
+/// 👔 給与管理画面で選択中の対象ユーザーID（マルチユーザー切替ピル用）
+final selectedPayrollTargetUserIdProvider = StateProvider<String?>(
+  (ref) => null,
+);
+
+/// 👔 権限・マルチユーザーを考慮した実効対象ユーザーIDプロバイダ
+/// ・admin / accountant かつ有効メンバー2名以上の場合のみ切替ピルの選択値を採用
+/// ・それ以外（1人法人・一般メンバー）は常にログイン中ユーザーIDを返す
+final effectivePayrollTargetUserIdProvider = Provider<String>((ref) {
+  final appSettings = ref.watch(settingsProvider);
+  final selectedId = ref.watch(selectedPayrollTargetUserIdProvider);
+  final activeMembers = appSettings.members.where((m) => m.isActive).toList();
+
+  final canSwitch =
+      (appSettings.userRole == UserRole.admin ||
+          appSettings.userRole == UserRole.accountant) &&
+      activeMembers.length >= 2;
+
+  if (!canSwitch || selectedId == null) {
+    return appSettings.userId;
+  }
+
+  final exists = activeMembers.any((m) => m.userId == selectedId);
+  return exists ? selectedId : appSettings.userId;
+});
 
 /// 👔 給与モジュール統合ステート (`PayrollState`)
 class PayrollState {
@@ -86,6 +113,28 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     );
   }
 
+  /// 対象ユーザーIDから受給者氏名・扶養親族数を解決する（UID非表示・表示名統一）
+  ({String employeeName, int dependentsCount}) _resolveTargetProfile(
+    String targetUserId,
+  ) {
+    final appSettings = _ref.read(settingsProvider);
+    for (final m in appSettings.members) {
+      if (m.userId == targetUserId) {
+        final name = m.employeeName.trim().isNotEmpty
+            ? m.employeeName.trim()
+            : m.displayName.trim();
+        return (
+          employeeName: name.isNotEmpty ? name : appSettings.employeeName,
+          dependentsCount: m.dependentsCount,
+        );
+      }
+    }
+    return (
+      employeeName: appSettings.employeeName,
+      dependentsCount: appSettings.dependentsCount,
+    );
+  }
+
   Future<void> loadAll() async {
     final loaded = await _repository.loadAll();
     state = state.copyWith(
@@ -94,6 +143,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
       masters: loaded.masters,
       records: loaded.records,
     );
+    await syncReminderNotification();
   }
 
   Future<void> _persist() async {
@@ -102,6 +152,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
       masters: state.masters,
       records: state.records,
     );
+    await syncReminderNotification();
   }
 
   /// 会社単位の給与共通設定（採番・支払日ルール・源泉所得税自動計算トグル）の更新
@@ -198,9 +249,15 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     if (_isClosedPayDate(record.scheduledPayDate)) return;
 
     final appSettings = _ref.read(settingsProvider);
+    final profile = _resolveTargetProfile(record.userId);
+
     final updatedRecords = state.records.map((r) {
       if (r.id == record.id) {
-        return record.copyWith(updatedBy: appSettings.userId);
+        return record.copyWith(
+          updatedBy: appSettings.userId,
+          employeeName: profile.employeeName,
+          dependentsCountSnapshot: profile.dependentsCount,
+        );
       }
       if (applyToFuturePlannedMonths &&
           !r.isDeleted &&
@@ -211,6 +268,8 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
         // 未来の planned 月には固定項目のみ反映（残業代・立替経費・年調は保護）
         return r.copyWith(
           updatedBy: appSettings.userId,
+          employeeName: profile.employeeName,
+          dependentsCountSnapshot: profile.dependentsCount,
           baseSalary: record.baseSalary,
           allowances: record.allowances,
           healthInsurance: record.healthInsurance,
@@ -242,12 +301,10 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     final target = state.records[index];
     final appSettings = _ref.read(settingsProvider);
     final accSettings = _ref.read(accountingSettingsProvider);
-
     final effectiveClosedYears = closedFiscalYears.isNotEmpty
         ? closedFiscalYears
         : accSettings.closedFiscalYears;
     final effectiveFiscalEnd = appSettings.effectiveFiscalEndMonth;
-
     // 1. 過年度ロックガード
     if (BusinessDayHelper.isClosedFiscalYear(
       targetDate: target.scheduledPayDate,
@@ -256,7 +313,6 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     )) {
       return '年度末繰越済みの確定年度のため変更できません';
     }
-
     // 2. planned -> reserved 遷移時の安全ガード
     if (target.payrollStatus == PayrollStatus.planned &&
         nextStatus == PayrollStatus.reserved) {
@@ -276,11 +332,9 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
         }
       }
     }
-
-    // 3. paid（支払完了）確定時 -> 紐づく立替経費を一斉消込 (`settled`)
+    // 3. paid（支払完了）確定時 -> 紐づく立替経費を一斉消込 (settled)
     String? newSettlementId = target.settlementId;
     bool clearSettlementId = false;
-
     if (nextStatus == PayrollStatus.paid &&
         target.payrollStatus != PayrollStatus.paid) {
       newSettlementId = RecordHelper.generateRecordId('stl');
@@ -307,14 +361,12 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
             );
       }
     }
-
     final updated = target.copyWith(
       updatedBy: appSettings.userId,
       payrollStatus: nextStatus,
       settlementId: newSettlementId,
       clearSettlementId: clearSettlementId,
     );
-
     final updatedRecords = List<PayrollRecord>.from(state.records)
       ..[index] = updated;
     state = state.copyWith(records: updatedRecords);
@@ -328,7 +380,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     required String targetUserId,
     required String monthKey,
     required List<String> expenseIds,
-    bool isSingleUserCorp = true,
+    bool? isSingleUserCorp,
   }) async {
     if (expenseIds.isEmpty) return;
     final record = await ensureRecordForMonth(
@@ -337,25 +389,28 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     );
     if (_isClosedPayDate(record.scheduledPayDate)) return;
     if (record.payrollStatus != PayrollStatus.planned) return;
-
     final appSettings = _ref.read(settingsProvider);
     if (!appSettings.isModuleEnabled(ModuleType.expense)) return;
-
+    final activeMembers = appSettings.members.where((m) => m.isActive).toList();
+    final canManage =
+        appSettings.userRole == UserRole.admin ||
+        appSettings.userRole == UserRole.accountant;
+    final autoApprove =
+        isSingleUserCorp ?? (activeMembers.length <= 1 || canManage);
     await _ref
         .read(expenseProvider.notifier)
         .linkExpensesToPayroll(
           expenseIds: expenseIds,
           payrollId: record.id,
-          autoApprove: isSingleUserCorp,
+          autoApprove: autoApprove,
           operatorUserId: appSettings.userId,
         );
-
     await _ref.read(expenseProvider.notifier).loadExpenses();
     await syncLinkedExpenses(record.id);
   }
 
   /// 紐づき立替経費の解除（またはマルチユーザー時の個別差し戻し）
-  Future<void> unlinkExpenseFromMonth({
+  Future unlinkExpenseFromMonth({
     required String payrollRecordId,
     required String expenseId,
     bool isRejected = false,
@@ -365,10 +420,8 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
         _isClosedPayDate(state.records[index].scheduledPayDate)) {
       return;
     }
-
     final appSettings = _ref.read(settingsProvider);
     if (!appSettings.isModuleEnabled(ModuleType.expense)) return;
-
     await _ref
         .read(expenseProvider.notifier)
         .unlinkExpenseFromPayroll(
@@ -376,25 +429,46 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
           isRejected: isRejected,
           operatorUserId: appSettings.userId,
         );
-
     await _ref.read(expenseProvider.notifier).loadExpenses();
     await syncLinkedExpenses(payrollRecordId);
   }
 
+  /// マルチユーザー時：申請中（pending）の立替経費を承認する
+  Future<void> approveLinkedExpenses({
+    required String payrollRecordId,
+    required List<String> expenseIds,
+  }) async {
+    if (expenseIds.isEmpty) return;
+    final index = state.records.indexWhere((r) => r.id == payrollRecordId);
+    if (index == -1) return;
+    final record = state.records[index];
+    if (_isClosedPayDate(record.scheduledPayDate)) return;
+    if (record.payrollStatus != PayrollStatus.planned) return;
+    final appSettings = _ref.read(settingsProvider);
+    if (!appSettings.isModuleEnabled(ModuleType.expense)) return;
+    await _ref
+        .read(expenseProvider.notifier)
+        .linkExpensesToPayroll(
+          expenseIds: expenseIds,
+          payrollId: record.id,
+          autoApprove: true,
+          operatorUserId: appSettings.userId,
+        );
+    await _ref.read(expenseProvider.notifier).loadExpenses();
+    await syncLinkedExpenses(record.id);
+  }
+
   /// 当該給与明細に紐づく経費のうち「承認済 (approved)」のみを再集計し、reimbursedExpenseTotal へ正式反映する
-  Future<void> syncLinkedExpenses(String payrollRecordId) async {
+  Future syncLinkedExpenses(String payrollRecordId) async {
     final index = state.records.indexWhere((r) => r.id == payrollRecordId);
     if (index == -1) return;
     final target = state.records[index];
     if (_isClosedPayDate(target.scheduledPayDate)) return;
-
     final appSettings = _ref.read(settingsProvider);
     if (!appSettings.isModuleEnabled(ModuleType.expense)) return;
-
     final expenses = _ref.read(expenseProvider);
-    final approvedIds = <String>[];
+    final List<String> approvedIds = <String>[];
     double approvedSum = 0.0;
-
     for (final exp in expenses.values) {
       if (!exp.isDeleted &&
           exp.linkedSalaryId == target.id &&
@@ -403,7 +477,6 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
         approvedSum += exp.amount;
       }
     }
-
     final updated = target.copyWith(
       settledExpenseIds: approvedIds,
       reimbursedExpenseTotal: approvedSum,
@@ -414,6 +487,39 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     await _persist();
   }
 
+  /// 計画中（planned）明細の論理削除（SohoConfirmDeleteDialog 承認後に呼び出し）
+  Future deleteRecord(String payrollRecordId) async {
+    final index = state.records.indexWhere((r) => r.id == payrollRecordId);
+    if (index == -1) return false;
+    final target = state.records[index];
+    if (_isClosedPayDate(target.scheduledPayDate)) return false;
+    if (target.payrollStatus != PayrollStatus.planned) return false;
+    final appSettings = _ref.read(settingsProvider);
+    if (appSettings.isModuleEnabled(ModuleType.expense)) {
+      for (final expId in target.settledExpenseIds) {
+        await _ref
+            .read(expenseProvider.notifier)
+            .unlinkExpenseFromPayroll(
+              expenseId: expId,
+              isRejected: false,
+              operatorUserId: appSettings.userId,
+            );
+      }
+      await _ref.read(expenseProvider.notifier).loadExpenses();
+    }
+    final deleted = target.copyWith(
+      updatedBy: appSettings.userId,
+      isDeleted: true,
+      settledExpenseIds: const [],
+      reimbursedExpenseTotal: 0.0,
+    );
+    final updatedRecords = List<PayrollRecord>.from(state.records)
+      ..[index] = deleted;
+    state = state.copyWith(records: updatedRecords);
+    await _persist();
+    return true;
+  }
+
   /// マスタから単月分の初期 PayrollRecord を構築する内部ヘルパー
   PayrollRecord _buildInitialRecordFromMaster({
     required String targetUserId,
@@ -421,6 +527,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     required UserPayrollMaster master,
     required AppSettings appSettings,
   }) {
+    final profile = _resolveTargetProfile(targetUserId);
     final residentTax = master.getResidentTaxForYearMonth(monthKey);
     final gross = master.defaultBaseSalary + master.defaultAllowances;
     final incomeTax = state.settings.useAutoIncomeTax
@@ -428,15 +535,13 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
             monthKey: monthKey,
             grossPay: gross,
             socialInsuranceTotal: master.totalSocialInsurance,
-            dependentsCount: appSettings.dependentsCount,
+            dependentsCount: profile.dependentsCount,
           )
         : master.defaultIncomeTax;
-
     final scheduledPayDate = PayrollCalculator.calculateScheduledPayDate(
       monthKey: monthKey,
       settings: state.settings,
     );
-
     return PayrollRecord(
       id: RecordHelper.generateRecordId('pay'),
       displayCode: RecordHelper.generateMonthlyDisplayCode(
@@ -447,8 +552,8 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
       userId: targetUserId,
       createdBy: appSettings.userId,
       updatedBy: appSettings.userId,
-      employeeName: appSettings.employeeName,
-      dependentsCountSnapshot: appSettings.dependentsCount,
+      employeeName: profile.employeeName,
+      dependentsCountSnapshot: profile.dependentsCount,
       monthKey: monthKey,
       baseSalary: master.defaultBaseSalary,
       allowances: master.defaultAllowances,
@@ -463,7 +568,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
   }
 
   /// 年末調整モジュールからの源泉徴収過不足額（+還付 / -徴収）を自動反映する
-  Future<void> applyYearEndTaxAdjustment({
+  Future applyYearEndTaxAdjustment({
     required String targetUserId,
     required String monthKey,
     required double adjustmentDelta,
@@ -474,13 +579,57 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     );
     if (_isClosedPayDate(record.scheduledPayDate)) return;
     if (record.payrollStatus != PayrollStatus.planned) return;
-
     final appSettings = _ref.read(settingsProvider);
     final updated = record.copyWith(
       updatedBy: appSettings.userId,
       yearEndTaxAdjustment: record.yearEndTaxAdjustment + adjustmentDelta,
     );
     await saveRecord(updated);
+  }
+
+  /// OSローカル通知（Notification ID: 3001）の自動予約・キャンセル同期
+  Future syncReminderNotification() async {
+    try {
+      final appSettings = _ref.read(settingsProvider);
+      final notificationService = NotificationService();
+      if (appSettings.businessMode != BusinessMode.corporate ||
+          !appSettings.isModuleEnabled(ModuleType.payroll) ||
+          !appSettings.isModuleEnabled(ModuleType.expense)) {
+        await notificationService.cancelNotification(3001);
+        return;
+      }
+      final expenses = _ref.read(expenseProvider);
+      final hasUnsettledExpense = expenses.values.any(
+        (e) =>
+            !e.isDeleted &&
+            e.status == ApprovalStatus.approved &&
+            e.isReimbursable &&
+            e.settlementStatus == SettlementStatus.unsettled,
+      );
+      final now = DateTime.now();
+      final currentMonthKey =
+          '${now.year}-${now.month.toString().padLeft(2, '0')}';
+      final currentRec = state.findRecord(appSettings.userId, currentMonthKey);
+      if (hasUnsettledExpense &&
+          currentRec != null &&
+          currentRec.payrollStatus == PayrollStatus.planned) {
+        final remindDateTime = PayrollCalculator.calculateExpenseRemindDateTime(
+          currentRec.scheduledPayDate,
+        );
+        if (remindDateTime.isAfter(now)) {
+          await notificationService.scheduleNotification(
+            id: 3001,
+            title: '【未精算経費のお知らせ】',
+            body: '給与支払日の7営業日前です。未精算の経費明細が存在します。振込予約の締め切り前に給与合算の対象を選択してください。',
+            scheduledDate: remindDateTime,
+          );
+          return;
+        }
+      }
+      await notificationService.cancelNotification(3001);
+    } catch (_) {
+      // デスクトップ環境等でローカル通知未初期化時は安全に握りつぶす
+    }
   }
 }
 

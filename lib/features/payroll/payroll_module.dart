@@ -13,7 +13,7 @@ import 'payroll_model.dart';
 import 'payroll_provider.dart';
 import 'payroll_settings_section.dart';
 
-/// 👔 給与管理モジュール プラグイン定義 (`PayrollModule` - spec_payroll-v5.md 準拠)
+/// 👔 給与管理モジュール プラグイン定義 (`PayrollModule` - spec_payroll-v7.md 準拠)
 class PayrollModule extends SohoModule {
   PayrollModule();
 
@@ -54,6 +54,22 @@ class PayrollModule extends SohoModule {
     final currentMonthKey =
         '${now.year}-${now.month.toString().padLeft(2, '0')}';
 
+    final canEdit =
+        appSettings.userRole == UserRole.admin ||
+        appSettings.userRole == UserRole.accountant;
+
+    if (canEdit && appSettings.isModuleEnabled(ModuleType.expense)) {
+      final expenses = ref.read(expenseProvider);
+      final hasPendingExpense = expenses.values.any(
+        (e) =>
+            !e.isDeleted &&
+            e.linkedSalaryId != null &&
+            e.linkedSalaryId!.isNotEmpty &&
+            e.status == ApprovalStatus.pending,
+      );
+      if (hasPendingExpense) return true;
+    }
+
     final rec = payrollState.findRecord(appSettings.userId, currentMonthKey);
     if (rec == null) {
       final payDate = PayrollCalculator.calculateScheduledPayDate(
@@ -71,17 +87,6 @@ class PayrollModule extends SohoModule {
         rec.scheduledPayDate,
       );
       if (!now.isBefore(remindDate)) return true;
-
-      if (appSettings.isModuleEnabled(ModuleType.expense)) {
-        final expenses = ref.read(expenseProvider);
-        final hasPendingExpense = expenses.values.any(
-          (e) =>
-              !e.isDeleted &&
-              e.linkedSalaryId == rec.id &&
-              e.status == ApprovalStatus.pending,
-        );
-        if (hasPendingExpense) return true;
-      }
     }
 
     return false;

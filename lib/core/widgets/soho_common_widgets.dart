@@ -1,10 +1,15 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../theme/app_colors.dart';
 import '../utils/currency_formatter.dart';
 import 'fiscal_period_selector.dart';
+
+import '../../features/settings/settings_provider.dart';
+import '../../features/settings/tenant_member_model.dart';
+import 'soho_common_widgets.dart';
 
 /// 🪟 1. 共通すりガラス・ボトムシート枠 (`SohoGlassBottomSheet`)
 ///
@@ -488,6 +493,158 @@ class SohoSingleMonthBar extends StatelessWidget {
             }),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 👥 管理者・経理担当向けの閲覧対象メンバー切替共通ウィジェット
+/// 配置ルール：各詳細画面の「期間（年度・月）切替」の直下に配置する
+class SohoTargetUserSelector extends ConsumerWidget {
+  final AppThemePalette palette;
+  final String? selectedUserId;
+  final ValueChanged<String?> onChanged;
+  final bool includeAllOption;
+  final String label;
+
+  const SohoTargetUserSelector({
+    super.key,
+    required this.palette,
+    required this.selectedUserId,
+    required this.onChanged,
+    this.includeAllOption = false,
+    this.label = '対象メンバー',
+  });
+
+  String _resolveName(TenantMember m) {
+    if (m.employeeName.trim().isNotEmpty) return m.employeeName;
+    if (m.displayName.trim().isNotEmpty) return m.displayName;
+    return 'メンバー';
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(settingsProvider);
+    if (!settings.canSwitchTargetUser) {
+      return const SizedBox.shrink();
+    }
+
+    final members = settings.activeMembers;
+    final totalOptions = members.length + (includeAllOption ? 1 : 0);
+
+    return SohoGroupedCard(
+      palette: palette,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.people_alt_rounded,
+                size: 14,
+                color: AppColors.flightOrange,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  color: palette.textSecondary,
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          if (totalOptions <= 4)
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                if (includeAllOption)
+                  _buildPill(
+                    text: '全員',
+                    isSelected: selectedUserId == null,
+                    onTap: () => onChanged(null),
+                  ),
+                ...members.map((m) {
+                  return _buildPill(
+                    text: _resolveName(m),
+                    isSelected: selectedUserId == m.userId,
+                    onTap: () => onChanged(m.userId),
+                  );
+                }),
+              ],
+            )
+          else
+            DropdownButtonFormField<String?>(
+              initialValue: selectedUserId,
+              isDense: true,
+              dropdownColor: palette.card,
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+              ),
+              decoration: InputDecoration(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide(color: palette.border),
+                ),
+              ),
+              items: [
+                if (includeAllOption)
+                  const DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text('全員（全メンバー合算）'),
+                  ),
+                ...members.map(
+                  (m) => DropdownMenuItem<String?>(
+                    value: m.userId,
+                    child: Text(_resolveName(m)),
+                  ),
+                ),
+              ],
+              onChanged: onChanged,
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPill({
+    required String text,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? AppColors.flightOrange
+              : palette.background.withValues(alpha: 0.6),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: isSelected ? AppColors.flightOrange : palette.border,
+            width: 1,
+          ),
+        ),
+        child: Text(
+          text,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.bold,
+            color: isSelected ? Colors.white : palette.textPrimary,
+          ),
+        ),
       ),
     );
   }

@@ -2,15 +2,17 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/models/base_record.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
 import '../../core/widgets/soho_common_widgets.dart';
+import '../../core/widgets/soho_responsive_widgets.dart';
 import '../settings/settings_provider.dart';
 import 'payroll_model.dart';
 import 'payroll_provider.dart';
 
-/// 👔 給与モジュール詳細設定UIセクション (`PayrollSettingsSection` - spec_payroll-v6.md 準拠)
+/// 👔 給与モジュール詳細設定UIセクション (`PayrollSettingsSection` - spec_payroll-v7.md 準拠)
 /// - 会社単位の設定 (`PayrollSettings`) と 個人単位の設定 (`UserPayrollMaster` / `AppSettings`) を明確に分離
 /// - 住民税は特別徴収税額通知書準拠（前年1〜5月読み取り専用 ＋ 当年度6月〜翌年5月ブランク入力）
 class PayrollSettingsSection extends ConsumerStatefulWidget {
@@ -23,7 +25,7 @@ class PayrollSettingsSection extends ConsumerStatefulWidget {
 
 class _PayrollSettingsSectionState
     extends ConsumerState<PayrollSettingsSection> {
-  bool _initialized = false;
+  String? _syncedUserId;
   late int _taxNoticeYear; // 住民税通知書年度 (例: 2026 -> 2026-06 〜 2027-05)
 
   late TextEditingController _prefixController;
@@ -65,16 +67,21 @@ class _PayrollSettingsSectionState
     ];
   }
 
-  void _syncControllers(
-    AppSettings appSettings,
-    PayrollSettings payrollSettings,
-    UserPayrollMaster master,
-  ) {
-    if (_initialized) return;
+  void _syncControllers({
+    required String targetUserId,
+    required String resolvedEmployeeName,
+    required PayrollSettings payrollSettings,
+    required UserPayrollMaster master,
+  }) {
+    if (_syncedUserId == targetUserId) return;
     _prefixController.text = payrollSettings.autoPrefix;
-    _employeeNameController.text = appSettings.employeeName;
+    _employeeNameController.text = resolvedEmployeeName;
+    for (final c in _residentTaxControllers.values) {
+      c.dispose();
+    }
+    _residentTaxControllers.clear();
     _applyMasterToControllers(master);
-    _initialized = true;
+    _syncedUserId = targetUserId;
   }
 
   void _applyMasterToControllers(UserPayrollMaster master) {
@@ -142,480 +149,568 @@ class _PayrollSettingsSectionState
       return const Center(child: CircularProgressIndicator());
     }
 
-    final targetUserId = appSettings.userId;
+    final targetUserId = ref.watch(effectivePayrollTargetUserIdProvider);
+    final activeMembers = appSettings.members.where((m) => m.isActive).toList();
+    final canSwitchMember =
+        (appSettings.userRole == UserRole.admin ||
+            appSettings.userRole == UserRole.accountant) &&
+        activeMembers.length >= 2;
+
+    // 対象メンバーの氏名・扶養親族等数を解決（UIDは一切表示しない）
+    String resolvedEmployeeName = appSettings.employeeName;
+    int resolvedDependentsCount = appSettings.dependentsCount;
+    for (final m in activeMembers) {
+      if (m.userId == targetUserId) {
+        resolvedEmployeeName = m.employeeName.trim().isNotEmpty
+            ? m.employeeName.trim()
+            : m.displayName.trim();
+        resolvedDependentsCount = m.dependentsCount;
+        break;
+      }
+    }
+
     final master = payrollState.getMasterOrDefault(
       targetUserId,
       appSettings.tenantId,
     );
-    _syncControllers(appSettings, payrollState.settings, master);
+    _syncControllers(
+      targetUserId: targetUserId,
+      resolvedEmployeeName: resolvedEmployeeName,
+      payrollSettings: payrollState.settings,
+      master: master,
+    );
 
-    final displayRecipientLabel = appSettings.employeeName.trim().isEmpty
+    final displayRecipientLabel = resolvedEmployeeName.trim().isEmpty
         ? '受給者マスタ'
-        : '${appSettings.employeeName.trim()} 様';
+        : '${resolvedEmployeeName.trim()} 様';
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SizedBox(height: 8),
+    return SohoResponsiveContainer(
+      maxWidth: 840.0,
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: 8),
 
-        // =================================================================
-        // 🏢 会社単位の設定（全社員・役員共通の支払日ルール・源泉税計算方式）
-        // =================================================================
-        SohoSectionHeader(palette: palette, title: '🏢 会社単位の設定（支給ルール・税計算方式）'),
-        SohoGroupedCard(
-          palette: palette,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    '自動採番プレフィックス',
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  SizedBox(
-                    width: 100,
-                    child: TextField(
-                      controller: _prefixController,
+          // =================================================================
+          // 🏢 会社単位の設定（全社員・役員共通の支払日ルール・源泉税計算方式）
+          // =================================================================
+          SohoSectionHeader(palette: palette, title: '🏢 会社単位の設定（支給ルール・税計算方式）'),
+          SohoGroupedCard(
+            palette: palette,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      '自動採番プレフィックス',
                       style: TextStyle(
                         color: palette.textPrimary,
-                        fontFamily: 'Monospace',
-                        fontWeight: FontWeight.bold,
                         fontSize: 13,
-                      ),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                      onChanged: (val) => payrollNotifier.updateSettings(
-                        payrollState.settings.copyWith(autoPrefix: val.trim()),
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
-                  ),
-                ],
-              ),
-              Divider(color: palette.border, height: 18),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    '支給月区分',
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  SegmentedButton<PayrollPayMonthType>(
-                    segments: const [
-                      ButtonSegment(
-                        value: PayrollPayMonthType.currentMonth,
-                        label: Text('当月払い', style: TextStyle(fontSize: 11)),
-                      ),
-                      ButtonSegment(
-                        value: PayrollPayMonthType.nextMonth,
-                        label: Text('翌月払い', style: TextStyle(fontSize: 11)),
-                      ),
-                    ],
-                    selected: {payrollState.settings.payMonthType},
-                    onSelectionChanged: (setVal) {
-                      if (setVal.isNotEmpty) {
-                        payrollNotifier.updateSettings(
-                          payrollState.settings.copyWith(
-                            payMonthType: setVal.first,
-                          ),
-                        );
-                      }
-                    },
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    '毎月支給日',
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  SegmentedButton<int>(
-                    segments: const [
-                      ButtonSegment(value: 10, label: Text('10日')),
-                      ButtonSegment(value: 25, label: Text('25日')),
-                      ButtonSegment(value: 31, label: Text('末日')),
-                    ],
-                    selected: {payrollState.settings.payDay},
-                    onSelectionChanged: (setVal) {
-                      if (setVal.isNotEmpty) {
-                        payrollNotifier.updateSettings(
-                          payrollState.settings.copyWith(payDay: setVal.first),
-                        );
-                      }
-                    },
-                  ),
-                ],
-              ),
-              Divider(color: palette.border, height: 18),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '土日祝の前倒し自動補正',
-                          style: TextStyle(
-                            color: palette.textPrimary,
-                            fontSize: 13,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Text(
-                          '休日該当時、直前の営業日へ自動前倒し',
-                          style: TextStyle(
-                            color: palette.textSecondary,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  CupertinoSwitch(
-                    value: payrollState.settings.autoShiftWeekend,
-                    activeTrackColor: AppColors.flightOrange,
-                    onChanged: (val) => payrollNotifier.updateSettings(
-                      payrollState.settings.copyWith(autoShiftWeekend: val),
-                    ),
-                  ),
-                ],
-              ),
-              Divider(color: palette.border, height: 18),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '源泉所得税の自動計算（電算機計算の特例）',
-                          style: TextStyle(
-                            color: palette.textPrimary,
-                            fontSize: 13,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Text(
-                          '全受給者の総支給額・社保・扶養人数から月額甲欄を自動算出',
-                          style: TextStyle(
-                            color: palette.textSecondary,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  CupertinoSwitch(
-                    value: payrollState.settings.useAutoIncomeTax,
-                    activeTrackColor: AppColors.flightOrange,
-                    onChanged: (val) => payrollNotifier.updateSettings(
-                      payrollState.settings.copyWith(useAutoIncomeTax: val),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 20),
-        // =================================================================
-        // 👤 個人単位の設定（対象受給者の基本給・社保・住民税通知書マスタ）
-        // =================================================================
-        SohoSectionHeader(
-          palette: palette,
-          title: '👤 個人単位の設定（$displayRecipientLabel）',
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              GestureDetector(
-                onTap: () async {
-                  final reset = master.resetToPresets();
-                  await payrollNotifier.saveMaster(reset);
-                  setState(() => _applyMasterToControllers(reset));
-                },
-                child: const Text(
-                  '[ 初期値復元 ]',
-                  style: TextStyle(
-                    color: AppColors.flightOrange,
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              GestureDetector(
-                onTap: () async {
-                  final zeroed = master.resetToZero();
-                  await payrollNotifier.saveMaster(zeroed);
-                  setState(() => _applyMasterToControllers(zeroed));
-                },
-                child: Text(
-                  '[ 0円クリア ]',
-                  style: TextStyle(
-                    color: palette.textSecondary,
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        // 👤-1. 受給者プロフィール・扶養情報
-        SohoGroupedCard(
-          palette: palette,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '受給者プロフィール・扶養情報（年調・帳票共通）',
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _employeeNameController,
-                style: TextStyle(color: palette.textPrimary, fontSize: 14),
-                decoration: InputDecoration(
-                  labelText: '受給者氏名（明細書・源泉徴収票印字）',
-                  isDense: true,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-                onChanged: (val) => settingsNotifier.updateEmployeeTaxProfile(
-                  employeeName: val.trim(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    '税法上の扶養親族等の数（甲欄）',
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  Row(
-                    children: [
-                      IconButton(
-                        icon: const Icon(Icons.remove_circle_outline_rounded),
-                        onPressed: appSettings.dependentsCount > 0
-                            ? () => settingsNotifier.updateEmployeeTaxProfile(
-                                dependentsCount:
-                                    appSettings.dependentsCount - 1,
-                              )
-                            : null,
-                      ),
-                      Text(
-                        '${appSettings.dependentsCount} 人',
-                        style: const TextStyle(
-                          color: AppColors.flightOrange,
+                    SizedBox(
+                      width: 100,
+                      child: TextField(
+                        controller: _prefixController,
+                        style: TextStyle(
+                          color: palette.textPrimary,
                           fontFamily: 'Monospace',
                           fontWeight: FontWeight.bold,
-                          fontSize: 15,
+                          fontSize: 13,
+                        ),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        onChanged: (val) => payrollNotifier.updateSettings(
+                          payrollState.settings.copyWith(
+                            autoPrefix: val.trim(),
+                          ),
                         ),
                       ),
-                      IconButton(
-                        icon: const Icon(Icons.add_circle_outline_rounded),
-                        onPressed: () =>
-                            settingsNotifier.updateEmployeeTaxProfile(
-                              dependentsCount: appSettings.dependentsCount + 1,
-                            ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        // 👤-2. 標準支給月額
-        SohoGroupedCard(
-          palette: palette,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '標準支給月額（定期同額給与・基本給マスタ）',
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 10),
-              _buildAmountField(
-                palette: palette,
-                label: '役員報酬 / 基本給',
-                controller: _baseSalaryController,
-                onChanged: (v) => payrollNotifier.saveMaster(
-                  master.copyWith(defaultBaseSalary: v),
-                ),
-              ),
-              const SizedBox(height: 8),
-              _buildAmountField(
-                palette: palette,
-                label: '標準各種手当',
-                controller: _allowancesController,
-                onChanged: (v) => payrollNotifier.saveMaster(
-                  master.copyWith(defaultAllowances: v),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        // 👤-3. 社会保険料マスタ（＋会社設定が手動時のみ個人別固定源泉税を表示）
-        SohoGroupedCard(
-          palette: palette,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '社会保険料マスタ（標準月額）',
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 10),
-              _buildAmountField(
-                palette: palette,
-                label: '健康保険料',
-                controller: _healthController,
-                onChanged: (v) => payrollNotifier.saveMaster(
-                  master.copyWith(healthInsurance: v),
-                ),
-              ),
-              const SizedBox(height: 8),
-              _buildAmountField(
-                palette: palette,
-                label: '介護保険料（40歳以上）',
-                controller: _nursingController,
-                onChanged: (v) => payrollNotifier.saveMaster(
-                  master.copyWith(nursingCareInsurance: v),
-                ),
-              ),
-              const SizedBox(height: 8),
-              _buildAmountField(
-                palette: palette,
-                label: '厚生年金保険料',
-                controller: _pensionController,
-                onChanged: (v) => payrollNotifier.saveMaster(
-                  master.copyWith(welfarePension: v),
-                ),
-              ),
-              const SizedBox(height: 8),
-              _buildAmountField(
-                palette: palette,
-                label: '雇用保険料',
-                controller: _employmentController,
-                onChanged: (v) => payrollNotifier.saveMaster(
-                  master.copyWith(employmentInsurance: v),
-                ),
-              ),
-              if (!payrollState.settings.useAutoIncomeTax) ...[
                 Divider(color: palette.border, height: 18),
-                _buildAmountField(
-                  palette: palette,
-                  label: '手動固定 源泉所得税（個人別）',
-                  controller: _manualTaxController,
-                  onChanged: (v) => payrollNotifier.saveMaster(
-                    master.copyWith(defaultIncomeTax: v),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      '支給月区分',
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    SegmentedButton<PayrollPayMonthType>(
+                      segments: const [
+                        ButtonSegment(
+                          value: PayrollPayMonthType.currentMonth,
+                          label: Text('当月払い', style: TextStyle(fontSize: 11)),
+                        ),
+                        ButtonSegment(
+                          value: PayrollPayMonthType.nextMonth,
+                          label: Text('翌月払い', style: TextStyle(fontSize: 11)),
+                        ),
+                      ],
+                      selected: {payrollState.settings.payMonthType},
+                      onSelectionChanged: (setVal) {
+                        if (setVal.isNotEmpty) {
+                          payrollNotifier.updateSettings(
+                            payrollState.settings.copyWith(
+                              payMonthType: setVal.first,
+                            ),
+                          );
+                        }
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      '毎月支給日',
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    SegmentedButton(
+                      segments: const [
+                        ButtonSegment(value: 10, label: Text('10日')),
+                        ButtonSegment(value: 25, label: Text('25日')),
+                        ButtonSegment(value: 31, label: Text('末日')),
+                      ],
+                      selected: {payrollState.settings.payDay},
+                      onSelectionChanged: (setVal) {
+                        if (setVal.isNotEmpty) {
+                          payrollNotifier.updateSettings(
+                            payrollState.settings.copyWith(
+                              payDay: setVal.first,
+                            ),
+                          );
+                        }
+                      },
+                    ),
+                  ],
+                ),
+                Divider(color: palette.border, height: 18),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '土日祝の前倒し自動補正',
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            '休日該当時、直前の営業日へ自動前倒し',
+                            style: TextStyle(
+                              color: palette.textSecondary,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    CupertinoSwitch(
+                      value: payrollState.settings.autoShiftWeekend,
+                      activeTrackColor: AppColors.flightOrange,
+                      onChanged: (val) => payrollNotifier.updateSettings(
+                        payrollState.settings.copyWith(autoShiftWeekend: val),
+                      ),
+                    ),
+                  ],
+                ),
+                Divider(color: palette.border, height: 18),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '源泉所得税の自動計算（電算機計算の特例）',
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            '全受給者の総支給額・社保・扶養人数から月額甲欄を自動算出',
+                            style: TextStyle(
+                              color: palette.textSecondary,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    CupertinoSwitch(
+                      value: payrollState.settings.useAutoIncomeTax,
+                      activeTrackColor: AppColors.flightOrange,
+                      onChanged: (val) => payrollNotifier.updateSettings(
+                        payrollState.settings.copyWith(useAutoIncomeTax: val),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          // =================================================================
+          // 👤 個人単位の設定（対象受給者の基本給・社保・住民税通知書マスタ）
+          // =================================================================
+          if (canSwitchMember) ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: activeMembers.map((member) {
+                    final isSelected = member.userId == targetUserId;
+                    final label = member.employeeName.trim().isNotEmpty
+                        ? member.employeeName.trim()
+                        : (member.displayName.trim().isNotEmpty
+                              ? member.displayName.trim()
+                              : 'メンバー');
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(
+                          label,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: isSelected
+                                ? FontWeight.bold
+                                : FontWeight.normal,
+                            color: isSelected
+                                ? Colors.white
+                                : palette.textPrimary,
+                          ),
+                        ),
+                        selected: isSelected,
+                        selectedColor: AppColors.flightOrange,
+                        backgroundColor: palette.card,
+                        onSelected: (_) {
+                          ref
+                              .read(
+                                selectedPayrollTargetUserIdProvider.notifier,
+                              )
+                              .state = member
+                              .userId;
+                        },
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ),
+          ],
+          SohoSectionHeader(
+            palette: palette,
+            title: '👤 個人単位の設定（$displayRecipientLabel）',
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                GestureDetector(
+                  onTap: () async {
+                    final reset = master.resetToPresets();
+                    await payrollNotifier.saveMaster(reset);
+                    setState(() => _applyMasterToControllers(reset));
+                  },
+                  child: const Text(
+                    '[ 初期値復元 ]',
+                    style: TextStyle(
+                      color: AppColors.flightOrange,
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                GestureDetector(
+                  onTap: () async {
+                    final zeroed = master.resetToZero();
+                    await payrollNotifier.saveMaster(zeroed);
+                    setState(() => _applyMasterToControllers(zeroed));
+                  },
+                  child: Text(
+                    '[ 0円クリア ]',
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
               ],
-            ],
+            ),
           ),
-        ),
-        const SizedBox(height: 12),
-        // 👤-4. 住民税（特別徴収税額通知書準拠：前年1〜5月読み取り専用 ＋ 当年度6月〜翌年5月ブランク入力）
-        _buildResidentTaxNoticeCard(
-          palette: palette,
-          master: master,
-          payrollNotifier: payrollNotifier,
-        ),
-        const SizedBox(height: 14),
-        // 👤-5. すべての基本情報・社保・住民税入力完了後に押下する一括生成アクション（最下部へ配置）
-        SizedBox(
-          width: double.infinity,
-          child: ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.flightOrange,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            icon: const Icon(Icons.bolt_rounded, size: 18),
-            label: Text(
-              '当期12ヶ月分の給与枠を一括生成（${appSettings.effectiveFiscalEndMonth}月決算基準）',
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-            ),
-            onPressed: () async {
-              final endMonth = appSettings.effectiveFiscalEndMonth;
-              final fy = FiscalYearHelper.getCurrentFiscalYear(
-                now: DateTime.now(),
-                fiscalEndMonth: endMonth,
-              );
-              final count = await payrollNotifier.generateFiscalYearRecords(
-                fiscalYear: fy,
-                fiscalEndMonth: endMonth,
-                targetUserId: targetUserId,
-              );
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      count > 0
-                          ? '$fy年度（$endMonth月決算）の給与枠を $count ヶ月分一括生成しました'
-                          : '$fy年度（$endMonth月決算）の給与枠はすでに全月作成済みです',
-                    ),
-                    backgroundColor: AppColors.successGreen,
+          // 👤-1. 受給者プロフィール・扶養情報
+          SohoGroupedCard(
+            palette: palette,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '受給者プロフィール・扶養情報（年調・帳票共通）',
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
                   ),
-                );
-              }
-            },
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _employeeNameController,
+                  enabled: targetUserId == appSettings.userId,
+                  style: TextStyle(color: palette.textPrimary, fontSize: 14),
+                  decoration: InputDecoration(
+                    labelText: '受給者氏名（明細書・源泉徴収票印字）',
+                    isDense: true,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  onChanged: (val) {
+                    if (targetUserId == appSettings.userId) {
+                      settingsNotifier.updateEmployeeTaxProfile(
+                        employeeName: val.trim(),
+                      );
+                    }
+                  },
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      '税法上の扶養親族等の数（甲欄）',
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.remove_circle_outline_rounded),
+                          onPressed:
+                              (targetUserId == appSettings.userId &&
+                                  resolvedDependentsCount > 0)
+                              ? () => settingsNotifier.updateEmployeeTaxProfile(
+                                  dependentsCount: resolvedDependentsCount - 1,
+                                )
+                              : null,
+                        ),
+                        Text(
+                          '$resolvedDependentsCount 人',
+                          style: const TextStyle(
+                            color: AppColors.flightOrange,
+                            fontFamily: 'Monospace',
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.add_circle_outline_rounded),
+                          onPressed: targetUserId == appSettings.userId
+                              ? () => settingsNotifier.updateEmployeeTaxProfile(
+                                  dependentsCount: resolvedDependentsCount + 1,
+                                )
+                              : null,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: 16),
-      ],
+          const SizedBox(height: 12),
+          // 👤-2. 標準支給月額
+          SohoGroupedCard(
+            palette: palette,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '標準支給月額（定期同額給与・基本給マスタ）',
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _buildAmountField(
+                  palette: palette,
+                  label: '役員報酬 / 基本給',
+                  controller: _baseSalaryController,
+                  onChanged: (v) => payrollNotifier.saveMaster(
+                    master.copyWith(defaultBaseSalary: v),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                _buildAmountField(
+                  palette: palette,
+                  label: '標準各種手当',
+                  controller: _allowancesController,
+                  onChanged: (v) => payrollNotifier.saveMaster(
+                    master.copyWith(defaultAllowances: v),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          // 👤-3. 社会保険料マスタ（＋会社設定が手動時のみ個人別固定源泉税を表示）
+          SohoGroupedCard(
+            palette: palette,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '社会保険料マスタ（標準月額）',
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _buildAmountField(
+                  palette: palette,
+                  label: '健康保険料',
+                  controller: _healthController,
+                  onChanged: (v) => payrollNotifier.saveMaster(
+                    master.copyWith(healthInsurance: v),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                _buildAmountField(
+                  palette: palette,
+                  label: '介護保険料（40歳以上）',
+                  controller: _nursingController,
+                  onChanged: (v) => payrollNotifier.saveMaster(
+                    master.copyWith(nursingCareInsurance: v),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                _buildAmountField(
+                  palette: palette,
+                  label: '厚生年金保険料',
+                  controller: _pensionController,
+                  onChanged: (v) => payrollNotifier.saveMaster(
+                    master.copyWith(welfarePension: v),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                _buildAmountField(
+                  palette: palette,
+                  label: '雇用保険料',
+                  controller: _employmentController,
+                  onChanged: (v) => payrollNotifier.saveMaster(
+                    master.copyWith(employmentInsurance: v),
+                  ),
+                ),
+                if (!payrollState.settings.useAutoIncomeTax) ...[
+                  Divider(color: palette.border, height: 18),
+                  _buildAmountField(
+                    palette: palette,
+                    label: '手動固定 源泉所得税（個人別）',
+                    controller: _manualTaxController,
+                    onChanged: (v) => payrollNotifier.saveMaster(
+                      master.copyWith(defaultIncomeTax: v),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          // 👤-4. 住民税（特別徴収税額通知書準拠：前年1〜5月読み取り専用 ＋ 当年度6月〜翌年5月ブランク入力）
+          _buildResidentTaxNoticeCard(
+            palette: palette,
+            master: master,
+            payrollNotifier: payrollNotifier,
+          ),
+          const SizedBox(height: 14),
+          // 👤-5. すべての基本情報・社保・住民税入力完了後に押下する一括生成アクション
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.flightOrange,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              icon: const Icon(Icons.bolt_rounded, size: 18),
+              label: Text(
+                '当期12ヶ月分の給与枠を一括生成（${appSettings.effectiveFiscalEndMonth}月決算基準）',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              onPressed: () async {
+                final endMonth = appSettings.effectiveFiscalEndMonth;
+                final fy = FiscalYearHelper.getCurrentFiscalYear(
+                  now: DateTime.now(),
+                  fiscalEndMonth: endMonth,
+                );
+                final count = await payrollNotifier.generateFiscalYearRecords(
+                  fiscalYear: fy,
+                  fiscalEndMonth: endMonth,
+                  targetUserId: targetUserId,
+                );
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        count > 0
+                            ? '$fy年度（$endMonth月決算）の給与枠を $count ヶ月分一括生成しました'
+                            : '$fy年度（$endMonth月決算）の給与枠はすでに全月作成済みです',
+                      ),
+                      backgroundColor: AppColors.successGreen,
+                    ),
+                  );
+                }
+              },
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+      ),
     );
   }
 
@@ -674,7 +769,6 @@ class _PayrollSettingsSectionState
             ],
           ),
           const SizedBox(height: 6),
-          // 前年通知分（今年1月〜5月）は表示のみ・変更不可
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(8),
@@ -736,7 +830,6 @@ class _PayrollSettingsSectionState
             ),
           ),
           const SizedBox(height: 10),
-          // 当年度通知書（6月〜翌年5月）入力ヘッダー ＋ 7月〜5月同額コピー
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -781,7 +874,6 @@ class _PayrollSettingsSectionState
             ],
           ),
           const SizedBox(height: 8),
-          // コンパクト 2列 × 6行 レイアウト
           for (int row = 0; row < 6; row++) ...[
             if (row > 0) const SizedBox(height: 6),
             Row(

@@ -73,7 +73,7 @@ class SettingsPage extends ConsumerWidget {
         padding: const EdgeInsets.only(bottom: 12, left: 4, right: 4),
         child: Text(
           settings.isMember
-              ? '一般メンバー権限では「勤怠・経費・年末調整」の個人設定のみ利用可能です。'
+              ? '一般メンバー権限では「勤怠・経費・給与・年末調整」の個人設定のみ利用可能です（機能のON/OFFは管理者が設定します）。'
               : '初期値はすべてOFFです。ONにした機能だけがスタート画面および設定画面で活性化します。',
           style: TextStyle(
             fontSize: 12,
@@ -97,7 +97,7 @@ class SettingsPage extends ConsumerWidget {
       cardChildren.add(
         SwitchListTile(
           value: isEnabled && isRegistered,
-          onChanged: isRegistered
+          onChanged: (isRegistered && !settings.isMember)
               ? (val) => notifier.toggleModule(type, val)
               : null,
           activeThumbColor: Colors.white,

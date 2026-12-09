@@ -127,7 +127,7 @@ class UserPayrollMaster implements BaseRecord {
   @override
   final bool isDeleted;
 
-  final String targetUserId; // 紐づく対象ユーザーID
+  final String targetUserId; // 紐づく対象ユーザーID（内部識別用・UI完全非表示）
   final double defaultBaseSalary; // 標準基本給・役員報酬
   final double defaultAllowances; // 標準各種手当
   final double healthInsurance; // 毎月標準健康保険料
@@ -201,6 +201,7 @@ class UserPayrollMaster implements BaseRecord {
     welfarePension: PayrollDefaultPresets.welfarePension,
     employmentInsurance: PayrollDefaultPresets.employmentInsurance,
   );
+
   UserPayrollMaster copyWith({
     String? displayCode,
     ApprovalStatus? status,
@@ -315,7 +316,7 @@ class UserPayrollMaster implements BaseRecord {
   }
 }
 
-/// 👔 月次給与明細レコード (`PayrollRecord` - BaseRecord V3 準拠)
+/// 👔 月次給与明細レコード (PayrollRecord - BaseRecord V3 準拠)
 class PayrollRecord implements BaseRecord {
   @override
   final String id;
@@ -339,7 +340,6 @@ class PayrollRecord implements BaseRecord {
   final int version;
   @override
   final bool isDeleted;
-
   final String employeeName;
   final int dependentsCountSnapshot;
   final String monthKey; // 'YYYY-MM'
@@ -354,13 +354,12 @@ class PayrollRecord implements BaseRecord {
   final double residentTax;
   final double otherDeductions;
   final double reimbursedExpenseTotal;
-  final List<String> settledExpenseIds;
+  final List settledExpenseIds;
   final double yearEndTaxAdjustment;
   final DateTime scheduledPayDate;
   final PayrollStatus payrollStatus;
   final String? settlementId;
   final String? memo;
-
   PayrollRecord({
     required this.id,
     required this.displayCode,
@@ -387,7 +386,7 @@ class PayrollRecord implements BaseRecord {
     this.residentTax = 0.0,
     this.otherDeductions = 0.0,
     this.reimbursedExpenseTotal = 0.0,
-    List<String>? settledExpenseIds,
+    List? settledExpenseIds,
     this.yearEndTaxAdjustment = 0.0,
     required this.scheduledPayDate,
     this.payrollStatus = PayrollStatus.planned,
@@ -395,10 +394,7 @@ class PayrollRecord implements BaseRecord {
     this.memo,
   }) : createdAt = createdAt ?? DateTime.now(),
        updatedAt = updatedAt ?? DateTime.now(),
-       settledExpenseIds = List<String>.unmodifiable(
-         settledExpenseIds ?? const [],
-       );
-
+       settledExpenseIds = List.unmodifiable(settledExpenseIds ?? const []);
   double get grossPay => baseSalary + overtimePay + allowances;
   double get totalSocialInsurance =>
       healthInsurance +
@@ -412,7 +408,6 @@ class PayrollRecord implements BaseRecord {
       totalDeductions +
       reimbursedExpenseTotal +
       yearEndTaxAdjustment;
-
   PayrollRecord copyWith({
     String? displayCode,
     ApprovalStatus? status,
@@ -433,7 +428,7 @@ class PayrollRecord implements BaseRecord {
     double? residentTax,
     double? otherDeductions,
     double? reimbursedExpenseTotal,
-    List<String>? settledExpenseIds,
+    List? settledExpenseIds,
     double? yearEndTaxAdjustment,
     DateTime? scheduledPayDate,
     PayrollStatus? payrollStatus,
@@ -548,8 +543,7 @@ class PayrollRecord implements BaseRecord {
       reimbursedExpenseTotal:
           (json['reimbursedExpenseTotal'] as num?)?.toDouble() ?? 0.0,
       settledExpenseIds:
-          (json['settledExpenseIds'] as List<dynamic>?)?.cast<String>() ??
-          const [],
+          (json['settledExpenseIds'] as List?)?.cast() ?? const [],
       yearEndTaxAdjustment:
           (json['yearEndTaxAdjustment'] as num?)?.toDouble() ?? 0.0,
       scheduledPayDate:

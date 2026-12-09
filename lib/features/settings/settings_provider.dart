@@ -201,6 +201,7 @@ class AppSettings {
     if (!isMember) return true;
     return type == ModuleType.attendance ||
         type == ModuleType.expense ||
+        type == ModuleType.payroll ||
         type == ModuleType.yearEndTax;
   }
 
