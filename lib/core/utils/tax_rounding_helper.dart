@@ -27,10 +27,10 @@ class TaxRoundingHelper {
     if (rate <= 0.0 || amount <= 0.0) return 0.0;
     if (isTaxIncluded) {
       final tax = amount * rate / (1.0 + rate);
-      return floorToUnit(tax, 1);
+      return floorToUnit(tax + 1e-9, 1);
     } else {
       final tax = amount * rate;
-      return floorToUnit(tax, 1);
+      return floorToUnit(tax + 1e-9, 1);
     }
   }
 

@@ -762,18 +762,23 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
                 children: [
                   Row(
                     children: [
-                      Text(
-                        '${monthKey.replaceAll('-', '年')}月分',
-                        style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
+                      Flexible(
+                        child: Text(
+                          '${monthKey.replaceAll('-', '年')}月分',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
                       badge,
                     ],
                   ),
+
                   const SizedBox(height: 4),
                   Text(
                     record == null

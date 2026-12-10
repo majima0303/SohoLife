@@ -158,16 +158,21 @@ class _FiscalPeriodSelectorState extends State<FiscalPeriodSelector> {
                   widget.onFiscalYearChanged(widget.fiscalYear - 1);
                 },
               ),
-              Text(
-                FiscalYearHelper.formatFiscalYearLabel(
-                  fiscalYear: widget.fiscalYear,
-                  fiscalEndMonth: widget.fiscalEndMonth,
-                ),
-                style: TextStyle(
-                  color: widget.palette.textPrimary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
-                  fontFamily: 'Monospace',
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    FiscalYearHelper.formatFiscalYearLabel(
+                      fiscalYear: widget.fiscalYear,
+                      fiscalEndMonth: widget.fiscalEndMonth,
+                    ),
+                    style: TextStyle(
+                      color: widget.palette.textPrimary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      fontFamily: 'Monospace',
+                    ),
+                  ),
                 ),
               ),
               IconButton(
@@ -192,14 +197,19 @@ class _FiscalPeriodSelectorState extends State<FiscalPeriodSelector> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  '■ 期間指定（単月・複数範囲選択）',
-                  style: TextStyle(
-                    color: widget.palette.textSecondary,
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
+                Expanded(
+                  child: Text(
+                    '■ 期間指定（単月・複数範囲選択）',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: widget.palette.textSecondary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
+                const SizedBox(width: 6),
                 GestureDetector(
                   onTap: () {
                     _anchorIndex = null;
