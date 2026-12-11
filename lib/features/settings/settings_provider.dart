@@ -102,6 +102,13 @@ class NotificationRuleConfig {
       moduleTitle: '給与・立替経費精算期限',
       daysBefore: 7,
     ),
+    '3003': NotificationRuleConfig(
+      ruleId: '3003',
+      moduleTitle: '給与支給予定日超過アラート',
+      daysBefore: 0,
+      notifyHour: 9,
+      notifyMinute: 0,
+    ),
     '4001': NotificationRuleConfig(
       ruleId: '4001',
       moduleTitle: '年末調整（控除申告・提出期限）',

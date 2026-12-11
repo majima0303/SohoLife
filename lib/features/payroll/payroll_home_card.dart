@@ -78,17 +78,41 @@ class PayrollHomeCard extends ConsumerWidget {
     }
 
     // 未完了タスク判定（7営業日前リマインド到来 / 支払日到来未確定 / 承認待ち立替経費あり）
+    final canEdit =
+        appSettings.userRole == UserRole.admin ||
+        appSettings.userRole == UserRole.accountant;
+
+    // 管理者・経理担当者のみ：全有効メンバーの支給予定日超過（未支給）レコードを抽出
+    final today = DateTime(now.year, now.month, now.day);
+    final activeUserIds =
+        appSettings.members
+            .where((m) => m.isActive)
+            .map((m) => m.userId)
+            .toSet()
+          ..add(appSettings.userId);
+
+    final overdueRecords = canEdit
+        ? payrollState.records.where((r) {
+            if (r.isDeleted) return false;
+            if (!activeUserIds.contains(r.userId)) return false;
+            if (r.payrollStatus == PayrollStatus.paid) return false;
+            final payDay = DateTime(
+              r.scheduledPayDate.year,
+              r.scheduledPayDate.month,
+              r.scheduledPayDate.day,
+            );
+            return today.isAfter(payDay);
+          }).toList()
+        : <PayrollRecord>[];
+
+    // 7営業日前リマインド判定（管理者・経理担当者のみ）
     final remindTime = PayrollCalculator.calculateExpenseRemindDateTime(
       displayPayDate,
     );
     final isPastRemind =
-        displayStatus == PayrollStatus.planned && !now.isBefore(remindTime);
-    final isPastPayDate =
-        displayStatus != PayrollStatus.paid && !now.isBefore(displayPayDate);
-
-    final canEdit =
-        appSettings.userRole == UserRole.admin ||
-        appSettings.userRole == UserRole.accountant;
+        canEdit &&
+        displayStatus == PayrollStatus.planned &&
+        !now.isBefore(remindTime);
 
     int pendingExpenseCount = 0;
     if (appSettings.isModuleEnabled(ModuleType.expense) && canEdit) {
@@ -105,7 +129,17 @@ class PayrollHomeCard extends ConsumerWidget {
     }
 
     final hasPendingTask =
-        isPastRemind || isPastPayDate || pendingExpenseCount > 0;
+        overdueRecords.isNotEmpty || isPastRemind || pendingExpenseCount > 0;
+
+    String? pendingMessage;
+    if (overdueRecords.isNotEmpty) {
+      pendingMessage =
+          '支給予定日を超過している未支給給与が ${overdueRecords.length}件 あります。支払完了登録を行ってください。';
+    } else if (pendingExpenseCount > 0) {
+      pendingMessage = '承認待ちの立替経費精算（$pendingExpenseCount件）があります。';
+    } else if (isPastRemind) {
+      pendingMessage = '今月の給与確定・振込手続の期限が近づいています。';
+    }
 
     return CockpitModuleCard(
       title: '給与・報酬',
@@ -124,11 +158,7 @@ class PayrollHomeCard extends ConsumerWidget {
         ),
       ),
       hasPendingTask: hasPendingTask,
-      pendingTaskMessage: hasPendingTask
-          ? (pendingExpenseCount > 0
-                ? '承認待ちの立替経費精算（$pendingExpenseCount件）があります。'
-                : '今月の給与確定・振込手続の期限が近づいています。')
-          : null,
+      pendingTaskMessage: pendingMessage,
       onDetailTap: () {
         Navigator.push(
           context,

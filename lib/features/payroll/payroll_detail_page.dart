@@ -586,6 +586,65 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
             ],
           ),
         ),
+        // 管理者・経理担当者のみ：全メンバー横断の支給予定日超過アラートバナー
+        if (canEditRole)
+          Builder(
+            builder: (context) {
+              final payrollState = ref.watch(payrollProvider);
+              final now = DateTime.now();
+              final today = DateTime(now.year, now.month, now.day);
+              final activeUserIds =
+                  appSettings.members
+                      .where((m) => m.isActive)
+                      .map((m) => m.userId)
+                      .toSet()
+                    ..add(appSettings.userId);
+
+              final overdueList = payrollState.records.where((r) {
+                if (r.isDeleted) return false;
+                if (!activeUserIds.contains(r.userId)) return false;
+                if (r.payrollStatus == PayrollStatus.paid) return false;
+                final payDay = DateTime(
+                  r.scheduledPayDate.year,
+                  r.scheduledPayDate.month,
+                  r.scheduledPayDate.day,
+                );
+                return today.isAfter(payDay);
+              }).toList();
+
+              if (overdueList.isEmpty) return const SizedBox.shrink();
+
+              return Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: SohoGroupedCard(
+                  palette: palette,
+                  borderColor: AppColors.errorRed,
+                  borderWidth: 1.2,
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.warning_amber_rounded,
+                        color: AppColors.errorRed,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '支給予定日を超過している未支給給与（全メンバー計 ${overdueList.length}件）があります',
+                          style: const TextStyle(
+                            color: AppColors.errorRed,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+
         if (unsettledExpenses.isNotEmpty) ...[
           const SizedBox(height: 10),
           SohoGroupedCard(
@@ -687,6 +746,24 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
     final notifier = ref.read(payrollProvider.notifier);
     final badge = buildPayrollStatusBadge(record?.payrollStatus, palette);
     final monthLabel = '${monthKey.replaceAll('-', '年')}月分';
+    // 管理者・経理担当者のみ：支給予定日超過かつ未支給の月にインライン警告を表示
+    String? inlineWarning;
+    if (canEditRole &&
+        record != null &&
+        record.payrollStatus != PayrollStatus.paid) {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final payDay = DateTime(
+        record.scheduledPayDate.year,
+        record.scheduledPayDate.month,
+        record.scheduledPayDate.day,
+      );
+      if (today.isAfter(payDay)) {
+        final dateStr = DateFormat('yyyy/MM/dd').format(payDay);
+        inlineWarning =
+            '支給予定日（$dateStr）を超過しています（現在: ${record.payrollStatus.label}）';
+      }
+    }
 
     return SohoAdaptiveRecordTile(
       palette: palette,
@@ -704,7 +781,10 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
           : '課税総支給 ${CurrencyFormatter.format(record.grossPay)}${record.reimbursedExpenseTotal > 0 ? ' ＋ 立替精算 ${CurrencyFormatter.format(record.reimbursedExpenseTotal)}' : ''}',
       isSelected: isSelected,
       isDimmed: record == null,
+      warningMessage: inlineWarning,
       onTap: () async {
+        // ... 既存の onTap 処理そのまま ...
+
         if (isWide) {
           setState(() {
             selectedMonthKey = (selectedMonthKey == monthKey) ? null : monthKey;

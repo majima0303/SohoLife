@@ -587,17 +587,89 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     await saveRecord(updated);
   }
 
-  /// OSローカル通知（Notification ID: 3001）の自動予約・キャンセル同期
-  Future syncReminderNotification() async {
+  /// OSローカル通知（ID: 3001 立替経費精算期限 ＆ ID: 3003 支給日超過アラート）の自動同期
+  Future<void> syncReminderNotification() async {
     try {
       final appSettings = _ref.read(settingsProvider);
       final notificationService = NotificationService();
+      final canManagePayroll =
+          appSettings.userRole == UserRole.admin ||
+          appSettings.userRole == UserRole.accountant;
+
       if (appSettings.businessMode != BusinessMode.corporate ||
-          !appSettings.isModuleEnabled(ModuleType.payroll) ||
-          !appSettings.isModuleEnabled(ModuleType.expense)) {
+          !appSettings.isModuleEnabled(ModuleType.payroll)) {
+        await notificationService.cancelNotification(3001);
+        await notificationService.cancelNotification(3003);
+        return;
+      }
+
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+
+      // ── 1. Notification ID: 3003（管理者・経理担当者のみ：支給予定日超過アラート） ──
+      final rule3003 = appSettings.getNotificationRule('3003');
+      if (!canManagePayroll || !rule3003.isEnabled) {
+        await notificationService.cancelNotification(3003);
+      } else {
+        final activeUserIds =
+            appSettings.members
+                .where((m) => m.isActive)
+                .map((m) => m.userId)
+                .toSet()
+              ..add(appSettings.userId);
+
+        final unpaidRecords =
+            state.records.where((r) {
+              if (r.isDeleted) return false;
+              if (!activeUserIds.contains(r.userId)) return false;
+              return r.payrollStatus != PayrollStatus.paid;
+            }).toList()..sort(
+              (a, b) => a.scheduledPayDate.compareTo(b.scheduledPayDate),
+            );
+
+        if (unpaidRecords.isEmpty) {
+          await notificationService.cancelNotification(3003);
+        } else {
+          // 最も支給予定日が早い未支給レコードを基準に翌朝 09:00 をセット
+          final earliest = unpaidRecords.first;
+          final payDay = DateTime(
+            earliest.scheduledPayDate.year,
+            earliest.scheduledPayDate.month,
+            earliest.scheduledPayDate.day,
+          );
+          final overdueNotifyTime = DateTime(
+            payDay.year,
+            payDay.month,
+            payDay.day + 1,
+            9,
+            0,
+          );
+          final overdueCount = unpaidRecords.where((r) {
+            final d = DateTime(
+              r.scheduledPayDate.year,
+              r.scheduledPayDate.month,
+              r.scheduledPayDate.day,
+            );
+            return today.isAfter(d);
+          }).length;
+
+          await notificationService.scheduleNotification(
+            id: 3003,
+            title: '【給与未払アラート】支給予定日を超過しています',
+            body: overdueCount > 0
+                ? '支給予定日を過ぎても支払完了になっていない給与明細が $overdueCount件 あります。確認してください。'
+                : '支給予定日までに支払完了登録が行われない場合、翌朝に通知されます。',
+            scheduledDate: overdueNotifyTime,
+          );
+        }
+      }
+
+      // ── 2. Notification ID: 3001（未精算立替経費の7営業日前リマインド） ──
+      if (!appSettings.isModuleEnabled(ModuleType.expense)) {
         await notificationService.cancelNotification(3001);
         return;
       }
+
       final expenses = _ref.read(expenseProvider);
       final hasUnsettledExpense = expenses.values.any(
         (e) =>
@@ -606,10 +678,11 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
             e.isReimbursable &&
             e.settlementStatus == SettlementStatus.unsettled,
       );
-      final now = DateTime.now();
+
       final currentMonthKey =
           '${now.year}-${now.month.toString().padLeft(2, '0')}';
       final currentRec = state.findRecord(appSettings.userId, currentMonthKey);
+
       if (hasUnsettledExpense &&
           currentRec != null &&
           currentRec.payrollStatus == PayrollStatus.planned) {
@@ -626,6 +699,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
           return;
         }
       }
+
       await notificationService.cancelNotification(3001);
     } catch (_) {
       // デスクトップ環境等でローカル通知未初期化時は安全に握りつぶす

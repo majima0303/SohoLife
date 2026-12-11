@@ -7,6 +7,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
 import '../../core/widgets/soho_glass_app_bar.dart';
+import '../../core/widgets/soho_responsive_widgets.dart';
 import '../expense/expense_provider.dart';
 import '../payroll/payroll_provider.dart';
 import '../sales/sales_provider.dart';
@@ -131,6 +132,74 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
                   newYear;
             },
             onRangeChanged: (_, _) {},
+          ),
+          const SizedBox(height: 12),
+          Builder(
+            builder: (context) {
+              final openingBalance = passbookRows.isNotEmpty
+                  ? passbookRows.first.openingBalance
+                  : 0.0;
+              final closingBalance = passbookRows.isNotEmpty
+                  ? passbookRows.last.closingBalance
+                  : openingBalance;
+              final totalDeposits = passbookRows.fold<double>(
+                0.0,
+                (sum, r) => sum + r.depositTotal,
+              );
+              final totalWithdrawals = passbookRows.fold<double>(
+                0.0,
+                (sum, r) => sum + r.withdrawalTotal,
+              );
+
+              return Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SohoSummaryMetricCard(
+                          palette: palette,
+                          label: '期首 普通預金残高',
+                          value: CurrencyFormatter.format(openingBalance),
+                          valueColor: palette.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: SohoSummaryMetricCard(
+                          palette: palette,
+                          label: '期末 推算普通預金残高',
+                          value: CurrencyFormatter.format(closingBalance),
+                          isHighlighted: true,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SohoSummaryMetricCard(
+                          palette: palette,
+                          label: '年間 入金合計（借方）',
+                          value: '+${CurrencyFormatter.format(totalDeposits)}',
+                          valueColor: AppColors.successGreen,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: SohoSummaryMetricCard(
+                          palette: palette,
+                          label: '年間 出金合計（貸方）',
+                          value:
+                              '-${CurrencyFormatter.format(totalWithdrawals)}',
+                          valueColor: palette.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              );
+            },
           ),
           const SizedBox(height: 12),
 

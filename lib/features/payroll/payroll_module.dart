@@ -43,22 +43,25 @@ class PayrollModule extends SohoModule {
     return const PayrollDetailPage();
   }
 
-  /// 未完了タスク有無判定（ホーム画面リマインドバッジ・強制展開連動）
+  @override
   bool hasPendingTask(WidgetRef ref) {
     final appSettings = ref.read(settingsProvider);
     if (appSettings.businessMode != BusinessMode.corporate) return false;
     if (!appSettings.isModuleEnabled(ModuleType.payroll)) return false;
 
-    final payrollState = ref.read(payrollProvider);
-    final now = DateTime.now();
-    final currentMonthKey =
-        '${now.year}-${now.month.toString().padLeft(2, '0')}';
-
-    final canEdit =
+    final canManagePayroll =
         appSettings.userRole == UserRole.admin ||
         appSettings.userRole == UserRole.accountant;
 
-    if (canEdit && appSettings.isModuleEnabled(ModuleType.expense)) {
+    // 一般メンバーには支給日超過・期限アラートを出さない
+    if (!canManagePayroll) return false;
+
+    final payrollState = ref.read(payrollProvider);
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+
+    // 1. 承認待ちの立替経費紐づけチェック
+    if (appSettings.isModuleEnabled(ModuleType.expense)) {
       final expenses = ref.read(expenseProvider);
       final hasPendingExpense = expenses.values.any(
         (e) =>
@@ -70,21 +73,40 @@ class PayrollModule extends SohoModule {
       if (hasPendingExpense) return true;
     }
 
-    final rec = payrollState.findRecord(appSettings.userId, currentMonthKey);
-    if (rec == null) {
-      final payDate = PayrollCalculator.calculateScheduledPayDate(
-        monthKey: currentMonthKey,
-        settings: payrollState.settings,
+    // 2. 全有効メンバー横断：支給予定日を超過した未支給（planned / reserved）明細チェック
+    final activeUserIds =
+        appSettings.members
+            .where((m) => m.isActive)
+            .map((m) => m.userId)
+            .toSet()
+          ..add(appSettings.userId);
+
+    final hasOverduePayroll = payrollState.records.any((r) {
+      if (r.isDeleted) return false;
+      if (!activeUserIds.contains(r.userId)) return false;
+      if (r.payrollStatus == PayrollStatus.paid) return false;
+      final payDay = DateTime(
+        r.scheduledPayDate.year,
+        r.scheduledPayDate.month,
+        r.scheduledPayDate.day,
       );
+      return today.isAfter(payDay);
+    });
+    if (hasOverduePayroll) return true;
+
+    // 3. 当月の7営業日前リマインド判定
+    final currentMonthKey =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}';
+    final rec = payrollState.findRecord(appSettings.userId, currentMonthKey);
+    final payDate =
+        rec?.scheduledPayDate ??
+        PayrollCalculator.calculateScheduledPayDate(
+          monthKey: currentMonthKey,
+          settings: payrollState.settings,
+        );
+    if (rec == null || rec.payrollStatus != PayrollStatus.paid) {
       final remindDate = PayrollCalculator.calculateExpenseRemindDateTime(
         payDate,
-      );
-      return !now.isBefore(remindDate);
-    }
-
-    if (rec.payrollStatus != PayrollStatus.paid) {
-      final remindDate = PayrollCalculator.calculateExpenseRemindDateTime(
-        rec.scheduledPayDate,
       );
       if (!now.isBefore(remindDate)) return true;
     }

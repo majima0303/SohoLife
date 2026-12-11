@@ -34,7 +34,7 @@ class _NotificationSettingsSectionState
           : const ['1001'];
     } else {
       targetRuleIds = isCorporate
-          ? const ['1001', '200000', '3001', '4001', '5001']
+          ? const ['1001', '200000', '3001', '3003', '4001', '5001']
           : const ['1001', '200000', '5001'];
     }
 
@@ -178,65 +178,86 @@ class _NotificationSettingsSectionState
                           ),
                           if (rule.isEnabled) ...[
                             const SizedBox(height: 6),
-                            Row(
-                              children: [
-                                Text(
-                                  '通知開始: 基準日の',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: palette.textSecondary,
-                                  ),
-                                ),
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  icon: const Icon(
-                                    Icons.remove_circle_outline,
-                                    size: 18,
+                            if (ruleId == '3003')
+                              Row(
+                                children: [
+                                  const Icon(
+                                    Icons.schedule_rounded,
+                                    size: 14,
                                     color: AppColors.flightOrange,
                                   ),
-                                  onPressed: rule.daysBefore > 1
-                                      ? () => notifier.updateNotificationRule(
-                                          rule.copyWith(
-                                            daysBefore: rule.daysBefore - 1,
-                                          ),
-                                        )
-                                      : null,
-                                ),
-                                Text(
-                                  '${rule.daysBefore}営業日前',
-                                  style: const TextStyle(
-                                    fontFamily: 'Monospace',
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 12,
-                                    color: AppColors.flightOrange,
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      '通知条件: 支給予定日の翌朝 09:00（未支給時のみ・管理者/経理限定）',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: palette.textSecondary,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  icon: const Icon(
-                                    Icons.add_circle_outline,
-                                    size: 18,
-                                    color: AppColors.flightOrange,
+                                ],
+                              )
+                            else
+                              Row(
+                                children: [
+                                  Text(
+                                    '通知開始: 基準日の',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: palette.textSecondary,
+                                    ),
                                   ),
-                                  onPressed: rule.daysBefore < 30
-                                      ? () => notifier.updateNotificationRule(
-                                          rule.copyWith(
-                                            daysBefore: rule.daysBefore + 1,
-                                          ),
-                                        )
-                                      : null,
-                                ),
-                                const Spacer(),
-                                Text(
-                                  '時刻: $timeStr',
-                                  style: TextStyle(
-                                    fontFamily: 'Monospace',
-                                    fontSize: 11,
-                                    color: palette.textSecondary,
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    icon: const Icon(
+                                      Icons.remove_circle_outline,
+                                      size: 18,
+                                      color: AppColors.flightOrange,
+                                    ),
+                                    onPressed: rule.daysBefore > 1
+                                        ? () => notifier.updateNotificationRule(
+                                            rule.copyWith(
+                                              daysBefore: rule.daysBefore - 1,
+                                            ),
+                                          )
+                                        : null,
                                   ),
-                                ),
-                              ],
-                            ),
+                                  Text(
+                                    '${rule.daysBefore}営業日前',
+                                    style: const TextStyle(
+                                      fontFamily: 'Monospace',
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 12,
+                                      color: AppColors.flightOrange,
+                                    ),
+                                  ),
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    icon: const Icon(
+                                      Icons.add_circle_outline,
+                                      size: 18,
+                                      color: AppColors.flightOrange,
+                                    ),
+                                    onPressed: rule.daysBefore < 30
+                                        ? () => notifier.updateNotificationRule(
+                                            rule.copyWith(
+                                              daysBefore: rule.daysBefore + 1,
+                                            ),
+                                          )
+                                        : null,
+                                  ),
+                                  const Spacer(),
+                                  Text(
+                                    '時刻: $timeStr',
+                                    style: TextStyle(
+                                      fontFamily: 'Monospace',
+                                      fontSize: 11,
+                                      color: palette.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
                           ],
                         ],
                       ),
