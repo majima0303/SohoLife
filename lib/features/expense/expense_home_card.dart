@@ -73,7 +73,8 @@ class ExpenseHomeCard extends ConsumerWidget {
     final hasPendingTask = unsettledCount > 0 || invalidInvoiceCount > 0;
 
     return CockpitModuleCard(
-      title: '経費管理 // 今月の経費',
+      title: '経費管理',
+      summaryLabel: '今月の経費',
       mainSummary: '¥${NumberFormat('#,###').format(totalAmount)}',
       icon: Container(
         padding: const EdgeInsets.all(6),

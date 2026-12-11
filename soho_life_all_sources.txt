@@ -1,4 +1,10 @@
 ﻿
+
+
+// ==========================================
+// FILE: pubspec.yaml
+// ==========================================
+
 name: soho_life
 description: "SOHO LIFE - Plugin-based Cockpit Business Management App"
 # The following line prevents the package from being accidentally published to
@@ -1466,7 +1472,7 @@ class TaxRoundingHelper {
   static double floorToUnit(double amount, int unit) {
     if (unit <= 0) return amount;
     if (amount < 0) return 0.0;
-    return ((amount / unit).floor() * unit).toDouble();
+    return (((amount + 1e-9) / unit).floor() * unit).toDouble();
   }
 
   /// 消費税額を算出する（1円未満切り捨て）
@@ -1480,10 +1486,10 @@ class TaxRoundingHelper {
     if (rate <= 0.0 || amount <= 0.0) return 0.0;
     if (isTaxIncluded) {
       final tax = amount * rate / (1.0 + rate);
-      return floorToUnit(tax, 1);
+      return floorToUnit(tax + 1e-9, 1);
     } else {
       final tax = amount * rate;
-      return floorToUnit(tax, 1);
+      return floorToUnit(tax + 1e-9, 1);
     }
   }
 
@@ -2315,16 +2321,21 @@ class _FiscalPeriodSelectorState extends State<FiscalPeriodSelector> {
                   widget.onFiscalYearChanged(widget.fiscalYear - 1);
                 },
               ),
-              Text(
-                FiscalYearHelper.formatFiscalYearLabel(
-                  fiscalYear: widget.fiscalYear,
-                  fiscalEndMonth: widget.fiscalEndMonth,
-                ),
-                style: TextStyle(
-                  color: widget.palette.textPrimary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
-                  fontFamily: 'Monospace',
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    FiscalYearHelper.formatFiscalYearLabel(
+                      fiscalYear: widget.fiscalYear,
+                      fiscalEndMonth: widget.fiscalEndMonth,
+                    ),
+                    style: TextStyle(
+                      color: widget.palette.textPrimary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      fontFamily: 'Monospace',
+                    ),
+                  ),
                 ),
               ),
               IconButton(
@@ -2349,14 +2360,19 @@ class _FiscalPeriodSelectorState extends State<FiscalPeriodSelector> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  '■ 期間指定（単月・複数範囲選択）',
-                  style: TextStyle(
-                    color: widget.palette.textSecondary,
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
+                Expanded(
+                  child: Text(
+                    '■ 期間指定（単月・複数範囲選択）',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: widget.palette.textSecondary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
+                const SizedBox(width: 6),
                 GestureDetector(
                   onTap: () {
                     _anchorIndex = null;
@@ -9428,14 +9444,14 @@ class AccountingPdfService {
 // ==========================================
 
 import 'package:intl/intl.dart';
+import 'package:soho_life/core/models/base_record.dart';
+import 'package:soho_life/features/accounting/accounting_model.dart';
+import 'package:soho_life/features/expense/expense_model.dart';
+import 'package:soho_life/features/payroll/payroll_model.dart';
+import 'package:soho_life/features/sales/sales_model.dart';
+import 'package:soho_life/features/tax_payment/tax_payment_model.dart';
 
-import '../../expense/expense_model.dart';
-import '../../payroll/payroll_model.dart';
-import '../../sales/sales_model.dart';
-import '../../tax_payment/tax_payment_model.dart';
-import '../accounting_model.dart';
-
-/// 📒 複式簿記仕訳合成 ＆ PL/BS・通帳ビュー集計エンジン (`LedgerSynthesisService`)
+/// 📒 複式簿記仕訳合成 ＆ PL/BS・通帳ビュー集計エンジン (LedgerSynthesisService)
 class LedgerSynthesisService {
   const LedgerSynthesisService();
 
@@ -9510,6 +9526,7 @@ class LedgerSynthesisService {
           ),
         );
       }
+
       // 【仕訳② 現金主義】着金履歴ごとに合成
       double cumulativeSettled = 0.0;
       for (final p in s.paymentHistory) {
@@ -9519,7 +9536,6 @@ class LedgerSynthesisService {
         );
         final settledThisTime = p.totalSettledReceivable;
         cumulativeSettled += settledThisTime;
-
         final receivableCredit = settledThisTime <= beforeRemaining
             ? settledThisTime
             : beforeRemaining;
@@ -9613,6 +9629,7 @@ class LedgerSynthesisService {
           );
         }
       }
+
       // 外貨（USD）着金時の為替差損益
       if (s.exchangeGainLoss != 0) {
         final fxDate = s.actualPayDate ?? invDate;
@@ -9721,7 +9738,6 @@ class LedgerSynthesisService {
           );
         }
       }
-
       // 【貸倒損失仕訳】
       if (s.salesStatus == SalesStatus.badDebt) {
         final badDate = s.cancelledAt ?? invDate;
@@ -9744,10 +9760,12 @@ class LedgerSynthesisService {
         );
       }
     }
-    // 2. 経費・定額固定費モジュール (`vault_expenses`) の仕訳合成
+
+    // 2. 経費・定額固定費モジュール (`vault_expenses`) の仕訳合成（本登録確定 approved のみ）
     final ownerLiabilityAccount = isCorporate ? '役員借入金' : '事業主借';
     for (final e in expenseRecords) {
       if (e.isDeleted) continue;
+      if (e.status != ApprovalStatus.approved) continue;
 
       final taxLabel = _resolveExpenseTaxLabel(e.taxRate, isTaxExcluded);
       final baseAmount = (e.amount - e.taxAmount).clamp(0.0, e.amount);
@@ -9805,92 +9823,95 @@ class LedgerSynthesisService {
       }
     }
 
-    // 3. 給与モジュール (`vault_payroll`) の仕訳合成（支払完了 paid のみ）
+    // 3. 給与モジュール (`vault_payroll`) の仕訳合成（法人モードかつ支払完了 paid のみ）
     final salaryExpenseAccount = isCorporate ? '役員報酬' : '給料手当';
-    for (final p in payrollRecords) {
-      if (p.isDeleted) continue;
-      if (p.payrollStatus != PayrollStatus.paid) continue;
+    if (isCorporate) {
+      for (final p in payrollRecords) {
+        if (p.isDeleted) continue;
+        if (p.payrollStatus != PayrollStatus.paid) continue;
 
-      if (p.grossPay > 0) {
-        entries.add(
-          LedgerEntry(
-            id: '${p.id}-gross',
-            date: p.scheduledPayDate,
-            debitAccount: salaryExpenseAccount,
-            debitAmount: p.grossPay,
-            creditAccount: '普通預金',
-            creditAmount: p.grossPay,
-            description:
-                '${p.monthKey}分 $salaryExpenseAccount (${p.displayCode})',
-            taxCategory: '対象外',
-            sourceModule: 'payroll',
-          ),
-        );
-      }
+        if (p.grossPay > 0) {
+          entries.add(
+            LedgerEntry(
+              id: '${p.id}-gross',
+              date: p.scheduledPayDate,
+              debitAccount: salaryExpenseAccount,
+              debitAmount: p.grossPay,
+              creditAccount: '普通預金',
+              creditAmount: p.grossPay,
+              description:
+                  '${p.monthKey}分 $salaryExpenseAccount (${p.displayCode})',
+              taxCategory: '対象外',
+              sourceModule: 'payroll',
+            ),
+          );
+        }
 
-      if (p.totalDeductions > 0) {
-        entries.add(
-          LedgerEntry(
-            id: '${p.id}-deduct',
-            date: p.scheduledPayDate,
-            debitAccount: '普通預金',
-            debitAmount: p.totalDeductions,
-            creditAccount: '預り金',
-            creditAmount: p.totalDeductions,
-            description: '${p.monthKey}分 給与天引預り金(社保/税) (${p.displayCode})',
-            taxCategory: '対象外',
-            sourceModule: 'payroll',
-          ),
-        );
-      }
+        if (p.totalDeductions > 0) {
+          entries.add(
+            LedgerEntry(
+              id: '${p.id}-deduct',
+              date: p.scheduledPayDate,
+              debitAccount: '普通預金',
+              debitAmount: p.totalDeductions,
+              creditAccount: '預り金',
+              creditAmount: p.totalDeductions,
+              description: '${p.monthKey}分 給与天引預り金(社保/税) (${p.displayCode})',
+              taxCategory: '対象外',
+              sourceModule: 'payroll',
+            ),
+          );
+        }
 
-      if (p.reimbursedExpenseTotal > 0) {
-        entries.add(
-          LedgerEntry(
-            id: '${p.id}-reimburse',
-            date: p.scheduledPayDate,
-            debitAccount: ownerLiabilityAccount,
-            debitAmount: p.reimbursedExpenseTotal,
-            creditAccount: '普通預金',
-            creditAmount: p.reimbursedExpenseTotal,
-            description: '${p.monthKey}分 立替経費給与合算精算 (${p.displayCode})',
-            taxCategory: '対象外',
-            sourceModule: 'payroll',
-          ),
-        );
-      }
+        if (p.reimbursedExpenseTotal > 0) {
+          entries.add(
+            LedgerEntry(
+              id: '${p.id}-reimburse',
+              date: p.scheduledPayDate,
+              debitAccount: ownerLiabilityAccount,
+              debitAmount: p.reimbursedExpenseTotal,
+              creditAccount: '普通預金',
+              creditAmount: p.reimbursedExpenseTotal,
+              description: '${p.monthKey}分 立替経費給与合算精算 (${p.displayCode})',
+              taxCategory: '対象外',
+              sourceModule: 'payroll',
+            ),
+          );
+        }
 
-      if (p.yearEndTaxAdjustment > 0) {
-        entries.add(
-          LedgerEntry(
-            id: '${p.id}-yeta-refund',
-            date: p.scheduledPayDate,
-            debitAccount: '預り金',
-            debitAmount: p.yearEndTaxAdjustment,
-            creditAccount: '普通預金',
-            creditAmount: p.yearEndTaxAdjustment,
-            description: '${p.monthKey}分 年末調整還付金支給 (${p.displayCode})',
-            taxCategory: '対象外',
-            sourceModule: 'payroll',
-          ),
-        );
-      } else if (p.yearEndTaxAdjustment < 0) {
-        final collectAmt = p.yearEndTaxAdjustment.abs();
-        entries.add(
-          LedgerEntry(
-            id: '${p.id}-yeta-collect',
-            date: p.scheduledPayDate,
-            debitAccount: '普通預金',
-            debitAmount: collectAmt,
-            creditAccount: '預り金',
-            creditAmount: collectAmt,
-            description: '${p.monthKey}分 年末調整追加徴収 (${p.displayCode})',
-            taxCategory: '対象外',
-            sourceModule: 'payroll',
-          ),
-        );
+        if (p.yearEndTaxAdjustment > 0) {
+          entries.add(
+            LedgerEntry(
+              id: '${p.id}-yeta-refund',
+              date: p.scheduledPayDate,
+              debitAccount: '預り金',
+              debitAmount: p.yearEndTaxAdjustment,
+              creditAccount: '普通預金',
+              creditAmount: p.yearEndTaxAdjustment,
+              description: '${p.monthKey}分 年末調整還付金支給 (${p.displayCode})',
+              taxCategory: '対象外',
+              sourceModule: 'payroll',
+            ),
+          );
+        } else if (p.yearEndTaxAdjustment < 0) {
+          final collectAmt = p.yearEndTaxAdjustment.abs();
+          entries.add(
+            LedgerEntry(
+              id: '${p.id}-yeta-collect',
+              date: p.scheduledPayDate,
+              debitAccount: '普通預金',
+              debitAmount: collectAmt,
+              creditAccount: '預り金',
+              creditAmount: collectAmt,
+              description: '${p.monthKey}分 年末調整追加徴収 (${p.displayCode})',
+              taxCategory: '対象外',
+              sourceModule: 'payroll',
+            ),
+          );
+        }
       }
     }
+
     // 4. 納税モジュール (`vault_tax_payment`) の2段階複式簿記仕訳合成
     for (final t in taxRecords) {
       if (t.isDeleted || !t.isApplicable) continue;
@@ -10003,6 +10024,7 @@ class LedgerSynthesisService {
         );
       }
     }
+
     // 5. 特例ダイレクト仕訳 (`ManualJournalEntry`) の合成
     for (final m in manualJournals) {
       if (m.isDeleted) continue;
@@ -10020,7 +10042,6 @@ class LedgerSynthesisService {
         ),
       );
     }
-
     // 日付昇順ソート ＆ 期間フィルタリング
     entries.sort((a, b) => a.date.compareTo(b.date));
     if (periodStart == null && periodEnd == null) return entries;
@@ -10107,7 +10128,7 @@ class LedgerSynthesisService {
     return '対象外';
   }
 
-  /// 📊 閲覧専用 12ヶ月通帳ビュー推移表の算出 (`MonthlyPassbookRow`)
+  /// 📊 閲覧専用 12ヶ月通帳ビュー推移表の算出 (MonthlyPassbookRow)
   List<MonthlyPassbookRow> buildPassbookRows({
     required int fiscalYear,
     required int fiscalEndMonth,
@@ -10119,7 +10140,6 @@ class LedgerSynthesisService {
 
     final rows = <MonthlyPassbookRow>[];
     double runningBalance = bankOpeningBalance;
-
     for (int i = 0; i < 12; i++) {
       final targetDate = DateTime(startYear, startMonth + i, 1);
       final y = targetDate.year;
@@ -10175,6 +10195,7 @@ class LedgerSynthesisService {
     double receivedConsumptionTax = 0.0;
     final capitalStock = opening.capitalStock;
     final retainedOrCapital = opening.retainedEarningsOrProprietorCapital;
+
     void applyAccountDelta(String account, double delta) {
       switch (account) {
         case '普通預金':
@@ -10212,8 +10233,6 @@ class LedgerSynthesisService {
           prepaidTax += delta;
           break;
         case '売上高':
-          salesTotal -= delta;
-          break;
         case '売上値引高':
           salesTotal -= delta;
           break;
@@ -10224,8 +10243,6 @@ class LedgerSynthesisService {
         case '受取利息':
         case '為替差益':
         case '雑収入':
-          nonOperatingNet -= delta;
-          break;
         case '為替差損':
         case '貸倒損失':
         case '雑損失':
@@ -10281,12 +10298,21 @@ class LedgerSynthesisService {
         bsLiabilities.values.fold(0.0, (s, v) => s + v) +
         bsEquity.values.fold(0.0, (s, v) => s + v);
 
+    // 未精算消費税（仮受消費税 - 仮払消費税）の自動相殺・翌期繰越
+    final netConsumptionTax = receivedConsumptionTax - prepaidConsumptionTax;
+    final nextAccountsPayable = netConsumptionTax > 0
+        ? ap + netConsumptionTax
+        : ap;
+    final nextPrepaidTax = netConsumptionTax < 0
+        ? prepaidTax + netConsumptionTax.abs()
+        : prepaidTax;
+
     final nextOpening = FiscalYearOpeningBalance(
       fiscalYear: fiscalYear + 1,
       bankOpeningBalance: bank,
       accountsReceivable: ar,
-      prepaidTax: prepaidTax,
-      accountsPayable: ap,
+      prepaidTax: nextPrepaidTax,
+      accountsPayable: nextAccountsPayable,
       officerLoan: officerLoan,
       unearnedRevenue: unearned,
       depositsReceived: deposits,
@@ -25207,18 +25233,23 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
                 children: [
                   Row(
                     children: [
-                      Text(
-                        '${monthKey.replaceAll('-', '年')}月分',
-                        style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
+                      Flexible(
+                        child: Text(
+                          '${monthKey.replaceAll('-', '年')}月分',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
                       badge,
                     ],
                   ),
+
                   const SizedBox(height: 4),
                   Text(
                     record == null
@@ -34078,7 +34109,7 @@ class SalesSettings {
 class SalesCalculator {
   /// 税別・税率別金額集計結果
   static Map<SalesTaxCategory, double> calculateSubtotalsByTaxCategory(
-    List items,
+    List<SalesItem> items,
     TaxCalculationMode taxMode,
   ) {
     final Map<SalesTaxCategory, double> result = {
@@ -34086,14 +34117,17 @@ class SalesCalculator {
       SalesTaxCategory.reduced8: 0.0,
       SalesTaxCategory.exempt0: 0.0,
     };
+
     for (final item in items) {
       double lineTaxExcludedAmount = item.lineAmount;
       if (taxMode == TaxCalculationMode.taxIncluded &&
           item.taxCategory.rate > 0) {
-        lineTaxExcludedAmount = TaxRoundingHelper.floorToUnit(
-          item.lineAmount / (1.0 + item.taxCategory.rate),
-          1,
+        final includedTax = TaxRoundingHelper.calcConsumptionTax(
+          amount: item.lineAmount,
+          rate: item.taxCategory.rate,
+          isTaxIncluded: true,
         );
+        lineTaxExcludedAmount = item.lineAmount - includedTax;
       }
       result[item.taxCategory] =
           (result[item.taxCategory] ?? 0.0) + lineTaxExcludedAmount;
@@ -34102,7 +34136,10 @@ class SalesCalculator {
   }
 
   /// 税率別端数処理済みの消費税合計（インボイス制度準拠）
-  static double calculateTaxAmount(List items, TaxCalculationMode taxMode) {
+  static double calculateTaxAmount(
+    List<SalesItem> items,
+    TaxCalculationMode taxMode,
+  ) {
     final subtotals = calculateSubtotalsByTaxCategory(items, taxMode);
     double totalTax = 0.0;
     subtotals.forEach((category, subtotal) {
@@ -34119,7 +34156,7 @@ class SalesCalculator {
 
   /// 税抜合計金額
   static double calculateSubtotalAmount(
-    List items,
+    List<SalesItem> items,
     TaxCalculationMode taxMode,
   ) {
     final subtotals = calculateSubtotalsByTaxCategory(items, taxMode);
@@ -34128,7 +34165,7 @@ class SalesCalculator {
 
   /// 相殺後の純税抜小計ベース源泉徴収税額（復興特別所得税含む・1円未満切捨）
   static double calculateWithholdingTax(
-    List items,
+    List<SalesItem> items,
     TaxCalculationMode taxMode, {
     bool isTaxIncludedBase = false,
   }) {
@@ -34139,13 +34176,16 @@ class SalesCalculator {
       if (!isTaxIncludedBase &&
           taxMode == TaxCalculationMode.taxIncluded &&
           item.taxCategory.rate > 0) {
-        baseAmount = TaxRoundingHelper.floorToUnit(
-          item.lineAmount / (1.0 + item.taxCategory.rate),
-          1,
+        final includedTax = TaxRoundingHelper.calcConsumptionTax(
+          amount: item.lineAmount,
+          rate: item.taxCategory.rate,
+          isTaxIncluded: true,
         );
+        baseAmount = item.lineAmount - includedTax;
       }
       netTargetAmount += baseAmount;
     }
+
     if (netTargetAmount <= 0) return 0.0;
     if (netTargetAmount <= 1000000.0) {
       return TaxRoundingHelper.floorToUnit(netTargetAmount * 0.1021, 1);

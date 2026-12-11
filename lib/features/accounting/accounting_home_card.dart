@@ -35,7 +35,8 @@ class AccountingHomeCard extends ConsumerWidget {
     final isBalanceOk = discrepancy != null && discrepancy.abs() < 1.0;
 
     return CockpitModuleCard(
-      title: '会計・決算 // 今期累計損益',
+      title: '会計・決算',
+      summaryLabel: '今期累計損益',
       mainSummary: formattedNetIncome,
       icon: Container(
         padding: const EdgeInsets.all(6),

@@ -187,15 +187,24 @@ class HomePage extends ConsumerWidget {
   }) {
     final children = List<Widget>.empty(growable: true);
 
-    children.clear();
     if (pendingAlerts.isNotEmpty) {
       children.add(_buildPendingSummaryBanner(context, palette, pendingAlerts));
+      children.add(const SizedBox(height: 6));
     }
 
     if (isCompact) {
-      for (final module in activeModules) {
-        children.add(module.buildDashboardCard(context));
-      }
+      children.add(
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final module in activeModules)
+                module.buildDashboardCard(context),
+            ],
+          ),
+        ),
+      );
     } else {
       children.add(_buildMasonryTwoColumns(context, activeModules));
     }
@@ -314,7 +323,7 @@ class HomePage extends ConsumerWidget {
     );
   }
 
-  /// 📐 medium / expanded (>= 600pt) 向けメイソンリー風2カラム構成
+  /// 📐 medium / expanded (>= 600pt) 向けメイソンリー風2カラム構成（余白完全均一版）
   Widget _buildMasonryTwoColumns(
     BuildContext context,
     List<SohoModule> activeModules,
@@ -332,7 +341,7 @@ class HomePage extends ConsumerWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -342,7 +351,7 @@ class HomePage extends ConsumerWidget {
               children: leftColumnWidgets,
             ),
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -360,8 +369,68 @@ class HomePage extends ConsumerWidget {
     AppThemePalette palette,
     List<_PendingTaskAlert> alerts,
   ) {
+    final useTwoColumnGrid =
+        MediaQuery.sizeOf(context).width >= 900 && alerts.length > 1;
+
+    Widget buildAlertItem(_PendingTaskAlert alert) {
+      return InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => alert.module.openDetailPage(context),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
+          decoration: useTwoColumnGrid
+              ? BoxDecoration(
+                  color: palette.card.withValues(alpha: 0.55),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: AppColors.warningOrange.withValues(alpha: 0.25),
+                    width: 0.8,
+                  ),
+                )
+              : null,
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppColors.flightOrange.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+                child: Text(
+                  alert.moduleType.title,
+                  style: const TextStyle(
+                    color: AppColors.flightOrange,
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  alert.message,
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 4),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: AppColors.warningOrange,
+                size: 18,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     final alertRows = List<Widget>.empty(growable: true);
-    alertRows.clear();
 
     alertRows.add(
       Row(
@@ -384,67 +453,43 @@ class HomePage extends ConsumerWidget {
         ],
       ),
     );
-    alertRows.add(const SizedBox(height: 8));
-    for (var idx = 0; idx < alerts.length; idx++) {
-      final alert = alerts[idx];
-      if (idx > 0) {
+    alertRows.add(const SizedBox(height: 10));
+
+    if (useTwoColumnGrid) {
+      for (var idx = 0; idx < alerts.length; idx += 2) {
+        if (idx > 0) {
+          alertRows.add(const SizedBox(height: 8));
+        }
         alertRows.add(
-          Divider(
-            height: 10,
-            color: AppColors.warningOrange.withValues(alpha: 0.25),
-          ),
-        );
-      }
-      alertRows.add(
-        InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: () => alert.module.openDetailPage(context),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+          IntrinsicHeight(
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.flightOrange.withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(5),
-                  ),
-                  child: Text(
-                    alert.moduleType.title,
-                    style: const TextStyle(
-                      color: AppColors.flightOrange,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
+                Expanded(child: buildAlertItem(alerts[idx])),
+                const SizedBox(width: 10),
                 Expanded(
-                  child: Text(
-                    alert.message,
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  color: AppColors.warningOrange,
-                  size: 18,
+                  child: idx + 1 < alerts.length
+                      ? buildAlertItem(alerts[idx + 1])
+                      : const SizedBox.shrink(),
                 ),
               ],
             ),
           ),
-        ),
-      );
+        );
+      }
+    } else {
+      for (var idx = 0; idx < alerts.length; idx++) {
+        final alert = alerts[idx];
+        if (idx > 0) {
+          alertRows.add(
+            Divider(
+              height: 10,
+              color: AppColors.warningOrange.withValues(alpha: 0.25),
+            ),
+          );
+        }
+        alertRows.add(buildAlertItem(alert));
+      }
     }
 
     return Container(

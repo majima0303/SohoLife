@@ -60,7 +60,8 @@ class TaxPaymentHomeCard extends ConsumerWidget {
           size: 18,
         ),
       ),
-      title: '納税管理 // 次回納付期限',
+      title: '納税管理',
+      summaryLabel: '次回納付予定',
       mainSummary: mainSummary,
       hasPendingTask: hasAlert,
       pendingTaskMessage: hasAlert

@@ -37,7 +37,8 @@ class SalesHomeCard extends ConsumerWidget {
     final formattedTotal = CurrencyFormatter.format(totalConfirmedSales);
 
     return CockpitModuleCard(
-      title: '販売・売上管理 // 今月の売上',
+      title: '販売管理',
+      summaryLabel: '今月の売上',
       mainSummary: formattedTotal,
       icon: Container(
         padding: const EdgeInsets.all(6),

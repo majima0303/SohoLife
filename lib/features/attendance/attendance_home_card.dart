@@ -81,6 +81,7 @@ class AttendanceHomeCard extends ConsumerWidget {
 
     return CockpitModuleCard(
       title: '勤怠管理',
+      summaryLabel: '本日の稼働',
       mainSummary: '${netHours.toStringAsFixed(1)}h',
       icon: Container(
         padding: const EdgeInsets.all(6),

@@ -108,7 +108,8 @@ class PayrollHomeCard extends ConsumerWidget {
         isPastRemind || isPastPayDate || pendingExpenseCount > 0;
 
     return CockpitModuleCard(
-      title: '給与管理 // 今月の手取支給額',
+      title: '給与・報酬',
+      summaryLabel: '今月支給額',
       mainSummary: CurrencyFormatter.format(displayNetPay),
       icon: Container(
         padding: const EdgeInsets.all(6),

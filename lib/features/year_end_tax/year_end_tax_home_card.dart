@@ -74,7 +74,9 @@ class YearEndTaxHomeCard extends ConsumerWidget {
         (!isCompleted && daysRemaining <= 14) || pendingApprovalCount > 0;
 
     return CockpitModuleCard(
-      title: '年末調整 ($year年分) // 過不足精算見込',
+      title: '年末調整',
+      summaryLabel: '$year年分 年末調整',
+
       mainSummary: formattedAdj,
       icon: Container(
         padding: const EdgeInsets.all(6),
