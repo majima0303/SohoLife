@@ -317,6 +317,7 @@ class SohoAdaptiveRecordTile extends StatefulWidget {
     this.tags = const <Widget>[],
     this.trailingAccessory,
     this.warningMessage,
+    this.isCriticalWarning = true,
     this.bottomWidget,
     this.isSelected = false,
     this.isDimmed = false,
@@ -333,6 +334,7 @@ class SohoAdaptiveRecordTile extends StatefulWidget {
   final List<Widget> tags;
   final Widget? trailingAccessory;
   final String? warningMessage;
+  final bool isCriticalWarning; // （初期値 true: 薄赤＋赤文字 / false: 薄オレンジ＋通常文字）
   final Widget? bottomWidget;
   final bool isSelected;
   final bool isDimmed;
@@ -557,25 +559,35 @@ class _SohoAdaptiveRecordTileState extends State<SohoAdaptiveRecordTile> {
     );
   }
 
-  /// 最下部：インライン警告帯（会議費の出席者未登録や入金遅延など）
+  /// 最下部：インライン警告帯（2段階配色：超過・危険＝赤 / 注意・要対応＝オレンジ＋通常文字）
   Widget _buildInlineWarningBar(String message) {
+    final bool isCritical = widget.isCriticalWarning;
+    final Color accentColor = isCritical
+        ? AppColors.errorRed
+        : AppColors.flightOrange;
+    final Color textColor = isCritical
+        ? AppColors.errorRed
+        : widget.palette.textPrimary;
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 8.0),
       decoration: BoxDecoration(
-        color: AppColors.errorRed.withValues(alpha: 0.08),
+        color: accentColor.withValues(alpha: 0.08),
         border: Border(
           top: BorderSide(
-            color: AppColors.errorRed.withValues(alpha: 0.22),
+            color: accentColor.withValues(alpha: 0.25),
             width: 0.8,
           ),
         ),
       ),
       child: Row(
         children: <Widget>[
-          const Icon(
-            Icons.error_outline_rounded,
+          Icon(
+            isCritical
+                ? Icons.error_outline_rounded
+                : Icons.info_outline_rounded,
             size: 15.0,
-            color: AppColors.errorRed,
+            color: accentColor,
           ),
           const SizedBox(width: 6.0),
           Expanded(
@@ -583,10 +595,10 @@ class _SohoAdaptiveRecordTileState extends State<SohoAdaptiveRecordTile> {
               message,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
-                color: AppColors.errorRed,
+                color: textColor,
               ),
             ),
           ),

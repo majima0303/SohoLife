@@ -19,6 +19,7 @@ class CockpitModuleCard extends ConsumerStatefulWidget {
   final Widget icon;
   final bool hasPendingTask;
   final String? pendingTaskMessage;
+  final bool isCriticalAlert; // ← 追加（true: 超過・危険レベル2 / false: 要対応レベル1）
   final Widget accordionContent;
   final List<Widget> alwaysActions;
   final VoidCallback? onDetailTap;
@@ -31,6 +32,7 @@ class CockpitModuleCard extends ConsumerStatefulWidget {
     required this.icon,
     this.hasPendingTask = false,
     this.pendingTaskMessage,
+    this.isCriticalAlert = false,
     required this.accordionContent,
     required this.alwaysActions,
     this.onDetailTap,
@@ -72,8 +74,19 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
     final themeMode = ref.watch(settingsProvider.select((s) => s.themeMode));
     final palette = AppThemePalette.of(context, themeMode);
 
+    // 2段階アラート配色（レベル2: 超過・危険＝赤 / レベル1: 要対応＝オレンジ＋通常文字）
+    final Color alertAccentColor = widget.isCriticalAlert
+        ? AppColors.errorRed
+        : AppColors.flightOrange;
+    final Color alertBgColor = widget.isCriticalAlert
+        ? AppColors.errorRed.withValues(alpha: 0.10)
+        : AppColors.flightOrange.withValues(alpha: 0.12);
+    final Color alertTextColor = widget.isCriticalAlert
+        ? AppColors.errorRed
+        : palette.textPrimary;
+
     final borderColor = widget.hasPendingTask
-        ? AppColors.flightOrange
+        ? alertAccentColor
         : palette.border;
     final borderWidth = widget.hasPendingTask ? 1.5 : 1.0;
 
@@ -88,7 +101,7 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
         boxShadow: widget.hasPendingTask
             ? [
                 BoxShadow(
-                  color: AppColors.flightOrange.withValues(alpha: 0.22),
+                  color: alertAccentColor.withValues(alpha: 0.20),
                   blurRadius: 12,
                   spreadRadius: 0.5,
                   offset: const Offset(0, 2),
@@ -118,7 +131,6 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // 1行目（2列）：左「アイコン＋機能タイトル」 ／ 右「ルビ＋金額＋矢印」
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
@@ -191,14 +203,14 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
                             Icons.keyboard_arrow_down_rounded,
                             size: 22,
                             color: widget.hasPendingTask
-                                ? AppColors.flightOrange
+                                ? alertAccentColor
                                 : palette.textSecondary,
                           ),
                         ),
                       ],
                     ),
 
-                    // 2行目（全幅1列）：折りたたみ時のアラート（対象外時は行なし）
+                    // 2行目（全幅1列）：折りたたみ時のアラート
                     if (!_isExpanded &&
                         widget.hasPendingTask &&
                         widget.pendingTaskMessage != null) ...[
@@ -209,21 +221,21 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
                           vertical: 5,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.flightOrange.withValues(alpha: 0.14),
+                          color: alertBgColor,
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(
-                            color: AppColors.flightOrange.withValues(
-                              alpha: 0.4,
-                            ),
+                            color: alertAccentColor.withValues(alpha: 0.45),
                             width: 0.8,
                           ),
                         ),
                         child: Row(
                           children: [
-                            const Icon(
-                              Icons.warning_amber_rounded,
+                            Icon(
+                              widget.isCriticalAlert
+                                  ? Icons.error_outline_rounded
+                                  : Icons.warning_amber_rounded,
                               size: 14,
-                              color: AppColors.flightOrange,
+                              color: alertAccentColor,
                             ),
                             const SizedBox(width: 6),
                             Expanded(
@@ -231,10 +243,12 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
                                 widget.pendingTaskMessage!,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: AppColors.flightOrange,
+                                style: TextStyle(
+                                  color: alertTextColor,
                                   fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
+                                  fontWeight: widget.isCriticalAlert
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
                                   height: 1.3,
                                 ),
                               ),
@@ -281,31 +295,33 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
                                 vertical: 8,
                               ),
                               decoration: BoxDecoration(
-                                color: AppColors.flightOrange.withValues(
-                                  alpha: 0.14,
-                                ),
+                                color: alertBgColor,
                                 borderRadius: BorderRadius.circular(8),
                                 border: Border.all(
-                                  color: AppColors.flightOrange.withValues(
+                                  color: alertAccentColor.withValues(
                                     alpha: 0.45,
                                   ),
                                 ),
                               ),
                               child: Row(
                                 children: [
-                                  const Icon(
-                                    Icons.warning_amber_rounded,
-                                    color: AppColors.flightOrange,
+                                  Icon(
+                                    widget.isCriticalAlert
+                                        ? Icons.error_outline_rounded
+                                        : Icons.warning_amber_rounded,
+                                    color: alertAccentColor,
                                     size: 18,
                                   ),
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
                                       widget.pendingTaskMessage!,
-                                      style: const TextStyle(
-                                        color: AppColors.flightOrange,
+                                      style: TextStyle(
+                                        color: alertTextColor,
                                         fontSize: 12,
-                                        fontWeight: FontWeight.w700,
+                                        fontWeight: widget.isCriticalAlert
+                                            ? FontWeight.w700
+                                            : FontWeight.w600,
                                       ),
                                     ),
                                   ),
@@ -313,10 +329,8 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
                               ),
                             ),
                           ],
-
                           // モジュール固有プレビューコンテンツ
                           widget.accordionContent,
-
                           // 右下 詳細画面リンク
                           if (widget.onDetailTap != null) ...[
                             const SizedBox(height: 10),
@@ -367,7 +381,6 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
                     )
                   : const SizedBox(width: double.infinity, height: 0),
             ),
-
             // ==========================================
             // 3. 常時アクションバー (カード下部固定)
             // ==========================================
