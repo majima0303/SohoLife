@@ -78,6 +78,9 @@ class AttendanceHomeCard extends ConsumerWidget {
       }
     }
     final weekDiff = weekActual - weekExpected;
+    final hasOvernightWarning = ref
+        .read(attendanceProvider.notifier)
+        .hasOvernightClockOutWarning();
 
     return CockpitModuleCard(
       title: '勤怠管理',
@@ -96,6 +99,7 @@ class AttendanceHomeCard extends ConsumerWidget {
         ),
       ),
       hasPendingTask: hasWarning,
+      isCriticalAlert: hasOvernightWarning,
       pendingTaskMessage: hasWarning
           ? '前日以前の退勤打刻漏れが検知されています。打刻内容をご確認ください。'
           : null,

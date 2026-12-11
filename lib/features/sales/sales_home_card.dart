@@ -36,6 +36,16 @@ class SalesHomeCard extends ConsumerWidget {
 
     final formattedTotal = CurrencyFormatter.format(totalConfirmedSales);
 
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final hasOverdueReceivable = ref.watch(salesRecordListProvider).any((s) {
+      if (s.isDeleted || s.salesStatus != SalesStatus.billed) return false;
+      final due = s.expectedPayDate;
+      if (due == null) return false;
+      final dueDay = DateTime(due.year, due.month, due.day);
+      return today.isAfter(dueDay);
+    });
+
     return CockpitModuleCard(
       title: '販売管理',
       summaryLabel: '今月の売上',
@@ -53,6 +63,7 @@ class SalesHomeCard extends ConsumerWidget {
         ),
       ),
       hasPendingTask: hasWarning,
+      isCriticalAlert: hasOverdueReceivable, // 入金期日超過は赤、期日接近はオレンジ
       pendingTaskMessage: hasWarning ? '入金期限超過の売掛金、または未請求の受注案件が存在します。' : null,
       onDetailTap: () {
         Navigator.push(

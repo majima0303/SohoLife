@@ -71,6 +71,14 @@ class ExpenseHomeCard extends ConsumerWidget {
         .length;
 
     final hasPendingTask = unsettledCount > 0 || invalidInvoiceCount > 0;
+    final today = DateTime(now.year, now.month, now.day);
+    final hasCriticalExpense = visibleAll.any((e) {
+      if (e.settlementStatus == SettlementStatus.settled) return false;
+      final due = e.settlementDate;
+      if (due == null) return false;
+      final dueDay = DateTime(due.year, due.month, due.day);
+      return today.isAfter(dueDay);
+    });
 
     return CockpitModuleCard(
       title: '経費管理',
@@ -89,6 +97,7 @@ class ExpenseHomeCard extends ConsumerWidget {
         ),
       ),
       hasPendingTask: hasPendingTask,
+      isCriticalAlert: hasCriticalExpense, // 支払期日超過は赤、承認待ち・精算待ちはオレンジ
       pendingTaskMessage: hasPendingTask
           ? '未精算の個人立替分 ($unsettledCount件) または インボイス番号不備 ($invalidInvoiceCount件) が存在します。'
           : null,

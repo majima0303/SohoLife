@@ -13550,6 +13550,9 @@ class AttendanceHomeCard extends ConsumerWidget {
       }
     }
     final weekDiff = weekActual - weekExpected;
+    final hasOvernightWarning = ref
+        .read(attendanceProvider.notifier)
+        .hasOvernightClockOutWarning();
 
     return CockpitModuleCard(
       title: '勤怠管理',
@@ -13568,6 +13571,7 @@ class AttendanceHomeCard extends ConsumerWidget {
         ),
       ),
       hasPendingTask: hasWarning,
+      isCriticalAlert: hasOvernightWarning,
       pendingTaskMessage: hasWarning
           ? '前日以前の退勤打刻漏れが検知されています。打刻内容をご確認ください。'
           : null,
@@ -19532,6 +19536,14 @@ class ExpenseHomeCard extends ConsumerWidget {
         .length;
 
     final hasPendingTask = unsettledCount > 0 || invalidInvoiceCount > 0;
+    final today = DateTime(now.year, now.month, now.day);
+    final hasCriticalExpense = visibleAll.any((e) {
+      if (e.settlementStatus == SettlementStatus.settled) return false;
+      final due = e.settlementDate;
+      if (due == null) return false;
+      final dueDay = DateTime(due.year, due.month, due.day);
+      return today.isAfter(dueDay);
+    });
 
     return CockpitModuleCard(
       title: '経費管理',
@@ -19550,6 +19562,7 @@ class ExpenseHomeCard extends ConsumerWidget {
         ),
       ),
       hasPendingTask: hasPendingTask,
+      isCriticalAlert: hasCriticalExpense, // 支払期日超過は赤、承認待ち・精算待ちはオレンジ
       pendingTaskMessage: hasPendingTask
           ? '未精算の個人立替分 ($unsettledCount件) または インボイス番号不備 ($invalidInvoiceCount件) が存在します。'
           : null,
@@ -34309,6 +34322,16 @@ class SalesHomeCard extends ConsumerWidget {
 
     final formattedTotal = CurrencyFormatter.format(totalConfirmedSales);
 
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final hasOverdueReceivable = ref.watch(salesRecordListProvider).any((s) {
+      if (s.isDeleted || s.salesStatus != SalesStatus.billed) return false;
+      final due = s.expectedPayDate;
+      if (due == null) return false;
+      final dueDay = DateTime(due.year, due.month, due.day);
+      return today.isAfter(dueDay);
+    });
+
     return CockpitModuleCard(
       title: '販売管理',
       summaryLabel: '今月の売上',
@@ -34326,6 +34349,7 @@ class SalesHomeCard extends ConsumerWidget {
         ),
       ),
       hasPendingTask: hasWarning,
+      isCriticalAlert: hasOverdueReceivable, // 入金期日超過は赤、期日接近はオレンジ
       pendingTaskMessage: hasWarning ? '入金期限超過の売掛金、または未請求の受注案件が存在します。' : null,
       onDetailTap: () {
         Navigator.push(
@@ -42864,6 +42888,18 @@ class TaxPaymentHomeCard extends ConsumerWidget {
     final mainSummary = next == null
         ? '納付予定なし'
         : '¥${nf.format((next.isTaxConfirmed ? next.actualTaxAmount : next.estimatedTaxAmount).round())}';
+    final _now = DateTime.now();
+    final _today = DateTime(_now.year, _now.month, _now.day);
+    final _taxPending = ref.watch(taxPaymentPendingTaskProvider);
+    final hasOverdueTax =
+        _taxPending.nextRecord != null &&
+        _today.isAfter(
+          DateTime(
+            _taxPending.nextRecord!.dueDate.year,
+            _taxPending.nextRecord!.dueDate.month,
+            _taxPending.nextRecord!.dueDate.day,
+          ),
+        );
 
     return CockpitModuleCard(
       icon: Container(
@@ -42882,6 +42918,7 @@ class TaxPaymentHomeCard extends ConsumerWidget {
       summaryLabel: '次回納付予定',
       mainSummary: mainSummary,
       hasPendingTask: hasAlert,
+      isCriticalAlert: hasOverdueTax, // 納付期限超過は赤、期限前リマインドはオレンジ
       pendingTaskMessage: hasAlert
           ? '${next.taxCategory.label} の納付期限まであと$remainingBizDays営業日です。'
           : null,

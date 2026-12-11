@@ -46,6 +46,18 @@ class TaxPaymentHomeCard extends ConsumerWidget {
     final mainSummary = next == null
         ? '納付予定なし'
         : '¥${nf.format((next.isTaxConfirmed ? next.actualTaxAmount : next.estimatedTaxAmount).round())}';
+    final _now = DateTime.now();
+    final _today = DateTime(_now.year, _now.month, _now.day);
+    final _taxPending = ref.watch(taxPaymentPendingTaskProvider);
+    final hasOverdueTax =
+        _taxPending.nextRecord != null &&
+        _today.isAfter(
+          DateTime(
+            _taxPending.nextRecord!.dueDate.year,
+            _taxPending.nextRecord!.dueDate.month,
+            _taxPending.nextRecord!.dueDate.day,
+          ),
+        );
 
     return CockpitModuleCard(
       icon: Container(
@@ -64,6 +76,7 @@ class TaxPaymentHomeCard extends ConsumerWidget {
       summaryLabel: '次回納付予定',
       mainSummary: mainSummary,
       hasPendingTask: hasAlert,
+      isCriticalAlert: hasOverdueTax, // 納付期限超過は赤、期限前リマインドはオレンジ
       pendingTaskMessage: hasAlert
           ? '${next.taxCategory.label} の納付期限まであと$remainingBizDays営業日です。'
           : null,

@@ -129,10 +129,12 @@ abstract class BaseRecord {
 
 ### 4.1 3軸カラー統治 ＆ 5パターン動的テーマ (`app_colors.dart` / `app_theme.dart`)
 * **ディープフライトネイビー (`0xFF102A43`)**: 基調ヘッダー・信頼・業務基盤
-* **フライトオレンジ (`0xFFF18F01`)**: 要対応タスク・未処理アラート・選択枠線（`1.5pt`）・主操作アクセント
+* **フライトオレンジ (`0xFFF18F01`)**: レベル1アラート（期限接近・承認待ち・要確認）、選択枠線（`1.5pt`）、主操作アクセント
+* **エラーレッド (`0xFFD32F2F` / `AppColors.errorRed`)**: レベル2アラート（支払・入金・納付の**期限超過**、退勤打刻漏れ、赤字・貸借不一致等の緊急・異常状態）
 * **成功グリーン (`0xFF2E7D32`)**: 完了・確定・正常ステータス・一致バッジ
-* **5テーマ動的追従 (`AppThemePalette.of(context, settings.themeMode)`)**: `system`（OS自動追従）/ `navy`（ディープネイビー）/ `oled`（OLEDブラック）/ `slate`（スレートグレー）/ `light`（クリーンライト）。
-* **タイポグラフィ ＆ スタイル**: 金額・税額・残高・労働時間・日付・時刻・`displayCode`・インボイスT番号・版数・KPI数値は**等幅フォント（Monospace）必須**。労働時間は小文字 `h`（`8.0h`）、日跨ぎ退勤は `翌03:00` 表記。
+* **2段階アラート統一配色ルール（全画面・全共通部品共通）**:
+  * **レベル1（要対応・期限接近 / `isCriticalAlert: false`, `isCriticalWarning: false`）**: 薄オレンジ背景（`flightOrange` 10〜12%透過）＋ フライトオレンジ枠線・アイコン ＋ **`palette.textPrimary`（通常の濃い文字色）**。
+  * **レベル2（超過・危険・エラー / `isCriticalAlert: true`, `isCriticalWarning: true`）**: 薄赤背景（`errorRed` 8〜10%透過）＋ エラーレッド枠線・アイコン ＋ **`AppColors.errorRed`（赤太字）**。
 
 ### 4.2 ブレイクポイント ＆ レイアウト適応パターン (`responsive_helper.dart` / `soho_responsive_widgets.dart`)
 * **ブレイクポイント (`SohoBreakpoint`)**: `compact`（`< 600pt`）、`medium`（`600pt <= width < 900pt`）、`expanded`（`>= 900pt`）。
