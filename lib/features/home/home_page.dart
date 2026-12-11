@@ -20,19 +20,7 @@ import '../settings/settings_provider.dart';
 import '../tax_payment/tax_payment_provider.dart';
 import '../year_end_tax/year_end_tax_provider.dart';
 import '../../core/widgets/simulated_user_switcher_pill.dart';
-
-/// 🚨 画面最上部バナー表示用の未完了タスク項目モデル
-class _PendingTaskAlert {
-  final ModuleType moduleType;
-  final SohoModule module;
-  final String message;
-
-  const _PendingTaskAlert({
-    required this.moduleType,
-    required this.module,
-    required this.message,
-  });
-}
+import 'widgets/pending_tasks_accordion.dart';
 
 /// 🛩️ SOHO LIFE メインコックピット画面 UI
 class HomePage extends ConsumerWidget {
@@ -55,13 +43,13 @@ class HomePage extends ConsumerWidget {
     return count;
   }
 
-  List<_PendingTaskAlert> _collectPendingAlerts({
+  List<PendingTaskAlert> _collectPendingAlerts({
     required WidgetRef ref,
     required List<ModuleType> activeTypes,
     required Map<ModuleType, SohoModule> registry,
     required bool isCorporate,
   }) {
-    final alerts = List<_PendingTaskAlert>.empty(growable: true);
+    final alerts = List<PendingTaskAlert>.empty(growable: true);
 
     for (final type in activeTypes) {
       final module = registry[type];
@@ -74,7 +62,7 @@ class HomePage extends ConsumerWidget {
               .hasOvernightClockOutWarning();
           if (hasOvernight) {
             alerts.add(
-              _PendingTaskAlert(
+              PendingTaskAlert(
                 moduleType: type,
                 module: module,
                 message: '前日以前の退勤打刻漏れが検知されています',
@@ -89,7 +77,7 @@ class HomePage extends ConsumerWidget {
               .hasPendingTask(isCorporateMode: isCorporate);
           if (hasPending) {
             alerts.add(
-              _PendingTaskAlert(
+              PendingTaskAlert(
                 moduleType: type,
                 module: module,
                 message: isCorporate
@@ -103,7 +91,7 @@ class HomePage extends ConsumerWidget {
           final hasSalesWarning = ref.watch(salesPendingTaskWarningProvider);
           if (hasSalesWarning) {
             alerts.add(
-              _PendingTaskAlert(
+              PendingTaskAlert(
                 moduleType: type,
                 module: module,
                 message: '入金期日が迫っている、または超過した請求書があります',
@@ -115,7 +103,7 @@ class HomePage extends ConsumerWidget {
         case ModuleType.payroll:
           if (isCorporate && PayrollModule().hasPendingTask(ref)) {
             alerts.add(
-              _PendingTaskAlert(
+              PendingTaskAlert(
                 moduleType: type,
                 module: module,
                 message: '今月の給与確定・振込手続または立替経費の承認が必要です',
@@ -129,7 +117,7 @@ class HomePage extends ConsumerWidget {
           if (accTask.hasTask) {
             final msg = accTask.message ?? '';
             alerts.add(
-              _PendingTaskAlert(
+              PendingTaskAlert(
                 moduleType: type,
                 module: module,
                 message: msg.isNotEmpty ? msg : '未仕訳・未確認の会計仕訳データがあります',
@@ -144,7 +132,7 @@ class HomePage extends ConsumerWidget {
             final rec = yearEndState.activeRecord;
             if (rec != null && !rec.isCompleted) {
               alerts.add(
-                _PendingTaskAlert(
+                PendingTaskAlert(
                   moduleType: type,
                   module: module,
                   message: '${yearEndState.selectedYear}年分の年末調整申告・確定処理が未完了です',
@@ -163,7 +151,7 @@ class HomePage extends ConsumerWidget {
                 ? '本日が納付期限です'
                 : '納付期限まであと$remainingBizDays営業日です';
             alerts.add(
-              _PendingTaskAlert(
+              PendingTaskAlert(
                 moduleType: type,
                 module: module,
                 message:
@@ -181,14 +169,20 @@ class HomePage extends ConsumerWidget {
   List<Widget> _buildBodyChildren({
     required BuildContext context,
     required AppThemePalette palette,
-    required List<_PendingTaskAlert> pendingAlerts,
+    required List<PendingTaskAlert> pendingAlerts,
     required List<SohoModule> activeModules,
     required bool isCompact,
   }) {
     final children = List<Widget>.empty(growable: true);
 
     if (pendingAlerts.isNotEmpty) {
-      children.add(_buildPendingSummaryBanner(context, palette, pendingAlerts));
+      children.add(
+        PendingTasksAccordion(
+          palette: palette,
+          alerts: pendingAlerts,
+          initiallyExpanded: false,
+        ),
+      );
       children.add(const SizedBox(height: 6));
     }
 
@@ -367,12 +361,12 @@ class HomePage extends ConsumerWidget {
   Widget _buildPendingSummaryBanner(
     BuildContext context,
     AppThemePalette palette,
-    List<_PendingTaskAlert> alerts,
+    List<PendingTaskAlert> alerts,
   ) {
     final useTwoColumnGrid =
         MediaQuery.sizeOf(context).width >= 900 && alerts.length > 1;
 
-    Widget buildAlertItem(_PendingTaskAlert alert) {
+    Widget buildAlertItem(PendingTaskAlert alert) {
       return InkWell(
         borderRadius: BorderRadius.circular(8),
         onTap: () => alert.module.openDetailPage(context),
