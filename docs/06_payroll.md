@@ -43,7 +43,6 @@
 * **非課税立替経費合算 ＆ 差引手取支給額 (`netPay`)**:
   * 立替経費精算額（`reimbursedExpenseTotal`）は非課税実費のため課税総支給額・源泉税には影響させず、差引手取支給額（`netPay = grossPay - deductionTotal + yearEndTaxAdjustment + reimbursedExpenseTotal`）へ加算する。
   * `netPay < 0` となる状態での保存・確定はブロックする。
-
 ### 2.2 3ステップ状態遷移 ＆ マルチユーザー権限制御（RBAC）
 * **3ステップ状態遷移 (`PayrollStatus`)**: `planned`（計画・編集可） ➔ `reserved`（振込予約済・金額ロック） ➔ `paid`（支払完了・会計仕訳合成＆経費一斉消込）。
 * **閲覧・編集画面分離（RBAC）**:
@@ -59,8 +58,10 @@
    * ログイン中ユーザー自身の当月差引手取支給額（Monospace・`FittedBox`）、3ステップステータスバッジ、承認待ち経費通知バナー（`admin`/`accountant` 時）、内訳サマリー（`width >= 600pt` は2カラム配置）、詳細画面リンク。
    * 常時アクションバー：`[ 今月の給与入力・確定 ]`（`member` 時は `[ 今月の給与明細を見る ]`）クイックアクション。
 2. **給与詳細画面 (`PayrollDetailPage` - パターンA 2ペイン対応)**:
-   * `SohoGlassAppBar`（`admin`/`accountant` のみ右上に `[ ⚡ 12ヶ月生成 ]` ボタン表示）＋ `SohoSingleMonthBar`（狭幅 `width < 360pt` 時月数字短縮）。
-   * `width >= 760pt` では `SohoMasterDetailLayout` により「左ペイン（`420pt` 固定）：事業年度切替・対象者切替ピル・年度KPI4指標・未精算立替経費一括合算バナー・12ヶ月タイムライン一覧」「右ペイン（最大 `760pt`）：`SohoDetailPaneHeader` ＋ 差引手取サマリー・支給/控除2カラム内訳・紐づけ立替経費一覧（`planned` 時は `[ ＋ 未精算経費を取り込む ]` / 解除可）・メモ」を表示。初期未選択（右ペインブランク）とし、**同一月カードの再タップまたは年度切替で選択解除（ブランク化）**する。
+   * `SohoGlassAppBar`（`admin`/`accountant` のみ右上に `[ ⚡ 12ヶ月生成 ]` ボタン表示）＋ 年度切替バー ＋ 対象者切替ピル。
+   * **年度KPI 4指標カード (`SohoSummaryMetricCard`)**: 課税総支給累計・社保/税控除計・立替経費精算累計・差引手取支給計を共通部品 `SohoSummaryMetricCard`（左上ラベル・右下 `19.0pt` 等幅太字）で統一表示する。
+   * **月別給与タイムラインカード (`SohoAdaptiveRecordTile`)**: 12ヶ月各月の明細カードを共通部品 `SohoAdaptiveRecordTile`（1段目：対象月・控えめな管理コード・固定幅ステータスバッジ ／ 2段目：支給予定日・`20.0pt` 強調差引手取額・右端シェブロン ／ 3段目：課税総支給額・立替精算額補足）で統一表示する。
+   * `width >= 760pt` では `SohoMasterDetailLayout`（左 `420pt` 固定：一覧 ／ 右最大 `760pt`：`SohoDetailPaneHeader` ＋ 差引手取サマリー・支給/控除2カラム内訳・紐づけ立替経費一覧［`planned` 時は `[ ＋ 未精算経費を取り込む ]` / 解除可］・メモ）に2ペイン分割。初期未選択（右ペインブランク）とし、**同一月カードの再タップまたは年度切替で選択解除（ブランク化）**する。
    * 右ペインヘッダに `[ 給与支払明細書 PDF ]` ボタン（`services/payroll_pdf_generator.dart` ➔ `SohoDocumentPreviewPage`／アセット日本語フォント＋受給者氏名スナップショット＋自社印影合成）。
 3. **給与入力・確定専用シート (`PayrollEditSheet` - ワイド2カラムモーダル対応)**:
    * `showSohoAdaptiveSheet` 適用。`width >= 720pt` では `maxWidth: 860pt` の左右2カラム（左：支給入力＆電算機特例リアルタイム試算／右：控除編集＆承認待ち立替経費承認・未来月一括反映スイッチ、下部固定：3ステップ遷移バー）へ変形。

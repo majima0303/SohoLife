@@ -372,82 +372,36 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
               ),
             ),
           ),
-        // 集計サマリーバー
+        // 集計サマリーバー（共通部品 SohoSummaryMetricCard 統一版）
         SliverToBoxAdapter(
-          child: Container(
-            margin: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: palette.card,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: palette.border),
-            ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
             child: Row(
               children: [
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '表示中経費 合計 ($confirmedCount件)',
-                        style: TextStyle(
-                          color: palette.textSecondary,
-                          fontSize: 11,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          CurrencyFormatter.format(totalAmount),
-                          style: const TextStyle(
-                            fontFamily: 'Monospace',
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.flightOrange,
-                          ),
-                        ),
-                      ),
-                    ],
+                  child: SohoSummaryMetricCard(
+                    palette: palette,
+                    label: '表示中経費 合計 ($confirmedCount件)',
+                    value: CurrencyFormatter.format(totalAmount),
+                    valueColor: AppColors.flightOrange,
                   ),
                 ),
-                Container(width: 1, height: 34, color: palette.border),
-                const SizedBox(width: 12),
+                const SizedBox(width: 8),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '個人立替 未精算残高',
-                        style: TextStyle(
-                          color: palette.textSecondary,
-                          fontSize: 11,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          CurrencyFormatter.format(unsettledTotal),
-                          style: TextStyle(
-                            fontFamily: 'Monospace',
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: unsettledTotal > 0
-                                ? AppColors.flightOrange
-                                : AppColors.successGreen,
-                          ),
-                        ),
-                      ),
-                    ],
+                  child: SohoSummaryMetricCard(
+                    palette: palette,
+                    label: '個人立替 未精算残高',
+                    value: CurrencyFormatter.format(unsettledTotal),
+                    valueColor: unsettledTotal > 0
+                        ? AppColors.flightOrange
+                        : AppColors.successGreen,
                   ),
                 ),
               ],
             ),
           ),
         ),
+
         // 事後重複検知バナー（同一日付・金額・支払先が一致する確定明細が2件以上）
         SliverToBoxAdapter(
           child: Builder(
@@ -765,7 +719,21 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
               : '事業決済');
     final amountStr = CurrencyFormatter.format(item.amount);
     final dateStr = DateFormat('yyyy/MM/dd').format(item.date);
-    final vendorStr = item.vendor.trim().isNotEmpty ? '・${item.vendor}' : '';
+    final vendorStr = item.vendor.trim().isNotEmpty ? ' ・ ${item.vendor}' : '';
+
+    // インライン警告メッセージ判定（優先度順に1件表示）
+    String? inlineWarning;
+    if (item.ocrErrorMessage != null &&
+        item.ocrErrorMessage!.trim().isNotEmpty) {
+      inlineWarning = item.ocrErrorMessage!.trim();
+    } else if (!isDraft && !item.isValidInvoiceNumber) {
+      inlineWarning = 'インボイス登録番号（T番号）の形式を確認してください';
+    } else if (!isDraft &&
+        (item.category == '会議費' || item.category == '接待交際費') &&
+        (item.memo == null || item.memo!.trim().isEmpty)) {
+      inlineWarning = '出席者・相手先情報がメモ欄に登録されていません';
+    }
+
     return SohoAdaptiveRecordTile(
       palette: palette,
       isSelected: isSelected,
@@ -776,11 +744,17 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
       amountText: amountStr,
       statusBadge: SohoStatusBadge(label: statusLabel, color: statusColor),
       tags: [
-        if (item.hasReceipt)
-          const SohoTagBadge(label: '証憑済', color: AppColors.successGreen),
         if (isDraft)
           const SohoTagBadge(label: '仮登録', color: AppColors.flightOrange),
       ],
+      trailingAccessory: item.hasReceipt
+          ? Icon(
+              Icons.attach_file_rounded,
+              size: 16.0,
+              color: palette.textSecondary,
+            )
+          : null,
+      warningMessage: inlineWarning,
       onTap: () {
         if (isTwoPane) {
           setState(() {

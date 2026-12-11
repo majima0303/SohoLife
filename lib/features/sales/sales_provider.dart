@@ -162,10 +162,125 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
     return invoiceRecord;
   }
 
-  /// 見積から単月請求書の下書きオブジェクトを生成 (SalesQuickSheet 起動用：初期状態は「請求待ち」)
+  /// 請求書レコードがカバーしている対象年月キー（'yyyy-MM'）を正規化して取得する
+  String? resolveCoveredBillingMonthKey(SalesRecord inv) {
+    // 1. 請求書に単月の契約開始日が設定されている場合はその年月を最優先
+    if (inv.contractStartDate != null) {
+      return DateFormat('yyyy-MM').format(inv.contractStartDate!);
+    }
+    // 2. billingMonth（'2026-10' や '2026/10' 等）が設定されている場合はハイフン区切りに正規化
+    final rawBilling = inv.billingMonth.trim().replaceAll('/', '-');
+    if (RegExp(r'^\d{4}-\d{2}$').hasMatch(rawBilling)) {
+      return rawBilling;
+    }
+    // 3. いずれも未設定の場合のみ請求日・作成日から算出
+    final fallbackDate = inv.invoiceDate ?? inv.createdAt;
+    return DateFormat('yyyy-MM').format(fallbackDate);
+  }
+
+  /// 見積の契約期間内に未請求の月が残っているかを判定する（true = 作成可能 / false = 全期間請求済）
+  bool canCreateInvoiceFromEstimate(SalesRecord estimate) {
+    final childInvoices = state
+        .where(
+          (r) =>
+              !r.isDeleted &&
+              r.sourceEstimateId == estimate.id &&
+              r.salesStatus != SalesStatus.cancelled,
+        )
+        .toList();
+
+    if (estimate.contractStartDate != null &&
+        estimate.contractEndDate != null) {
+      final start = DateTime(
+        estimate.contractStartDate!.year,
+        estimate.contractStartDate!.month,
+        1,
+      );
+      final end = DateTime(
+        estimate.contractEndDate!.year,
+        estimate.contractEndDate!.month,
+        1,
+      );
+      if (end.isBefore(start)) return childInvoices.isEmpty;
+
+      final requiredMonths = <String>{};
+      var cursor = start;
+      while (!cursor.isAfter(end)) {
+        requiredMonths.add(DateFormat('yyyy-MM').format(cursor));
+        cursor = DateTime(cursor.year, cursor.month + 1, 1);
+      }
+
+      for (final inv in childInvoices) {
+        final key = resolveCoveredBillingMonthKey(inv);
+        if (key != null) {
+          requiredMonths.remove(key);
+        }
+      }
+
+      return requiredMonths.isNotEmpty;
+    }
+
+    return childInvoices.isEmpty;
+  }
+
+  /// 見積から未請求の最初の月を自動特定するヘルパー
+  DateTime _resolveNextUnbilledMonth(SalesRecord estimate) {
+    final now = DateTime.now();
+    if (estimate.contractStartDate == null ||
+        estimate.contractEndDate == null) {
+      return DateTime(now.year, now.month, 1);
+    }
+
+    final start = DateTime(
+      estimate.contractStartDate!.year,
+      estimate.contractStartDate!.month,
+      1,
+    );
+    final end = DateTime(
+      estimate.contractEndDate!.year,
+      estimate.contractEndDate!.month,
+      1,
+    );
+    if (end.isBefore(start)) return start;
+
+    final billedMonths = <String>{};
+    for (final inv in state) {
+      if (!inv.isDeleted &&
+          inv.sourceEstimateId == estimate.id &&
+          inv.salesStatus != SalesStatus.cancelled) {
+        final key = resolveCoveredBillingMonthKey(inv);
+        if (key != null) {
+          billedMonths.add(key);
+        }
+      }
+    }
+
+    var cursor = start;
+    while (!cursor.isAfter(end)) {
+      final key = DateFormat('yyyy-MM').format(cursor);
+      if (!billedMonths.contains(key)) {
+        return cursor;
+      }
+      cursor = DateTime(cursor.year, cursor.month + 1, 1);
+    }
+
+    return start;
+  }
+
+  /// 見積から単月請求書の下書きオブジェクトを生成 (SalesQuickSheet 起動用：未請求の最初の月を自動セット)
   SalesRecord buildDraftInvoiceFromEstimate(SalesRecord estimate) {
     final now = DateTime.now();
-    final monthKey = DateFormat('yyyy-MM').format(now);
+    final targetMonth = _resolveNextUnbilledMonth(estimate);
+    final monthKey = DateFormat('yyyy-MM').format(targetMonth);
+
+    // 契約期間がある場合は該当月の初日〜末日を単月請求期間としてセット
+    final DateTime? draftStart = estimate.contractStartDate != null
+        ? DateTime(targetMonth.year, targetMonth.month, 1)
+        : null;
+    final DateTime? draftEnd = estimate.contractStartDate != null
+        ? DateTime(targetMonth.year, targetMonth.month + 1, 0)
+        : null;
+
     final dateStr = DateFormat('yyyyMMdd').format(now);
     final nextSeq = RecordHelper.getNextSequenceNumber(
       existingDisplayCodes: state.map((r) => r.displayCode),
@@ -197,8 +312,8 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
       currency: estimate.currency,
       exchangeRate: estimate.exchangeRate,
       billingMonth: monthKey,
-      contractStartDate: DateTime(now.year, now.month, 1),
-      contractEndDate: DateTime(now.year, now.month + 1, 0),
+      contractStartDate: draftStart,
+      contractEndDate: draftEnd,
       estimateDate: estimate.estimateDate ?? estimate.createdAt,
       invoiceDate: null,
       salesStatus: SalesStatus.ordered,

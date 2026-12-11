@@ -1363,6 +1363,15 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                   ),
                   const SizedBox(height: 16),
                   if (isExistingEdit &&
+                      _currentEditRecord!.isEstimateRecord) ...[
+                    _buildEstimateLinkedInvoicesSection(
+                      palette: palette,
+                      estimate: _currentEditRecord!,
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+
+                  if (isExistingEdit &&
                       _currentEditRecord!.auditLogs.isNotEmpty)
                     SalesAuditHistorySection(
                       currentRecord: _currentEditRecord!,
@@ -1457,6 +1466,125 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
               fontFamily: 'Monospace',
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEstimateLinkedInvoicesSection({
+    required AppThemePalette palette,
+    required SalesRecord estimate,
+  }) {
+    final allRecords = ref.watch(salesRecordListProvider);
+    final notifier = ref.read(salesRecordListProvider.notifier);
+
+    final validInvoices =
+        allRecords
+            .where(
+              (r) =>
+                  !r.isDeleted &&
+                  r.sourceEstimateId == estimate.id &&
+                  r.salesStatus != SalesStatus.cancelled,
+            )
+            .toList()
+          ..sort((a, b) {
+            final keyA = notifier.resolveCoveredBillingMonthKey(a) ?? '';
+            final keyB = notifier.resolveCoveredBillingMonthKey(b) ?? '';
+            return keyA.compareTo(keyB);
+          });
+
+    final totalBilledAmount = validInvoices.fold<double>(
+      0.0,
+      (sum, r) => sum + r.totalClaimAmount,
+    );
+
+    int contractMonths = 1;
+    if (estimate.contractStartDate != null &&
+        estimate.contractEndDate != null) {
+      final s = estimate.contractStartDate!;
+      final e = estimate.contractEndDate!;
+      final diff = (e.year - s.year) * 12 + (e.month - s.month) + 1;
+      if (diff >= 1) contractMonths = diff;
+    }
+    final expectedTotalContract = estimate.totalClaimAmount * contractMonths;
+    final remainingContractAmount = (expectedTotalContract - totalBilledAmount)
+        .clamp(0.0, double.infinity);
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: palette.background,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: palette.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.receipt_long_rounded,
+                size: 15,
+                color: AppColors.flightOrange,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '紐づく請求書状況 (${validInvoices.length} / $contractMonths件)',
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          _buildSummaryRow(
+            palette,
+            '請求済合計',
+            CurrencyFormatter.format(totalBilledAmount),
+            color: AppColors.successGreen,
+          ),
+          _buildSummaryRow(
+            palette,
+            '未請求 残契約額',
+            CurrencyFormatter.format(remainingContractAmount),
+            color: remainingContractAmount > 0
+                ? AppColors.flightOrange
+                : palette.textSecondary,
+          ),
+          if (validInvoices.isNotEmpty) ...[
+            const Divider(height: 14),
+            ...validInvoices.map((inv) {
+              final monthKey =
+                  notifier.resolveCoveredBillingMonthKey(inv) ?? '-';
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      '$monthKey分 (${inv.displayCode})',
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 11,
+                        fontFamily: 'Monospace',
+                      ),
+                    ),
+                    Text(
+                      '${inv.displayStatusLabel} / ${CurrencyFormatter.format(inv.totalClaimAmount)}',
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        fontFamily: 'Monospace',
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
         ],
       ),
     );

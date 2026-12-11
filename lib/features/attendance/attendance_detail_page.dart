@@ -1015,49 +1015,12 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     required bool isPrimary,
     Color? customColor,
   }) {
-    final color =
-        customColor ??
-        (isPrimary ? AppColors.flightOrange : palette.textPrimary);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: isPrimary
-            ? AppColors.flightOrange.withValues(alpha: 0.12)
-            : palette.background.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: isPrimary ? AppColors.flightOrange : palette.border,
-          width: isPrimary ? 1.2 : 0.8,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: TextStyle(
-              color: isPrimary ? AppColors.flightOrange : palette.textSecondary,
-              fontSize: 10,
-              fontFamily: 'Monospace',
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 4),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              style: TextStyle(
-                color: color,
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
-                fontFamily: 'Monospace',
-              ),
-            ),
-          ),
-        ],
-      ),
+    return SohoSummaryMetricCard(
+      palette: palette,
+      label: label,
+      value: value,
+      valueColor: customColor,
+      isHighlighted: isPrimary,
     );
   }
 

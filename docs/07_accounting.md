@@ -44,7 +44,6 @@
 
 ### 2.2 消費税課税区分 ＆ 経理方式設定 (`AccountingSettings`)
 * `taxableType`（課税区分：`auto` / `exempt` 免税 / `standard` 本則課税 / `twentyPercentSpecial` 2割特例 / `simplified` 簡易課税）および `taxAccountingMethod`（経理方式：`auto` / `taxExcluded` 税抜経理 / `taxIncluded` 税込経理）を設定・保持し、仕訳合成および納税モジュールの消費税試算へ連動する。
-
 ---
 
 ## 3. 主要BS期首残高・12ヶ月通帳ビュー・年度末繰越ロック
@@ -67,6 +66,7 @@
    * 常時アクションバー：`[ 📊 通帳ビュー・元帳確認 ＞ ]` クイックリンク。
 2. **会計・決算詳細画面 (`AccountingDetailPage` - パターンA 2ペイン対応)**:
    * `SohoGlassAppBar` ＋ `FiscalPeriodSelector` ＋ PL/BSサマリーカード。
+   * **PL主要KPIサマリーカード (`SohoSummaryMetricCard`)**: 損益計算書（P/L）・貸借対照表（B/S）ビューの先頭に「当期売上高」「当期費用合計」の2列カードと「当期純利益（`isHighlighted: true`）」カードを共通部品 `SohoSummaryMetricCard`（左上ラベル・右下 `19.0pt` 等幅太字）で統一配置する。
    * `width >= 760pt` で `SohoMasterDetailLayout`（左 `380pt`：年度切替・決算クイック指標・3ビュー切替ナビ［`損益計算書(P/L) ＆ 貸借対照表(B/S)` / `仕訳帳` / `総勘定元帳`］ ／ 右最大 `820pt`：選択ビューの帳票・明細）に2ペイン分割。
    * エクスポート：外部会計ソフト互換CSV（汎用 / 弥生 / freee / MFクラウド）および帳票PDF出力（`services/accounting_pdf_service.dart` ➔ `SohoDocumentPreviewPage`）。最下部に `[ 年度末繰越を実行 ]` アクションバー配置。
 3. **特例ダイレクト仕訳モーダル (`ManualJournalSheet`)**:

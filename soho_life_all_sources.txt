@@ -1879,24 +1879,23 @@ final vaultStorageProvider = Provider<VaultStorage>((ref) {
 // FILE: lib\core\widgets\cockpit_module_card.dart
 // ==========================================
 
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../theme/app_colors.dart';
 import '../../features/settings/settings_provider.dart';
+import '../theme/app_colors.dart';
 
 /// 🛩️ SOHO LIFE 共通アコーディオン型コックピットモジュールカード UI
 ///
-/// `spec_core-v2.md` 確定仕様に100%準拠。
-/// - ヘッダー: モジュールアイコン ＋ タイトル ＋ メイン数値サマリー（等幅 Monospace）
-/// - 未完了タスク自動強調 (hasPendingTask == true): 枠線フライトオレンジ (0xFFF18F01, 1.5pt) 化
-/// - 開閉トグル ＋ 常時アクションバー (カード下部固定)
-/// - iOS風 Inset Grouped 角丸カード (borderRadius: 16)
-/// - UIテーマ設定 (Navy, OLED, Slate, Clean Light, System) にリアルタイム完全同調
+/// 01_common_foundation.md / 02_home_and_settings.md 準拠・視認性＆操作感ブラッシュアップ版。
+/// - ヘッダー: モジュールアイコンカプセル ＋ タイトル（＋折りたたみ時要対応バッジ） ＋ 強調メイン数値（20pt Monospace）
+/// - 未完了タスク自動強調 (hasPendingTask == true): 枠線フライトオレンジ (0xFFF18F01, 1.5pt) ＋ 初期自動展開
+/// - 滑らかな開閉アニメーション (AnimatedSize + AnimatedRotation) ＋ HapticFeedback
+/// - 常時アクションバー (カード下部固定)
 class CockpitModuleCard extends ConsumerStatefulWidget {
   final String title;
+  final String? summaryLabel; // 金額の真上に表示する小さなルビ（例：「今期累計損益」「今月の経費」）
   final String mainSummary;
   final Widget icon;
   final bool hasPendingTask;
@@ -1908,6 +1907,7 @@ class CockpitModuleCard extends ConsumerStatefulWidget {
   const CockpitModuleCard({
     super.key,
     required this.title,
+    this.summaryLabel,
     required this.mainSummary,
     required this.icon,
     this.hasPendingTask = false,
@@ -1941,19 +1941,27 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
     }
   }
 
+  void _toggleExpand() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _isExpanded = !_isExpanded;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final themeMode = ref.watch(settingsProvider.select((s) => s.themeMode));
     final palette = AppThemePalette.of(context, themeMode);
 
-    // 未完了タスクありの場合はフライトオレンジ (1.5pt) 枠線強調、通常時はテーマ枠線
     final borderColor = widget.hasPendingTask
         ? AppColors.flightOrange
         : palette.border;
     final borderWidth = widget.hasPendingTask ? 1.5 : 1.0;
 
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      margin: const EdgeInsets.only(bottom: 14),
       decoration: BoxDecoration(
         color: palette.card,
         borderRadius: BorderRadius.circular(16),
@@ -1961,128 +1969,154 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
         boxShadow: widget.hasPendingTask
             ? [
                 BoxShadow(
-                  color: AppColors.flightOrange.withOpacity(0.25),
-                  blurRadius: 10,
-                  spreadRadius: 1,
+                  color: AppColors.flightOrange.withValues(alpha: 0.22),
+                  blurRadius: 12,
+                  spreadRadius: 0.5,
+                  offset: const Offset(0, 2),
                 ),
               ]
-            : [],
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.04),
+                  blurRadius: 6,
+                  offset: const Offset(0, 2),
+                ),
+              ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(15),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             // ==========================================
-            // 1. ヘッダーエリア (タップで開閉)
+            // 1. ヘッダーエリア (タップで滑らかに開閉)
             // ==========================================
             InkWell(
-              onTap: () {
-                setState(() {
-                  _isExpanded = !_isExpanded;
-                });
-              },
-              borderRadius: BorderRadius.circular(16),
+              onTap: _toggleExpand,
               child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 14,
-                ),
-                child: Row(
-                  children: [
-                    // モジュールアイコン
-                    widget.icon,
-                    const SizedBox(width: 10),
-
-                    // モジュールタイトル
-                    Expanded(
-                      child: Text(
-                        widget.title,
-                        style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: -0.3,
-                        ),
-                      ),
-                    ),
-
-                    // メイン数値サマリー (等幅 Monospace)
-                    Text(
-                      widget.mainSummary,
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
-                        fontFamily: 'Monospace',
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-
-                    // 開閉トグル矢印アイコン
-                    Icon(
-                      _isExpanded
-                          ? Icons.keyboard_arrow_up_rounded
-                          : Icons.keyboard_arrow_down_rounded,
-                      color: widget.hasPendingTask
-                          ? AppColors.flightOrange
-                          : palette.textSecondary,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-            // ==========================================
-            // 2. アコーディオン展開エリア
-            // ==========================================
-            AnimatedCrossFade(
-              firstChild: const SizedBox(width: double.infinity),
-              secondChild: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                decoration: BoxDecoration(
-                  border: Border(
-                    top: BorderSide(color: palette.border, width: 0.5),
-                  ),
-                ),
+                padding: const EdgeInsets.fromLTRB(14, 11, 12, 12),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    const SizedBox(height: 12),
+                    // 1行目（2列）：左「アイコン＋機能タイトル」 ／ 右「ルビ＋金額＋矢印」
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        widget.icon,
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            widget.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (widget.summaryLabel != null &&
+                                widget.summaryLabel!.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 1),
+                                child: Text(
+                                  widget.summaryLabel!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: palette.textSecondary,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w600,
+                                    height: 1.1,
+                                  ),
+                                ),
+                              ),
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 165),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerRight,
+                                child: Text(
+                                  widget.mainSummary,
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                    color: palette.textPrimary,
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w800,
+                                    fontFamily: 'Monospace',
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                    letterSpacing: -0.5,
+                                    height: 1.1,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(width: 6),
+                        AnimatedRotation(
+                          turns: _isExpanded ? 0.5 : 0.0,
+                          duration: const Duration(milliseconds: 220),
+                          curve: Curves.easeOutCubic,
+                          child: Icon(
+                            Icons.keyboard_arrow_down_rounded,
+                            size: 22,
+                            color: widget.hasPendingTask
+                                ? AppColors.flightOrange
+                                : palette.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
 
-                    // 未完了タスク警告バナー (存在する時のみ表示)
-                    if (widget.hasPendingTask &&
+                    // 2行目（全幅1列）：折りたたみ時のアラート（対象外時は行なし）
+                    if (!_isExpanded &&
+                        widget.hasPendingTask &&
                         widget.pendingTaskMessage != null) ...[
+                      const SizedBox(height: 8),
                       Container(
-                        width: double.infinity,
-                        margin: const EdgeInsets.only(bottom: 12),
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
+                          horizontal: 10,
+                          vertical: 5,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.flightOrange.withOpacity(0.15),
-                          borderRadius: BorderRadius.circular(8),
+                          color: AppColors.flightOrange.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(6),
                           border: Border.all(
-                            color: AppColors.flightOrange.withOpacity(0.5),
+                            color: AppColors.flightOrange.withValues(
+                              alpha: 0.4,
+                            ),
+                            width: 0.8,
                           ),
                         ),
                         child: Row(
                           children: [
                             const Icon(
                               Icons.warning_amber_rounded,
+                              size: 14,
                               color: AppColors.flightOrange,
-                              size: 18,
                             ),
-                            const SizedBox(width: 8),
+                            const SizedBox(width: 6),
                             Expanded(
                               child: Text(
                                 widget.pendingTaskMessage!,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   color: AppColors.flightOrange,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.3,
                                 ),
                               ),
                             ),
@@ -2090,42 +2124,129 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
                         ),
                       ),
                     ],
-
-                    // モジュール固有プレビューコンテンツ
-                    widget.accordionContent,
-
-                    const SizedBox(height: 12),
-
-                    // 右下 詳細画面リンク
-                    if (widget.onDetailTap != null)
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: InkWell(
-                          onTap: widget.onDetailTap,
-                          borderRadius: BorderRadius.circular(6),
-                          child: const Padding(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 4,
-                            ),
-                            child: Text(
-                              '[ 詳細画面へ ＞ ]',
-                              style: TextStyle(
-                                color: AppColors.flightOrange,
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
                   ],
                 ),
               ),
-              crossFadeState: _isExpanded
-                  ? CrossFadeState.showSecond
-                  : CrossFadeState.showFirst,
-              duration: const Duration(milliseconds: 250),
+            ),
+
+            // ==========================================
+            // 2. アコーディオン展開エリア (AnimatedSize)
+            // ==========================================
+            AnimatedSize(
+              duration: const Duration(milliseconds: 240),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: _isExpanded
+                  ? Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                      decoration: BoxDecoration(
+                        border: Border(
+                          top: BorderSide(
+                            color: palette.border.withValues(alpha: 0.7),
+                            width: 0.8,
+                          ),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // 未完了タスク警告バナー (展開時詳細表示)
+                          if (widget.hasPendingTask &&
+                              widget.pendingTaskMessage != null) ...[
+                            Container(
+                              width: double.infinity,
+                              margin: const EdgeInsets.only(bottom: 12),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.flightOrange.withValues(
+                                  alpha: 0.14,
+                                ),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: AppColors.flightOrange.withValues(
+                                    alpha: 0.45,
+                                  ),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.warning_amber_rounded,
+                                    color: AppColors.flightOrange,
+                                    size: 18,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      widget.pendingTaskMessage!,
+                                      style: const TextStyle(
+                                        color: AppColors.flightOrange,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+
+                          // モジュール固有プレビューコンテンツ
+                          widget.accordionContent,
+
+                          // 右下 詳細画面リンク
+                          if (widget.onDetailTap != null) ...[
+                            const SizedBox(height: 10),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: InkWell(
+                                onTap: () {
+                                  HapticFeedback.lightImpact();
+                                  widget.onDetailTap!();
+                                },
+                                borderRadius: BorderRadius.circular(8),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.flightOrange.withValues(
+                                      alpha: 0.12,
+                                    ),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        '詳細画面へ',
+                                        style: TextStyle(
+                                          color: AppColors.flightOrange,
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      SizedBox(width: 2),
+                                      Icon(
+                                        Icons.chevron_right_rounded,
+                                        size: 16,
+                                        color: AppColors.flightOrange,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    )
+                  : const SizedBox(width: double.infinity, height: 0),
             ),
 
             // ==========================================
@@ -2139,9 +2260,12 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
                   vertical: 8,
                 ),
                 decoration: BoxDecoration(
-                  color: palette.background.withOpacity(0.6),
+                  color: palette.background.withValues(alpha: 0.55),
                   border: Border(
-                    top: BorderSide(color: palette.border, width: 0.8),
+                    top: BorderSide(
+                      color: palette.border.withValues(alpha: 0.8),
+                      width: 0.8,
+                    ),
                   ),
                 ),
                 child: Row(
@@ -6026,7 +6150,8 @@ class AccountingHomeCard extends ConsumerWidget {
     final isBalanceOk = discrepancy != null && discrepancy.abs() < 1.0;
 
     return CockpitModuleCard(
-      title: '会計・決算 // 今期累計損益',
+      title: '会計・決算',
+      summaryLabel: '今期累計損益',
       mainSummary: formattedNetIncome,
       icon: Container(
         padding: const EdgeInsets.all(6),
@@ -13094,6 +13219,7 @@ class AttendanceHomeCard extends ConsumerWidget {
 
     return CockpitModuleCard(
       title: '勤怠管理',
+      summaryLabel: '本日の稼働',
       mainSummary: '${netHours.toStringAsFixed(1)}h',
       icon: Container(
         padding: const EdgeInsets.all(6),
@@ -19100,7 +19226,8 @@ class ExpenseHomeCard extends ConsumerWidget {
     final hasPendingTask = unsettledCount > 0 || invalidInvoiceCount > 0;
 
     return CockpitModuleCard(
-      title: '経費管理 // 今月の経費',
+      title: '経費管理',
+      summaryLabel: '今月の経費',
       mainSummary: '¥${NumberFormat('#,###').format(totalAmount)}',
       icon: Container(
         padding: const EdgeInsets.all(6),
@@ -23942,15 +24069,24 @@ class HomePage extends ConsumerWidget {
   }) {
     final children = List<Widget>.empty(growable: true);
 
-    children.clear();
     if (pendingAlerts.isNotEmpty) {
       children.add(_buildPendingSummaryBanner(context, palette, pendingAlerts));
+      children.add(const SizedBox(height: 6));
     }
 
     if (isCompact) {
-      for (final module in activeModules) {
-        children.add(module.buildDashboardCard(context));
-      }
+      children.add(
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final module in activeModules)
+                module.buildDashboardCard(context),
+            ],
+          ),
+        ),
+      );
     } else {
       children.add(_buildMasonryTwoColumns(context, activeModules));
     }
@@ -24069,7 +24205,7 @@ class HomePage extends ConsumerWidget {
     );
   }
 
-  /// 📐 medium / expanded (>= 600pt) 向けメイソンリー風2カラム構成
+  /// 📐 medium / expanded (>= 600pt) 向けメイソンリー風2カラム構成（余白完全均一版）
   Widget _buildMasonryTwoColumns(
     BuildContext context,
     List<SohoModule> activeModules,
@@ -24087,7 +24223,7 @@ class HomePage extends ConsumerWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -24097,7 +24233,7 @@ class HomePage extends ConsumerWidget {
               children: leftColumnWidgets,
             ),
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -24115,8 +24251,68 @@ class HomePage extends ConsumerWidget {
     AppThemePalette palette,
     List<_PendingTaskAlert> alerts,
   ) {
+    final useTwoColumnGrid =
+        MediaQuery.sizeOf(context).width >= 900 && alerts.length > 1;
+
+    Widget buildAlertItem(_PendingTaskAlert alert) {
+      return InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => alert.module.openDetailPage(context),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
+          decoration: useTwoColumnGrid
+              ? BoxDecoration(
+                  color: palette.card.withValues(alpha: 0.55),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: AppColors.warningOrange.withValues(alpha: 0.25),
+                    width: 0.8,
+                  ),
+                )
+              : null,
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppColors.flightOrange.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+                child: Text(
+                  alert.moduleType.title,
+                  style: const TextStyle(
+                    color: AppColors.flightOrange,
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  alert.message,
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 4),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: AppColors.warningOrange,
+                size: 18,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     final alertRows = List<Widget>.empty(growable: true);
-    alertRows.clear();
 
     alertRows.add(
       Row(
@@ -24139,67 +24335,43 @@ class HomePage extends ConsumerWidget {
         ],
       ),
     );
-    alertRows.add(const SizedBox(height: 8));
-    for (var idx = 0; idx < alerts.length; idx++) {
-      final alert = alerts[idx];
-      if (idx > 0) {
+    alertRows.add(const SizedBox(height: 10));
+
+    if (useTwoColumnGrid) {
+      for (var idx = 0; idx < alerts.length; idx += 2) {
+        if (idx > 0) {
+          alertRows.add(const SizedBox(height: 8));
+        }
         alertRows.add(
-          Divider(
-            height: 10,
-            color: AppColors.warningOrange.withValues(alpha: 0.25),
-          ),
-        );
-      }
-      alertRows.add(
-        InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: () => alert.module.openDetailPage(context),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+          IntrinsicHeight(
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.flightOrange.withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(5),
-                  ),
-                  child: Text(
-                    alert.moduleType.title,
-                    style: const TextStyle(
-                      color: AppColors.flightOrange,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
+                Expanded(child: buildAlertItem(alerts[idx])),
+                const SizedBox(width: 10),
                 Expanded(
-                  child: Text(
-                    alert.message,
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  color: AppColors.warningOrange,
-                  size: 18,
+                  child: idx + 1 < alerts.length
+                      ? buildAlertItem(alerts[idx + 1])
+                      : const SizedBox.shrink(),
                 ),
               ],
             ),
           ),
-        ),
-      );
+        );
+      }
+    } else {
+      for (var idx = 0; idx < alerts.length; idx++) {
+        final alert = alerts[idx];
+        if (idx > 0) {
+          alertRows.add(
+            Divider(
+              height: 10,
+              color: AppColors.warningOrange.withValues(alpha: 0.25),
+            ),
+          );
+        }
+        alertRows.add(buildAlertItem(alert));
+      }
     }
 
     return Container(
@@ -26826,7 +26998,8 @@ class PayrollHomeCard extends ConsumerWidget {
         isPastRemind || isPastPayDate || pendingExpenseCount > 0;
 
     return CockpitModuleCard(
-      title: '給与管理 // 今月の手取支給額',
+      title: '給与・報酬',
+      summaryLabel: '今月支給額',
       mainSummary: CurrencyFormatter.format(displayNetPay),
       icon: Container(
         padding: const EdgeInsets.all(6),
@@ -33039,7 +33212,8 @@ class SalesHomeCard extends ConsumerWidget {
     final formattedTotal = CurrencyFormatter.format(totalConfirmedSales);
 
     return CockpitModuleCard(
-      title: '販売・売上管理 // 今月の売上',
+      title: '販売管理',
+      summaryLabel: '今月の売上',
       mainSummary: formattedTotal,
       icon: Container(
         padding: const EdgeInsets.all(6),
@@ -41423,7 +41597,8 @@ class TaxPaymentHomeCard extends ConsumerWidget {
           size: 18,
         ),
       ),
-      title: '納税管理 // 次回納付期限',
+      title: '納税管理',
+      summaryLabel: '次回納付予定',
       mainSummary: mainSummary,
       hasPendingTask: hasAlert,
       pendingTaskMessage: hasAlert
@@ -45071,7 +45246,9 @@ class YearEndTaxHomeCard extends ConsumerWidget {
         (!isCompleted && daysRemaining <= 14) || pendingApprovalCount > 0;
 
     return CockpitModuleCard(
-      title: '年末調整 ($year年分) // 過不足精算見込',
+      title: '年末調整',
+      summaryLabel: '$year年分 年末調整',
+
       mainSummary: formattedAdj,
       icon: Container(
         padding: const EdgeInsets.all(6),

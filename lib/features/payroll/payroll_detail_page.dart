@@ -664,36 +664,11 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
     required double amount,
     required Color color,
   }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: palette.background.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: palette.border, width: 0.6),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: TextStyle(color: palette.textSecondary, fontSize: 10),
-          ),
-          const SizedBox(height: 2),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              CurrencyFormatter.format(amount),
-              style: TextStyle(
-                color: color,
-                fontFamily: 'Monospace',
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-        ],
-      ),
+    return SohoSummaryMetricCard(
+      palette: palette,
+      label: label,
+      value: CurrencyFormatter.format(amount),
+      valueColor: color,
     );
   }
 
@@ -711,8 +686,24 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
   }) {
     final notifier = ref.read(payrollProvider.notifier);
     final badge = buildPayrollStatusBadge(record?.payrollStatus, palette);
+    final monthLabel = '${monthKey.replaceAll('-', '年')}月分';
 
-    return GestureDetector(
+    return SohoAdaptiveRecordTile(
+      palette: palette,
+      dateLabel: monthLabel,
+      displayCode: record?.displayCode,
+      statusBadge: badge,
+      title: record == null
+          ? '給与明細 未作成'
+          : '支給日 ${DateFormat('yyyy/MM/dd').format(record.scheduledPayDate)}',
+      amountText: record == null
+          ? '未転記'
+          : CurrencyFormatter.format(record.netPay),
+      subtitle: record == null
+          ? 'タップしてマスタから給与計画を作成'
+          : '課税総支給 ${CurrencyFormatter.format(record.grossPay)}${record.reimbursedExpenseTotal > 0 ? ' ＋ 立替精算 ${CurrencyFormatter.format(record.reimbursedExpenseTotal)}' : ''}',
+      isSelected: isSelected,
+      isDimmed: record == null,
       onTap: () async {
         if (isWide) {
           setState(() {
@@ -750,84 +741,6 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
           );
         }
       },
-      child: SohoGroupedCard(
-        palette: palette,
-        borderColor: isSelected ? AppColors.flightOrange : null,
-        borderWidth: isSelected ? 1.6 : 1.0,
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          '${monthKey.replaceAll('-', '年')}月分',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: palette.textPrimary,
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      badge,
-                    ],
-                  ),
-
-                  const SizedBox(height: 4),
-                  Text(
-                    record == null
-                        ? 'マスタ未転記（タップで計画作成）'
-                        : '支給日: ${DateFormat('yyyy/MM/dd').format(record.scheduledPayDate)}  #${record.displayCode}',
-                    style: TextStyle(
-                      color: palette.textSecondary,
-                      fontSize: 11,
-                      fontFamily: 'Monospace',
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    record == null
-                        ? '---'
-                        : CurrencyFormatter.format(record.netPay),
-                    style: TextStyle(
-                      color: record == null
-                          ? palette.textSecondary
-                          : AppColors.flightOrange,
-                      fontFamily: 'Monospace',
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-                Text(
-                  record == null
-                      ? ''
-                      : '総支給 ${CurrencyFormatter.format(record.grossPay)}',
-                  style: TextStyle(
-                    color: palette.textSecondary,
-                    fontSize: 10,
-                    fontFamily: 'Monospace',
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
     );
   }
 

@@ -30,9 +30,25 @@ class SalesDetailPage extends ConsumerStatefulWidget {
 }
 
 class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
+  final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   String? _selectedStatusLabelFilter;
   String? _selectedRecordId;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  /// 指定した見積番号（EST-...）で見積本体＋派生請求書一式を即時絞り込み
+  void _filterByEstimateCode(String estimateCode) {
+    setState(() {
+      _searchQuery = estimateCode;
+      _searchController.text = estimateCode;
+      _selectedStatusLabelFilter = null;
+    });
+  }
 
   InputDecoration _buildInputDecoration(
     AppThemePalette palette, {
@@ -361,36 +377,11 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
     String value,
     Color color,
   ) {
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: palette.card,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: palette.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: TextStyle(color: palette.textSecondary, fontSize: 10),
-          ),
-          const SizedBox(height: 4),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              style: TextStyle(
-                color: color,
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-                fontFamily: 'Monospace',
-              ),
-            ),
-          ),
-        ],
-      ),
+    return SohoSummaryMetricCard(
+      palette: palette,
+      label: label,
+      value: value,
+      valueColor: color,
     );
   }
 
@@ -401,14 +392,30 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         TextField(
-          decoration: _buildInputDecoration(
-            palette,
-            hintText: '件名・取引先・管理コード・メモで検索',
-            prefixIcon: const Icon(Icons.search_rounded, size: 18),
-          ),
+          controller: _searchController,
+          decoration:
+              _buildInputDecoration(
+                palette,
+                hintText: '件名・取引先・管理コード・見積番号・メモで検索',
+                prefixIcon: const Icon(Icons.search_rounded, size: 18),
+              ).copyWith(
+                suffixIcon: _searchQuery.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                        tooltip: '検索をクリア',
+                        onPressed: () {
+                          setState(() {
+                            _searchQuery = '';
+                            _searchController.clear();
+                          });
+                        },
+                      )
+                    : null,
+              ),
           style: TextStyle(fontSize: 12, color: palette.textPrimary),
           onChanged: (val) => setState(() => _searchQuery = val),
         ),
+
         const SizedBox(height: 8),
         Wrap(
           spacing: 6,
@@ -502,21 +509,41 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
     }
     if (record.sourceEstimateDisplayCode != null) {
       tags.add(
-        SohoTagBadge(
-          label: '親見積: ${record.sourceEstimateDisplayCode}',
-          color: AppColors.flightOrange,
+        GestureDetector(
+          onTap: () => _filterByEstimateCode(record.sourceEstimateDisplayCode!),
+          child: SohoTagBadge(
+            label: '親見積: ${record.sourceEstimateDisplayCode}',
+            color: AppColors.flightOrange,
+          ),
         ),
       );
     }
-    if (record.salesStatus == SalesStatus.billed &&
-        record.paymentHistory.isNotEmpty) {
-      tags.add(
-        SohoTagBadge(
-          label:
-              '一部入金済 (残 ${CurrencyFormatter.format(record.remainingReceivableBalance)})',
-          color: AppColors.flightOrange,
-        ),
+
+    // インライン警告メッセージ判定（請求済・未入金レコードの期限超過や一部入金残高を通知）
+    String? inlineWarning;
+    if (record.salesStatus == SalesStatus.billed) {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final remainingStr = CurrencyFormatter.format(
+        record.remainingReceivableBalance,
       );
+
+      if (record.expectedPayDate != null) {
+        final due = DateTime(
+          record.expectedPayDate!.year,
+          record.expectedPayDate!.month,
+          record.expectedPayDate!.day,
+        );
+        if (due.isBefore(today)) {
+          final dueStr = DateFormat('yyyy/MM/dd').format(due);
+          inlineWarning = '入金期限（$dueStr）を超過しています（未回収残高: $remainingStr）';
+        }
+      }
+      if (inlineWarning == null && record.paymentHistory.isNotEmpty) {
+        inlineWarning = '一部入金済です（未回収残高: $remainingStr）';
+      } else if (inlineWarning == null && record.expectedPayDate == null) {
+        inlineWarning = '入金予定日が設定されていません';
+      }
     }
 
     return SohoAdaptiveRecordTile(
@@ -536,6 +563,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
         color: statusColor,
       ),
       tags: tags,
+      warningMessage: inlineWarning,
       bottomWidget: isTwoPane
           ? null
           : _buildActionRow(
@@ -630,33 +658,69 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
             style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
           ),
         ),
-        if (!isRecordClosed && record.isEstimateRecord)
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.flightOrange,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            ),
-            onPressed: () {
-              final draftInvoice = ref
+        // _buildActionRow 内（見積レコード時の「請求作成」ボタン部分）
+        if (record.isEstimateRecord &&
+            record.salesStatus == SalesStatus.ordered &&
+            !isRecordClosed) ...[
+          const SizedBox(width: 6),
+          Builder(
+            builder: (context) {
+              // リスト状態の変更（子請求書の追加・削除・取消）を確実に検知して再評価
+              ref.watch(salesRecordListProvider);
+              final canCreate = ref
                   .read(salesRecordListProvider.notifier)
-                  .buildDraftInvoiceFromEstimate(record);
-              showModalBottomSheet(
-                context: context,
-                isScrollControlled: true,
-                backgroundColor: Colors.transparent,
-                builder: (context) => SalesQuickSheet(
-                  editRecord: draftInvoice,
-                  isNewFromEstimate: true,
+                  .canCreateInvoiceFromEstimate(record);
+
+              return ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.flightOrange,
+                  foregroundColor: Colors.white,
+                  disabledBackgroundColor: palette.border.withValues(
+                    alpha: 0.4,
+                  ),
+                  disabledForegroundColor: palette.textSecondary,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: compact ? 10 : 12,
+                    vertical: compact ? 6 : 8,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                ),
+                onPressed: canCreate
+                    ? () {
+                        final draft = ref
+                            .read(salesRecordListProvider.notifier)
+                            .buildDraftInvoiceFromEstimate(record);
+                        showSohoAdaptiveSheet<void>(
+                          context: context,
+                          palette: palette,
+                          isWide: true,
+                          builder: (context) => SalesQuickSheet(
+                            editRecord: draft,
+                            isNewFromEstimate: true,
+                          ),
+                        );
+                      }
+                    : null,
+                icon: Icon(
+                  canCreate
+                      ? Icons.post_add_rounded
+                      : Icons.check_circle_rounded,
+                  size: 14,
+                ),
+                label: Text(
+                  canCreate ? '請求作成' : '全期間請求済',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               );
             },
-            icon: const Icon(Icons.post_add_rounded, size: 15),
-            label: const Text(
-              '請求作成',
-              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-            ),
           ),
+        ],
+
         if (!isRecordClosed && record.salesStatus == SalesStatus.billed)
           ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
@@ -912,6 +976,15 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                   }),
                 ],
               ),
+            ),
+          ],
+          // 見積レコードの場合：紐づく子請求書一覧 ＆ 契約消化サマリー
+          if (record.isEstimateRecord) ...[
+            const SizedBox(height: 14),
+            _buildLinkedInvoicesCard(
+              palette: palette,
+              estimate: record,
+              isTwoPane: true,
             ),
           ],
           // 入金消込履歴
@@ -1254,6 +1327,236 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
             ),
           );
         },
+      ),
+    );
+  }
+
+  /// 見積レコードに紐づく請求書一覧（作成済月・請求合計・残契約額）サマリーカード
+  Widget _buildLinkedInvoicesCard({
+    required AppThemePalette palette,
+    required SalesRecord estimate,
+    required bool isTwoPane,
+  }) {
+    final allRecords = ref.watch(salesRecordListProvider);
+    final notifier = ref.read(salesRecordListProvider.notifier);
+
+    final linkedInvoices =
+        allRecords
+            .where((r) => !r.isDeleted && r.sourceEstimateId == estimate.id)
+            .toList()
+          ..sort((a, b) {
+            final keyA = notifier.resolveCoveredBillingMonthKey(a) ?? '';
+            final keyB = notifier.resolveCoveredBillingMonthKey(b) ?? '';
+            return keyA.compareTo(keyB);
+          });
+
+    // 有効な請求書（取消済以外）の合計額
+    final validInvoices = linkedInvoices
+        .where((r) => r.salesStatus != SalesStatus.cancelled)
+        .toList();
+    final totalBilledAmount = validInvoices.fold<double>(
+      0.0,
+      (sum, r) => sum + r.totalClaimAmount,
+    );
+
+    // 契約月数の算出（開始日〜終了日がある場合は月数 × 単月見積額を総契約額とする）
+    int contractMonths = 1;
+    if (estimate.contractStartDate != null &&
+        estimate.contractEndDate != null) {
+      final s = estimate.contractStartDate!;
+      final e = estimate.contractEndDate!;
+      final diff = (e.year - s.year) * 12 + (e.month - s.month) + 1;
+      if (diff >= 1) contractMonths = diff;
+    }
+    final expectedTotalContract = estimate.totalClaimAmount * contractMonths;
+    final remainingContractAmount = (expectedTotalContract - totalBilledAmount)
+        .clamp(0.0, double.infinity);
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: palette.card,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: palette.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.receipt_long_rounded,
+                size: 16,
+                color: AppColors.flightOrange,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '紐づく請求書一覧 (${validInvoices.length} / $contractMonths件)',
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              if (isTwoPane)
+                TextButton.icon(
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.flightOrange,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(0, 28),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: () => _filterByEstimateCode(estimate.displayCode),
+                  icon: const Icon(Icons.filter_list_rounded, size: 14),
+                  label: const Text(
+                    '一覧で絞り込む',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          // 請求合計 ＆ 残契約額 サマリーボックス
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: palette.background.withValues(alpha: 0.6),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: palette.border),
+            ),
+            child: Column(
+              children: [
+                if (contractMonths > 1) ...[
+                  _buildDetailRow(
+                    palette,
+                    '契約予定総額 ($contractMonthsヶ月分)',
+                    CurrencyFormatter.format(expectedTotalContract),
+                  ),
+                  const SizedBox(height: 6),
+                ],
+                _buildDetailRow(
+                  palette,
+                  '請求済合計 (有効${validInvoices.length}件)',
+                  CurrencyFormatter.format(totalBilledAmount),
+                  valueColor: AppColors.successGreen,
+                ),
+                const SizedBox(height: 6),
+                _buildDetailRow(
+                  palette,
+                  '未請求 残契約額',
+                  CurrencyFormatter.format(remainingContractAmount),
+                  valueColor: remainingContractAmount > 0
+                      ? AppColors.flightOrange
+                      : palette.textSecondary,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (linkedInvoices.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                'この見積から作成された請求書はまだありません',
+                style: TextStyle(color: palette.textSecondary, fontSize: 11.5),
+              ),
+            )
+          else
+            ...linkedInvoices.map((inv) {
+              final monthKey =
+                  notifier.resolveCoveredBillingMonthKey(inv) ?? '-';
+              final monthLabel = monthKey.contains('-')
+                  ? '${monthKey.split('-')[0]}年${int.tryParse(monthKey.split('-')[1]) ?? monthKey.split('-')[1]}月分'
+                  : monthKey;
+              final invDateStr = inv.invoiceDate != null
+                  ? '請求日 ${DateFormat('yyyy/MM/dd').format(inv.invoiceDate!)}'
+                  : '請求日未設定';
+              final stColor = _statusColor(palette, inv);
+
+              return InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: isTwoPane
+                    ? () => setState(() => _selectedRecordId = inv.id)
+                    : null,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 7,
+                    horizontal: 4,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Text(
+                                  monthLabel,
+                                  style: TextStyle(
+                                    color: palette.textPrimary,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    fontFamily: 'Monospace',
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  inv.displayCode,
+                                  style: TextStyle(
+                                    color: palette.textSecondary,
+                                    fontSize: 10.5,
+                                    fontFamily: 'Monospace',
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              invDateStr,
+                              style: TextStyle(
+                                color: palette.textSecondary,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      SohoStatusBadge(
+                        label: inv.displayStatusLabel,
+                        color: stColor,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        CurrencyFormatter.format(inv.totalClaimAmount),
+                        style: TextStyle(
+                          color: inv.salesStatus == SalesStatus.cancelled
+                              ? palette.textSecondary
+                              : palette.textPrimary,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.bold,
+                          fontFamily: 'Monospace',
+                          decoration: inv.salesStatus == SalesStatus.cancelled
+                              ? TextDecoration.lineThrough
+                              : null,
+                        ),
+                      ),
+                      if (isTwoPane) ...[
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 16,
+                          color: palette.textSecondary,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              );
+            }),
+        ],
       ),
     );
   }

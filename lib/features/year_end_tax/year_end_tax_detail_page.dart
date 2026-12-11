@@ -13,8 +13,8 @@ import '../../core/utils/currency_formatter.dart';
 import '../../core/vault/receipt_storage_repository.dart';
 import '../../core/widgets/soho_common_widgets.dart';
 import '../../core/widgets/soho_glass_app_bar.dart';
+import '../../core/widgets/soho_responsive_widgets.dart' hide SohoStatusBadge;
 import '../../core/widgets/soho_target_user_selector_pill.dart';
-import '../../core/widgets/soho_glass_app_bar.dart';
 import '../accounting/accounting_provider.dart';
 import '../payroll/payroll_provider.dart';
 import '../settings/settings_provider.dart';
@@ -143,42 +143,48 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
       const SizedBox(height: 12),
 
       // 過不足精算ヒーローカード
-      SohoGroupedCard(
+      // 過不足精算ヒーローカード ＋ 年調年税額サマリー（SohoSummaryMetricCard 統一版）
+      SohoSummaryMetricCard(
         palette: palette,
-        borderColor: AppColors.flightOrange,
-        borderWidth: 1.4,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              isRefund ? '年末調整 超過還付額' : '年末調整 不足追加徴収額',
-              style: TextStyle(color: palette.textSecondary, fontSize: 12),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '${isRefund ? "+" : ""}${CurrencyFormatter.format(record.adjustmentAmount)}',
-              style: TextStyle(
-                color: isRefund ? AppColors.successGreen : AppColors.errorRed,
-                fontSize: 28,
-                fontWeight: FontWeight.bold,
-                fontFamily: 'Monospace',
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              '還流先: ${record.targetMonth.label}（既反映済: ${CurrencyFormatter.format(record.alreadyReflectedAmount)}）',
-              style: TextStyle(color: palette.textSecondary, fontSize: 11.5),
-            ),
-            if (record.isCompleted && approverDisplayName != null) ...[
-              const SizedBox(height: 4),
-              Text(
-                '承認者: $approverDisplayName',
-                style: TextStyle(color: palette.textSecondary, fontSize: 11),
-              ),
-            ],
-          ],
-        ),
+        label: isRefund
+            ? '年末調整 超過還付額（還流先: ${record.targetMonth.label}）'
+            : '年末調整 不足追加徴収額（還流先: ${record.targetMonth.label}）',
+        value:
+            '${isRefund ? "+" : ""}${CurrencyFormatter.format(record.adjustmentAmount)}',
+        valueColor: isRefund ? AppColors.successGreen : AppColors.errorRed,
+        isHighlighted: true,
       ),
+      const SizedBox(height: 8),
+      Row(
+        children: [
+          Expanded(
+            child: SohoSummaryMetricCard(
+              palette: palette,
+              label: '年調年税額（確定税額）',
+              value: CurrencyFormatter.format(record.calculatedAnnualTax),
+              valueColor: palette.textPrimary,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: SohoSummaryMetricCard(
+              palette: palette,
+              label: '既源泉徴収税額合計',
+              value: CurrencyFormatter.format(record.combinedWithheldTax),
+              valueColor: AppColors.infoBlue,
+            ),
+          ),
+        ],
+      ),
+      if (record.isCompleted && approverDisplayName != null) ...[
+        const SizedBox(height: 6),
+        Text(
+          '承認済（承認者: $approverDisplayName ／ 既反映済: ${CurrencyFormatter.format(record.alreadyReflectedAmount)}）',
+          textAlign: TextAlign.right,
+          style: TextStyle(color: palette.textSecondary, fontSize: 11),
+        ),
+      ],
+      const SizedBox(height: 14),
       const SizedBox(height: 14),
 
       // No.4: 添付控除証明書・源泉徴収票プレビューギャラリー

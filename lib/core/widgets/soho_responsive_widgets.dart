@@ -303,7 +303,7 @@ Future<T?> showSohoAdaptiveSheet<T>({
   );
 }
 
-/// カード自身の描画幅に応じて「3行表示（< 420pt）」と「2行表示（>= 420pt）」へ自動変形する共通明細タイル。
+/// スマホ・タブレット・PCすべての画面幅で統一された3段＋任意スロット構成を描画する共通明細タイル。
 class SohoAdaptiveRecordTile extends StatefulWidget {
   const SohoAdaptiveRecordTile({
     super.key,
@@ -315,6 +315,8 @@ class SohoAdaptiveRecordTile extends StatefulWidget {
     this.displayCode,
     this.subtitle,
     this.tags = const <Widget>[],
+    this.trailingAccessory,
+    this.warningMessage,
     this.bottomWidget,
     this.isSelected = false,
     this.isDimmed = false,
@@ -329,12 +331,12 @@ class SohoAdaptiveRecordTile extends StatefulWidget {
   final String? displayCode;
   final String? subtitle;
   final List<Widget> tags;
+  final Widget? trailingAccessory;
+  final String? warningMessage;
   final Widget? bottomWidget;
   final bool isSelected;
   final bool isDimmed;
   final VoidCallback? onTap;
-
-  static const double _compactTileBreakpoint = 420.0;
 
   @override
   State<SohoAdaptiveRecordTile> createState() => _SohoAdaptiveRecordTileState();
@@ -373,27 +375,33 @@ class _SohoAdaptiveRecordTileState extends State<SohoAdaptiveRecordTile> {
             onTap: widget.onTap,
             borderRadius: BorderRadius.circular(14.0),
             hoverColor: palette.textPrimary.withValues(alpha: 0.03),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 14.0,
-                vertical: 12.0,
-              ),
-              child: LayoutBuilder(
-                builder: (BuildContext context, BoxConstraints constraints) {
-                  final bool isCompactLayout =
-                      constraints.maxWidth <
-                      SohoAdaptiveRecordTile._compactTileBreakpoint;
-
-                  return Column(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14.0, 12.0, 14.0, 12.0),
+                  child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
-                      if (isCompactLayout)
-                        _buildThreeRowLayout(palette)
-                      else
-                        _buildTwoRowLayout(palette),
+                      _buildHeaderMetaRow(palette),
+                      const SizedBox(height: 6.0),
+                      _buildMainTitleAmountRow(palette),
+                      if (_hasSubtitleRow) ...<Widget>[
+                        const SizedBox(height: 6.0),
+                        _buildSubtitleRow(palette),
+                      ],
+                      if (widget.tags.isNotEmpty) ...<Widget>[
+                        const SizedBox(height: 6.0),
+                        Wrap(
+                          spacing: 6.0,
+                          runSpacing: 4.0,
+                          children: widget.tags,
+                        ),
+                      ],
                       if (widget.bottomWidget != null) ...<Widget>[
-                        const SizedBox(height: 8.0),
+                        const SizedBox(height: 10.0),
                         Divider(
                           height: 1.0,
                           thickness: 1.0,
@@ -403,9 +411,12 @@ class _SohoAdaptiveRecordTileState extends State<SohoAdaptiveRecordTile> {
                         widget.bottomWidget!,
                       ],
                     ],
-                  );
-                },
-              ),
+                  ),
+                ),
+                if (widget.warningMessage != null &&
+                    widget.warningMessage!.trim().isNotEmpty)
+                  _buildInlineWarningBar(widget.warningMessage!.trim()),
+              ],
             ),
           ),
         ),
@@ -413,196 +424,175 @@ class _SohoAdaptiveRecordTileState extends State<SohoAdaptiveRecordTile> {
     );
   }
 
-  /// 狭幅（maxWidth < 420pt）時の3行レイアウト。
-  Widget _buildThreeRowLayout(AppThemePalette palette) {
-    final String metaText = _buildMetaLineText(includeDate: false);
+  bool get _hasSubtitleRow =>
+      (widget.subtitle != null && widget.subtitle!.trim().isNotEmpty) ||
+      widget.trailingAccessory != null;
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+  /// 1段目：日付（基準）＋控えめな管理番号（左）／ 固定幅ステータスバッジ（右）
+  Widget _buildHeaderMetaRow(AppThemePalette palette) {
+    final String code = widget.displayCode?.trim() ?? '';
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: <Widget>[
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: Wrap(
-                spacing: 6.0,
-                runSpacing: 4.0,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: <Widget>[
-                  Text(
-                    widget.dateLabel,
+        Expanded(
+          child: Row(
+            children: <Widget>[
+              Text(
+                widget.dateLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.0,
+                  fontWeight: FontWeight.w600,
+                  color: palette.textPrimary.withValues(alpha: 0.85),
+                  fontFamily: 'monospace',
+                  fontFeatures: const <FontFeature>[
+                    FontFeature.tabularFigures(),
+                  ],
+                ),
+              ),
+              if (code.isNotEmpty) ...<Widget>[
+                const SizedBox(width: 8.0),
+                Expanded(
+                  child: Text(
+                    code,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 12.0,
-                      fontWeight: FontWeight.w500,
-                      color: palette.textSecondary,
+                      fontSize: 10.0,
+                      fontWeight: FontWeight.w400,
+                      color: palette.textSecondary.withValues(alpha: 0.65),
                       fontFamily: 'monospace',
                       fontFeatures: const <FontFeature>[
                         FontFeature.tabularFigures(),
                       ],
                     ),
                   ),
-                  for (final Widget tag in widget.tags) tag,
-                ],
-              ),
-            ),
-            const SizedBox(width: 8.0),
-            widget.statusBadge,
-          ],
-        ),
-        const SizedBox(height: 6.0),
-        Text(
-          widget.title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 14.0,
-            fontWeight: FontWeight.w600,
-            height: 1.3,
-            color: palette.textPrimary,
+                ),
+              ],
+            ],
           ),
         ),
-        const SizedBox(height: 6.0),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
-          children: <Widget>[
-            Expanded(
-              child: metaText.isEmpty
-                  ? const SizedBox.shrink()
-                  : Text(
-                      metaText,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.0,
-                        color: palette.textSecondary,
-                        fontFamily: 'monospace',
-                        fontFeatures: const <FontFeature>[
-                          FontFeature.tabularFigures(),
-                        ],
-                      ),
-                    ),
-            ),
-            const SizedBox(width: 10.0),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 160.0),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerRight,
-                child: Text(
-                  widget.amountText,
-                  style: TextStyle(
-                    fontSize: 17.0,
-                    fontWeight: FontWeight.w700,
-                    color: palette.textPrimary,
-                    fontFamily: 'monospace',
-                    fontFeatures: const <FontFeature>[
-                      FontFeature.tabularFigures(),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
+        const SizedBox(width: 8.0),
+        widget.statusBadge,
       ],
     );
   }
 
-  /// 広幅（maxWidth >= 420pt）時の2行レイアウト。
-  Widget _buildTwoRowLayout(AppThemePalette palette) {
-    final String metaText = _buildMetaLineText(includeDate: true);
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+  /// 2段目：件名・タイトル（左）／ 20pt太字等幅の強調金額＋シェブロン（右）
+  Widget _buildMainTitleAmountRow(AppThemePalette palette) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: <Widget>[
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: <Widget>[
-            Expanded(
-              child: Text(
-                widget.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 14.0,
-                  fontWeight: FontWeight.w600,
-                  color: palette.textPrimary,
-                ),
-              ),
+        Expanded(
+          child: Text(
+            widget.title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 14.5,
+              fontWeight: FontWeight.w700,
+              height: 1.3,
+              color: palette.textPrimary,
             ),
-            const SizedBox(width: 12.0),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 200.0),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerRight,
-                child: Text(
-                  widget.amountText,
-                  style: TextStyle(
-                    fontSize: 18.0,
-                    fontWeight: FontWeight.w700,
-                    color: palette.textPrimary,
-                    fontFamily: 'monospace',
-                    fontFeatures: const <FontFeature>[
-                      FontFeature.tabularFigures(),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
-        const SizedBox(height: 6.0),
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: Row(
-                children: <Widget>[
-                  if (metaText.isNotEmpty)
-                    Flexible(
-                      child: Text(
-                        metaText,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11.0,
-                          color: palette.textSecondary,
-                          fontFamily: 'monospace',
-                          fontFeatures: const <FontFeature>[
-                            FontFeature.tabularFigures(),
-                          ],
-                        ),
-                      ),
-                    ),
-                  for (final Widget tag in widget.tags) ...<Widget>[
-                    const SizedBox(width: 6.0),
-                    tag,
-                  ],
-                ],
+        const SizedBox(width: 12.0),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 180.0),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: Text(
+              widget.amountText,
+              style: TextStyle(
+                fontSize: 20.0,
+                fontWeight: FontWeight.w700,
+                color: palette.textPrimary,
+                fontFamily: 'monospace',
+                fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
               ),
             ),
-            const SizedBox(width: 8.0),
-            widget.statusBadge,
-          ],
+          ),
         ),
+        if (widget.onTap != null) ...<Widget>[
+          const SizedBox(width: 4.0),
+          Icon(
+            Icons.chevron_right_rounded,
+            size: 18.0,
+            color: palette.textSecondary.withValues(alpha: 0.6),
+          ),
+        ],
       ],
     );
   }
 
-  String _buildMetaLineText({required bool includeDate}) {
-    final List<String> parts = <String>[];
-    if (includeDate && widget.dateLabel.trim().isNotEmpty) {
-      parts.add(widget.dateLabel.trim());
-    }
-    if (widget.displayCode != null && widget.displayCode!.trim().isNotEmpty) {
-      parts.add(widget.displayCode!.trim());
-    }
-    if (widget.subtitle != null && widget.subtitle!.trim().isNotEmpty) {
-      parts.add(widget.subtitle!.trim());
-    }
-    return parts.join(' ・ ');
+  /// 3段目：補足詳細テキスト（左）／ 添付アイコン等の補助ウィジェット（右）
+  Widget _buildSubtitleRow(AppThemePalette palette) {
+    final String sub = widget.subtitle?.trim() ?? '';
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: <Widget>[
+        Expanded(
+          child: sub.isEmpty
+              ? const SizedBox.shrink()
+              : Text(
+                  sub,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.35,
+                    color: palette.textSecondary,
+                  ),
+                ),
+        ),
+        if (widget.trailingAccessory != null) ...<Widget>[
+          const SizedBox(width: 8.0),
+          widget.trailingAccessory!,
+        ],
+      ],
+    );
+  }
+
+  /// 最下部：インライン警告帯（会議費の出席者未登録や入金遅延など）
+  Widget _buildInlineWarningBar(String message) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 8.0),
+      decoration: BoxDecoration(
+        color: AppColors.errorRed.withValues(alpha: 0.08),
+        border: Border(
+          top: BorderSide(
+            color: AppColors.errorRed.withValues(alpha: 0.22),
+            width: 0.8,
+          ),
+        ),
+      ),
+      child: Row(
+        children: <Widget>[
+          const Icon(
+            Icons.error_outline_rounded,
+            size: 15.0,
+            color: AppColors.errorRed,
+          ),
+          const SizedBox(width: 6.0),
+          Expanded(
+            child: Text(
+              message,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: AppColors.errorRed,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -821,6 +811,83 @@ class SohoDetailPaneHeader extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// 全画面共通の上部サマリーKPIカード（ラベル左上・強調数値右下寄せ・等幅19pt）
+class SohoSummaryMetricCard extends StatelessWidget {
+  const SohoSummaryMetricCard({
+    super.key,
+    required this.palette,
+    required this.label,
+    required this.value,
+    this.valueColor,
+    this.isHighlighted = false,
+  });
+
+  final AppThemePalette palette;
+  final String label;
+  final String value;
+  final Color? valueColor;
+  final bool isHighlighted;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color effectiveColor =
+        valueColor ??
+        (isHighlighted ? AppColors.flightOrange : palette.textPrimary);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 10.0),
+      decoration: BoxDecoration(
+        color: isHighlighted
+            ? AppColors.flightOrange.withValues(alpha: 0.10)
+            : palette.card,
+        borderRadius: BorderRadius.circular(12.0),
+        border: Border.all(
+          color: isHighlighted ? AppColors.flightOrange : palette.border,
+          width: isHighlighted ? 1.4 : 1.0,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Text(
+            label,
+            textAlign: TextAlign.left,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: isHighlighted
+                  ? AppColors.flightOrange
+                  : palette.textSecondary,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 6.0),
+          Align(
+            alignment: Alignment.centerRight,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Text(
+                value,
+                style: TextStyle(
+                  color: effectiveColor,
+                  fontSize: 19.0,
+                  fontWeight: FontWeight.w700,
+                  fontFamily: 'monospace',
+                  fontFeatures: const <FontFeature>[
+                    FontFeature.tabularFigures(),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

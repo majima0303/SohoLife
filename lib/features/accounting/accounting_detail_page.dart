@@ -608,6 +608,40 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Row(
+          children: [
+            Expanded(
+              child: SohoSummaryMetricCard(
+                palette: palette,
+                label: '当期売上高',
+                value: CurrencyFormatter.format(statements.totalSales),
+                valueColor: palette.textPrimary,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: SohoSummaryMetricCard(
+                palette: palette,
+                label: '当期費用合計',
+                value: CurrencyFormatter.format(
+                  statements.totalExpenses + statements.totalPayroll,
+                ),
+                valueColor: palette.textSecondary,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        SohoSummaryMetricCard(
+          palette: palette,
+          label: '当期純利益（税引前・税引後自動反映）',
+          value: CurrencyFormatter.format(statements.netIncome),
+          valueColor: statements.netIncome >= 0
+              ? AppColors.successGreen
+              : AppColors.errorRed,
+          isHighlighted: true,
+        ),
+        const SizedBox(height: 14),
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(

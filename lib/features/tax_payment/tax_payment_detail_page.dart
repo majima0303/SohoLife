@@ -320,29 +320,36 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
           child: Row(
             children: [
-              _SummaryChip(
-                palette: palette,
-                label: '年間見込/確定合計',
-                value: '¥${nf.format(totalEstimated.round())}',
-                color: palette.textPrimary,
+              Expanded(
+                child: SohoSummaryMetricCard(
+                  palette: palette,
+                  label: '年間見込/確定合計',
+                  value: '¥${nf.format(totalEstimated.round())}',
+                  valueColor: palette.textPrimary,
+                ),
               ),
               const SizedBox(width: 8),
-              _SummaryChip(
-                palette: palette,
-                label: '納付完了済',
-                value: '¥${nf.format(totalPaid.round())}',
-                color: AppColors.successGreen,
+              Expanded(
+                child: SohoSummaryMetricCard(
+                  palette: palette,
+                  label: '納付完了済',
+                  value: '¥${nf.format(totalPaid.round())}',
+                  valueColor: AppColors.successGreen,
+                ),
               ),
               const SizedBox(width: 8),
-              _SummaryChip(
-                palette: palette,
-                label: '未納付残高',
-                value: '¥${nf.format(totalUnpaid.round())}',
-                color: AppColors.flightOrange,
+              Expanded(
+                child: SohoSummaryMetricCard(
+                  palette: palette,
+                  label: '未納付残高',
+                  value: '¥${nf.format(totalUnpaid.round())}',
+                  valueColor: AppColors.flightOrange,
+                ),
               ),
             ],
           ),
         ),
+
         if (records.isNotEmpty)
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -567,6 +574,38 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
     final paidSubtitle = (r.isPaid && r.paidDate != null)
         ? '納付日 ${DateFormat('yyyy/MM/dd').format(r.paidDate!)}'
         : r.targetPeriod;
+
+    // インライン警告メッセージ判定（申告・納付対象かつ未納付のレコードのみ）
+    String? inlineWarning;
+    if (r.isApplicable && !r.isPaid) {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final due = DateTime(r.dueDate.year, r.dueDate.month, r.dueDate.day);
+
+      if (due.isBefore(today)) {
+        inlineWarning = '法定納期限を超過しています（納付完了登録を行ってください）';
+      } else {
+        int bizDays = 0;
+        var cursor = today.add(const Duration(days: 1));
+        while (!cursor.isAfter(due)) {
+          if (BusinessDayHelper.isBusinessDay(cursor)) {
+            bizDays++;
+          }
+          cursor = cursor.add(const Duration(days: 1));
+        }
+
+        if (bizDays == 0) {
+          inlineWarning = '本日が法定納付期限です';
+        } else if (bizDays <= 10) {
+          inlineWarning = r.isTaxConfirmed
+              ? '納付期限まであと$bizDays営業日です（納付手続きを行ってください）'
+              : '納付期限まであと$bizDays営業日です（申告税額を確定してください）';
+        } else if (!r.isTaxConfirmed) {
+          inlineWarning = '仮試算額です（申告書確定後に税額を確定してください）';
+        }
+      }
+    }
+
     return SohoAdaptiveRecordTile(
       palette: palette,
       dateLabel: dueStr,
@@ -585,6 +624,7 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
         if (!r.isApplicable)
           SohoTagBadge(label: '対象外', color: palette.textSecondary),
       ],
+      warningMessage: inlineWarning,
       bottomWidget: Row(
         children: [
           Icon(

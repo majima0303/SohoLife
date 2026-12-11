@@ -143,8 +143,13 @@ abstract class BaseRecord {
 * **パターンC：中央コンテナ制限 (`SohoResponsiveContainer` / 適用：年末調整詳細・設定画面・通帳ビュー)**: 大画面時も `maxWidth: 840pt`（年調2ペイン時は `maxWidth: 1200pt`）で中央配置。
 
 ### 4.3 共通UIコンポーネント規格
+* **`SohoSummaryMetricCard`（上部サマリーKPIカード）**: 勤怠・経費・販売・給与・納税の各詳細画面上部に配置する統一集計カード。上部に指標ラベル（`10.5pt` / `w600` / 左寄せ・1行省略可）、下部に強調数値（`19.0pt` / `w700` / 等幅 `tabularFigures` / **右寄せ**・`FittedBox` 自動縮小）を配置し、`isHighlighted: true` 指定時はフライトオレンジ枠線（`1.4pt`）および薄オレンジ背景ティントで最注目指標を強調する。
 * **`SohoDetailPaneHeader`（右ペイン共通3段ヘッダー）**: 1段目 `SohoStatusBadge`＋属性タグ（`Wrap`）、2段目 タイトル（`20pt` 太字）＋ `displayCode`（タップコピー可・UID非表示）、3段目 左寄せ `Wrap` 操作ボタン群（主操作オレンジ塗り ➔ 副操作・PDF枠線 ➔ 削除赤枠）。
-* **`SohoAdaptiveRecordTile`（明細タイル自動変形）**: 描画幅 `maxWidth < 420pt` で3行表示、`maxWidth >= 420pt` で2行表示へ自動変形（最下部に任意 `bottomWidget` スロット配置可）。
+* **`SohoAdaptiveRecordTile`（明細タイル統一レイアウト）**: 描画幅にかかわらずスマホ・タブレット・PC2ペインすべてで統一の3段＋タグ折り返し＋任意スロット構成を描画する。
+  * **1段目（メタ情報行）**: 左に日付（`12.0pt` / `w600` / `textPrimary` 85%）＋ `8pt` 空けて控えめな `displayCode`（`10.0pt` / `w400` / `textSecondary` 65% / 等幅・省略可）、右に `statusBadge`（高さ `22pt` 固定）を配置。
+  * **2段目（主役行）**: 左にタイトル（`14.5pt` / `w700` / 最大2行）、右に大きく強調した金額（`20.0pt` / `w700` / 等幅 `tabularFigures`）＋ `onTap != null` 時の右端シェブロン（`>`）を配置。
+  * **3段目（補足行・タグ折り返し）**: `subtitle`（`11.5pt` / `textSecondary` / 最大2行）を左に独立行表示し、右端に任意の `trailingAccessory`（証憑クリップアイコン等）を配置。`tags` 指定時はその直下に `Wrap` で安全に折り返し配置する。
+  * **4段目（任意スロット・警告帯）**: `bottomWidget` 指定時は仕切り線の下に配置し、`warningMessage` 指定時はカード最下部に薄い警告背景帯（`AppColors.errorRed` 8%透過＋警告アイコン）でインライン警告を表示する。
 * **`SohoStatusBadge` / `SohoTagBadge`**: メインバッジは**高さ `22pt` 固定・最小横幅 `68pt` 固定**、補助タグは高さ `20pt` 固定。
 * **`SohoTargetUserSelectorPill`（対象者切替ピル）**: マルチユーザー時（`admin` / `accountant` かつ有効メンバー2名以上）のみ表示し、UIDではなく `displayName` / `employeeName` で対象者を切り替える（1人法人・個人事業主・`member` ロール時は非表示）。
 * **`showSohoAdaptiveSheet`（適応型モーダル）**: `width < 600pt` は下端ボトムシート（最大高さ `90%`）、`width >= 600pt` は中央ダイアログ（標準 `maxWidth: 520pt`、ワイド時 `maxWidth: 860pt` かつ `width >= 720pt` で左右2カラム化）。
