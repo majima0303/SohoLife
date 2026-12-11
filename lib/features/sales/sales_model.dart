@@ -876,7 +876,7 @@ class SalesSettings {
 class SalesCalculator {
   /// 税別・税率別金額集計結果
   static Map<SalesTaxCategory, double> calculateSubtotalsByTaxCategory(
-    List items,
+    List<SalesItem> items,
     TaxCalculationMode taxMode,
   ) {
     final Map<SalesTaxCategory, double> result = {
@@ -884,14 +884,17 @@ class SalesCalculator {
       SalesTaxCategory.reduced8: 0.0,
       SalesTaxCategory.exempt0: 0.0,
     };
+
     for (final item in items) {
       double lineTaxExcludedAmount = item.lineAmount;
       if (taxMode == TaxCalculationMode.taxIncluded &&
           item.taxCategory.rate > 0) {
-        lineTaxExcludedAmount = TaxRoundingHelper.floorToUnit(
-          item.lineAmount / (1.0 + item.taxCategory.rate),
-          1,
+        final includedTax = TaxRoundingHelper.calcConsumptionTax(
+          amount: item.lineAmount,
+          rate: item.taxCategory.rate,
+          isTaxIncluded: true,
         );
+        lineTaxExcludedAmount = item.lineAmount - includedTax;
       }
       result[item.taxCategory] =
           (result[item.taxCategory] ?? 0.0) + lineTaxExcludedAmount;
@@ -900,7 +903,10 @@ class SalesCalculator {
   }
 
   /// 税率別端数処理済みの消費税合計（インボイス制度準拠）
-  static double calculateTaxAmount(List items, TaxCalculationMode taxMode) {
+  static double calculateTaxAmount(
+    List<SalesItem> items,
+    TaxCalculationMode taxMode,
+  ) {
     final subtotals = calculateSubtotalsByTaxCategory(items, taxMode);
     double totalTax = 0.0;
     subtotals.forEach((category, subtotal) {
@@ -917,7 +923,7 @@ class SalesCalculator {
 
   /// 税抜合計金額
   static double calculateSubtotalAmount(
-    List items,
+    List<SalesItem> items,
     TaxCalculationMode taxMode,
   ) {
     final subtotals = calculateSubtotalsByTaxCategory(items, taxMode);
@@ -926,7 +932,7 @@ class SalesCalculator {
 
   /// 相殺後の純税抜小計ベース源泉徴収税額（復興特別所得税含む・1円未満切捨）
   static double calculateWithholdingTax(
-    List items,
+    List<SalesItem> items,
     TaxCalculationMode taxMode, {
     bool isTaxIncludedBase = false,
   }) {
@@ -937,13 +943,16 @@ class SalesCalculator {
       if (!isTaxIncludedBase &&
           taxMode == TaxCalculationMode.taxIncluded &&
           item.taxCategory.rate > 0) {
-        baseAmount = TaxRoundingHelper.floorToUnit(
-          item.lineAmount / (1.0 + item.taxCategory.rate),
-          1,
+        final includedTax = TaxRoundingHelper.calcConsumptionTax(
+          amount: item.lineAmount,
+          rate: item.taxCategory.rate,
+          isTaxIncluded: true,
         );
+        baseAmount = item.lineAmount - includedTax;
       }
       netTargetAmount += baseAmount;
     }
+
     if (netTargetAmount <= 0) return 0.0;
     if (netTargetAmount <= 1000000.0) {
       return TaxRoundingHelper.floorToUnit(netTargetAmount * 0.1021, 1);

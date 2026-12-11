@@ -13,7 +13,7 @@ class TaxRoundingHelper {
   static double floorToUnit(double amount, int unit) {
     if (unit <= 0) return amount;
     if (amount < 0) return 0.0;
-    return ((amount / unit).floor() * unit).toDouble();
+    return (((amount + 1e-9) / unit).floor() * unit).toDouble();
   }
 
   /// 消費税額を算出する（1円未満切り捨て）

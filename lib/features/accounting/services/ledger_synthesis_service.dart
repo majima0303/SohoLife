@@ -1,12 +1,12 @@
 import 'package:intl/intl.dart';
+import 'package:soho_life/core/models/base_record.dart';
+import 'package:soho_life/features/accounting/accounting_model.dart';
+import 'package:soho_life/features/expense/expense_model.dart';
+import 'package:soho_life/features/payroll/payroll_model.dart';
+import 'package:soho_life/features/sales/sales_model.dart';
+import 'package:soho_life/features/tax_payment/tax_payment_model.dart';
 
-import '../../expense/expense_model.dart';
-import '../../payroll/payroll_model.dart';
-import '../../sales/sales_model.dart';
-import '../../tax_payment/tax_payment_model.dart';
-import '../accounting_model.dart';
-
-/// 📒 複式簿記仕訳合成 ＆ PL/BS・通帳ビュー集計エンジン (`LedgerSynthesisService`)
+/// 📒 複式簿記仕訳合成 ＆ PL/BS・通帳ビュー集計エンジン (LedgerSynthesisService)
 class LedgerSynthesisService {
   const LedgerSynthesisService();
 
@@ -81,6 +81,7 @@ class LedgerSynthesisService {
           ),
         );
       }
+
       // 【仕訳② 現金主義】着金履歴ごとに合成
       double cumulativeSettled = 0.0;
       for (final p in s.paymentHistory) {
@@ -90,7 +91,6 @@ class LedgerSynthesisService {
         );
         final settledThisTime = p.totalSettledReceivable;
         cumulativeSettled += settledThisTime;
-
         final receivableCredit = settledThisTime <= beforeRemaining
             ? settledThisTime
             : beforeRemaining;
@@ -184,6 +184,7 @@ class LedgerSynthesisService {
           );
         }
       }
+
       // 外貨（USD）着金時の為替差損益
       if (s.exchangeGainLoss != 0) {
         final fxDate = s.actualPayDate ?? invDate;
@@ -292,7 +293,6 @@ class LedgerSynthesisService {
           );
         }
       }
-
       // 【貸倒損失仕訳】
       if (s.salesStatus == SalesStatus.badDebt) {
         final badDate = s.cancelledAt ?? invDate;
@@ -315,10 +315,12 @@ class LedgerSynthesisService {
         );
       }
     }
-    // 2. 経費・定額固定費モジュール (`vault_expenses`) の仕訳合成
+
+    // 2. 経費・定額固定費モジュール (`vault_expenses`) の仕訳合成（本登録確定 approved のみ）
     final ownerLiabilityAccount = isCorporate ? '役員借入金' : '事業主借';
     for (final e in expenseRecords) {
       if (e.isDeleted) continue;
+      if (e.status != ApprovalStatus.approved) continue;
 
       final taxLabel = _resolveExpenseTaxLabel(e.taxRate, isTaxExcluded);
       final baseAmount = (e.amount - e.taxAmount).clamp(0.0, e.amount);
@@ -376,92 +378,95 @@ class LedgerSynthesisService {
       }
     }
 
-    // 3. 給与モジュール (`vault_payroll`) の仕訳合成（支払完了 paid のみ）
+    // 3. 給与モジュール (`vault_payroll`) の仕訳合成（法人モードかつ支払完了 paid のみ）
     final salaryExpenseAccount = isCorporate ? '役員報酬' : '給料手当';
-    for (final p in payrollRecords) {
-      if (p.isDeleted) continue;
-      if (p.payrollStatus != PayrollStatus.paid) continue;
+    if (isCorporate) {
+      for (final p in payrollRecords) {
+        if (p.isDeleted) continue;
+        if (p.payrollStatus != PayrollStatus.paid) continue;
 
-      if (p.grossPay > 0) {
-        entries.add(
-          LedgerEntry(
-            id: '${p.id}-gross',
-            date: p.scheduledPayDate,
-            debitAccount: salaryExpenseAccount,
-            debitAmount: p.grossPay,
-            creditAccount: '普通預金',
-            creditAmount: p.grossPay,
-            description:
-                '${p.monthKey}分 $salaryExpenseAccount (${p.displayCode})',
-            taxCategory: '対象外',
-            sourceModule: 'payroll',
-          ),
-        );
-      }
+        if (p.grossPay > 0) {
+          entries.add(
+            LedgerEntry(
+              id: '${p.id}-gross',
+              date: p.scheduledPayDate,
+              debitAccount: salaryExpenseAccount,
+              debitAmount: p.grossPay,
+              creditAccount: '普通預金',
+              creditAmount: p.grossPay,
+              description:
+                  '${p.monthKey}分 $salaryExpenseAccount (${p.displayCode})',
+              taxCategory: '対象外',
+              sourceModule: 'payroll',
+            ),
+          );
+        }
 
-      if (p.totalDeductions > 0) {
-        entries.add(
-          LedgerEntry(
-            id: '${p.id}-deduct',
-            date: p.scheduledPayDate,
-            debitAccount: '普通預金',
-            debitAmount: p.totalDeductions,
-            creditAccount: '預り金',
-            creditAmount: p.totalDeductions,
-            description: '${p.monthKey}分 給与天引預り金(社保/税) (${p.displayCode})',
-            taxCategory: '対象外',
-            sourceModule: 'payroll',
-          ),
-        );
-      }
+        if (p.totalDeductions > 0) {
+          entries.add(
+            LedgerEntry(
+              id: '${p.id}-deduct',
+              date: p.scheduledPayDate,
+              debitAccount: '普通預金',
+              debitAmount: p.totalDeductions,
+              creditAccount: '預り金',
+              creditAmount: p.totalDeductions,
+              description: '${p.monthKey}分 給与天引預り金(社保/税) (${p.displayCode})',
+              taxCategory: '対象外',
+              sourceModule: 'payroll',
+            ),
+          );
+        }
 
-      if (p.reimbursedExpenseTotal > 0) {
-        entries.add(
-          LedgerEntry(
-            id: '${p.id}-reimburse',
-            date: p.scheduledPayDate,
-            debitAccount: ownerLiabilityAccount,
-            debitAmount: p.reimbursedExpenseTotal,
-            creditAccount: '普通預金',
-            creditAmount: p.reimbursedExpenseTotal,
-            description: '${p.monthKey}分 立替経費給与合算精算 (${p.displayCode})',
-            taxCategory: '対象外',
-            sourceModule: 'payroll',
-          ),
-        );
-      }
+        if (p.reimbursedExpenseTotal > 0) {
+          entries.add(
+            LedgerEntry(
+              id: '${p.id}-reimburse',
+              date: p.scheduledPayDate,
+              debitAccount: ownerLiabilityAccount,
+              debitAmount: p.reimbursedExpenseTotal,
+              creditAccount: '普通預金',
+              creditAmount: p.reimbursedExpenseTotal,
+              description: '${p.monthKey}分 立替経費給与合算精算 (${p.displayCode})',
+              taxCategory: '対象外',
+              sourceModule: 'payroll',
+            ),
+          );
+        }
 
-      if (p.yearEndTaxAdjustment > 0) {
-        entries.add(
-          LedgerEntry(
-            id: '${p.id}-yeta-refund',
-            date: p.scheduledPayDate,
-            debitAccount: '預り金',
-            debitAmount: p.yearEndTaxAdjustment,
-            creditAccount: '普通預金',
-            creditAmount: p.yearEndTaxAdjustment,
-            description: '${p.monthKey}分 年末調整還付金支給 (${p.displayCode})',
-            taxCategory: '対象外',
-            sourceModule: 'payroll',
-          ),
-        );
-      } else if (p.yearEndTaxAdjustment < 0) {
-        final collectAmt = p.yearEndTaxAdjustment.abs();
-        entries.add(
-          LedgerEntry(
-            id: '${p.id}-yeta-collect',
-            date: p.scheduledPayDate,
-            debitAccount: '普通預金',
-            debitAmount: collectAmt,
-            creditAccount: '預り金',
-            creditAmount: collectAmt,
-            description: '${p.monthKey}分 年末調整追加徴収 (${p.displayCode})',
-            taxCategory: '対象外',
-            sourceModule: 'payroll',
-          ),
-        );
+        if (p.yearEndTaxAdjustment > 0) {
+          entries.add(
+            LedgerEntry(
+              id: '${p.id}-yeta-refund',
+              date: p.scheduledPayDate,
+              debitAccount: '預り金',
+              debitAmount: p.yearEndTaxAdjustment,
+              creditAccount: '普通預金',
+              creditAmount: p.yearEndTaxAdjustment,
+              description: '${p.monthKey}分 年末調整還付金支給 (${p.displayCode})',
+              taxCategory: '対象外',
+              sourceModule: 'payroll',
+            ),
+          );
+        } else if (p.yearEndTaxAdjustment < 0) {
+          final collectAmt = p.yearEndTaxAdjustment.abs();
+          entries.add(
+            LedgerEntry(
+              id: '${p.id}-yeta-collect',
+              date: p.scheduledPayDate,
+              debitAccount: '普通預金',
+              debitAmount: collectAmt,
+              creditAccount: '預り金',
+              creditAmount: collectAmt,
+              description: '${p.monthKey}分 年末調整追加徴収 (${p.displayCode})',
+              taxCategory: '対象外',
+              sourceModule: 'payroll',
+            ),
+          );
+        }
       }
     }
+
     // 4. 納税モジュール (`vault_tax_payment`) の2段階複式簿記仕訳合成
     for (final t in taxRecords) {
       if (t.isDeleted || !t.isApplicable) continue;
@@ -574,6 +579,7 @@ class LedgerSynthesisService {
         );
       }
     }
+
     // 5. 特例ダイレクト仕訳 (`ManualJournalEntry`) の合成
     for (final m in manualJournals) {
       if (m.isDeleted) continue;
@@ -591,7 +597,6 @@ class LedgerSynthesisService {
         ),
       );
     }
-
     // 日付昇順ソート ＆ 期間フィルタリング
     entries.sort((a, b) => a.date.compareTo(b.date));
     if (periodStart == null && periodEnd == null) return entries;
@@ -678,7 +683,7 @@ class LedgerSynthesisService {
     return '対象外';
   }
 
-  /// 📊 閲覧専用 12ヶ月通帳ビュー推移表の算出 (`MonthlyPassbookRow`)
+  /// 📊 閲覧専用 12ヶ月通帳ビュー推移表の算出 (MonthlyPassbookRow)
   List<MonthlyPassbookRow> buildPassbookRows({
     required int fiscalYear,
     required int fiscalEndMonth,
@@ -690,7 +695,6 @@ class LedgerSynthesisService {
 
     final rows = <MonthlyPassbookRow>[];
     double runningBalance = bankOpeningBalance;
-
     for (int i = 0; i < 12; i++) {
       final targetDate = DateTime(startYear, startMonth + i, 1);
       final y = targetDate.year;
@@ -746,6 +750,7 @@ class LedgerSynthesisService {
     double receivedConsumptionTax = 0.0;
     final capitalStock = opening.capitalStock;
     final retainedOrCapital = opening.retainedEarningsOrProprietorCapital;
+
     void applyAccountDelta(String account, double delta) {
       switch (account) {
         case '普通預金':
@@ -783,8 +788,6 @@ class LedgerSynthesisService {
           prepaidTax += delta;
           break;
         case '売上高':
-          salesTotal -= delta;
-          break;
         case '売上値引高':
           salesTotal -= delta;
           break;
@@ -795,8 +798,6 @@ class LedgerSynthesisService {
         case '受取利息':
         case '為替差益':
         case '雑収入':
-          nonOperatingNet -= delta;
-          break;
         case '為替差損':
         case '貸倒損失':
         case '雑損失':
@@ -852,12 +853,21 @@ class LedgerSynthesisService {
         bsLiabilities.values.fold(0.0, (s, v) => s + v) +
         bsEquity.values.fold(0.0, (s, v) => s + v);
 
+    // 未精算消費税（仮受消費税 - 仮払消費税）の自動相殺・翌期繰越
+    final netConsumptionTax = receivedConsumptionTax - prepaidConsumptionTax;
+    final nextAccountsPayable = netConsumptionTax > 0
+        ? ap + netConsumptionTax
+        : ap;
+    final nextPrepaidTax = netConsumptionTax < 0
+        ? prepaidTax + netConsumptionTax.abs()
+        : prepaidTax;
+
     final nextOpening = FiscalYearOpeningBalance(
       fiscalYear: fiscalYear + 1,
       bankOpeningBalance: bank,
       accountsReceivable: ar,
-      prepaidTax: prepaidTax,
-      accountsPayable: ap,
+      prepaidTax: nextPrepaidTax,
+      accountsPayable: nextAccountsPayable,
       officerLoan: officerLoan,
       unearnedRevenue: unearned,
       depositsReceived: deposits,

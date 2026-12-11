@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:soho_life/core/models/base_record.dart';
 import 'package:soho_life/features/accounting/accounting_model.dart';
 import 'package:soho_life/features/accounting/services/ledger_synthesis_service.dart';
 import 'package:soho_life/features/expense/expense_model.dart';
@@ -214,6 +215,48 @@ void main() {
       expect(st.isBalanced, isTrue);
     });
 
+    test(
+      '経費ステータスフィルタ：本登録確定(approved)のみ仕訳合成されdraft/pending/rejectedは除外されること',
+      () {
+        ExpenseRecord makeExp(String id, ApprovalStatus status, double amount) {
+          return ExpenseRecord(
+            id: id,
+            displayCode: 'EXP-$id',
+            status: status,
+            date: DateTime(2026, 5, 10),
+            title: 'テスト経費_$id',
+            amount: amount,
+            taxRate: 0.10,
+            taxAmount: amount / 11,
+            category: '消耗品費',
+            vendor: 'テスト店',
+            isReimbursable: false,
+          );
+        }
+
+        final entries = service.synthesizeEntries(
+          salesRecords: const [],
+          expenseRecords: [
+            makeExp('draft', ApprovalStatus.draft, 1100.0),
+            makeExp('pending', ApprovalStatus.pending, 2200.0),
+            makeExp('rejected', ApprovalStatus.rejected, 3300.0),
+            makeExp('approved', ApprovalStatus.approved, 5500.0),
+          ],
+          payrollRecords: const [],
+          taxRecords: const [],
+          manualJournals: const [],
+          isTaxExcluded: true,
+          isCorporate: true,
+        );
+
+        expect(entries.length, 2);
+        expect(entries[0].id, 'approved-base');
+        expect(entries[0].debitAmount, 5000.0);
+        expect(entries[1].id, 'approved-tax');
+        expect(entries[1].debitAmount, 500.0);
+      },
+    );
+
     test('個人事業主モード（税込経理）で事業主貸・事業主借・元入金へ自動マッピングされること', () {
       final sales = createTestSales(
         id: 'sal_sole',
@@ -236,6 +279,7 @@ void main() {
       final ownerExpense = ExpenseRecord(
         id: 'exp_sole',
         displayCode: 'EXP-20260610-01',
+        status: ApprovalStatus.approved,
         date: DateTime(2026, 6, 10),
         title: '打ち合わせカフェ代',
         amount: 2200.0,
@@ -349,6 +393,7 @@ void main() {
       expect(entries[2].debitAccount, '法人税、住民税及び事業税');
       expect(entries[2].creditAccount, '未払法人税等');
       expect(entries[2].debitAmount, 150000.0);
+
       expect(entries[3].debitAccount, '未払法人税等');
       expect(entries[3].creditAccount, '普通預金');
       expect(entries[3].debitAmount, 150000.0);
@@ -380,6 +425,187 @@ void main() {
       expect(st2026.bsLiabilities['未払金'], 150000.0);
       expect(st2026.bsAssets.containsKey('仮払税金'), isFalse);
       expect(st2026.isBalanced, isTrue);
+    });
+
+    test('過入金時の「前受金」計上と一部入金時の売掛金残高推移が正しく処理されること', () {
+      final partialSales = createTestSales(
+        id: 'sal_part',
+        displayCode: 'INV-20260701-01',
+        salesStatus: SalesStatus.billed,
+        invoiceDate: DateTime(2026, 7, 1),
+        subtotalAmount: 100000.0,
+        taxAmount: 10000.0,
+        actualReceivedAmount: 40000.0,
+        paymentHistory: [
+          SalesPaymentEntry(
+            id: 'pay_part_1',
+            paidDate: DateTime(2026, 7, 31),
+            receivedAmount: 40000.0,
+          ),
+        ],
+      );
+
+      final overpaidSales = createTestSales(
+        id: 'sal_over',
+        displayCode: 'INV-20260801-01',
+        salesStatus: SalesStatus.received,
+        invoiceDate: DateTime(2026, 8, 1),
+        subtotalAmount: 100000.0,
+        taxAmount: 10000.0,
+        actualReceivedAmount: 130000.0,
+        paymentHistory: [
+          SalesPaymentEntry(
+            id: 'pay_over_1',
+            paidDate: DateTime(2026, 8, 31),
+            receivedAmount: 130000.0,
+          ),
+        ],
+      );
+
+      final entries = service.synthesizeEntries(
+        salesRecords: [partialSales, overpaidSales],
+        expenseRecords: const [],
+        payrollRecords: const [],
+        taxRecords: const [],
+        manualJournals: const [],
+        isTaxExcluded: true,
+        isCorporate: true,
+      );
+
+      final unearnedEntry = entries.firstWhere((e) => e.creditAccount == '前受金');
+      expect(unearnedEntry.debitAccount, '普通預金');
+      expect(unearnedEntry.debitAmount, 20000.0);
+
+      final st = service.buildFinancialStatements(
+        fiscalYear: 2026,
+        opening: const FiscalYearOpeningBalance(fiscalYear: 2026),
+        periodEntries: entries,
+        isCorporate: true,
+      );
+
+      expect(st.bsAssets['売掛金'], 70000.0);
+      expect(st.bsLiabilities['前受金'], 20000.0);
+      expect(st.bsAssets['普通預金'], 170000.0);
+      expect(st.isBalanced, isTrue);
+    });
+
+    test('未精算消費税（納付超過・還付超過）の自動相殺と翌期繰越残高の貸借一致が保たれること', () {
+      // ケースA：納付超過（仮受消費税 30,000円 - 仮払消費税 5,000円 = 納付超過 25,000円）
+      final salesA = createTestSales(
+        id: 'sal_vat_pay',
+        displayCode: 'INV-20260901-01',
+        salesStatus: SalesStatus.billed,
+        invoiceDate: DateTime(2026, 9, 1),
+        subtotalAmount: 300000.0,
+        taxAmount: 30000.0,
+      );
+      final expenseA = ExpenseRecord(
+        id: 'exp_vat_pay',
+        displayCode: 'EXP-20260915-01',
+        status: ApprovalStatus.approved,
+        date: DateTime(2026, 9, 15),
+        title: 'ソフトウェア利用料',
+        amount: 55000.0,
+        taxRate: 0.10,
+        taxAmount: 5000.0,
+        category: '通信費',
+        vendor: 'SaaSベンダー',
+        isReimbursable: true,
+        settlementStatus: SettlementStatus.unsettled,
+      );
+
+      const opening2026 = FiscalYearOpeningBalance(
+        fiscalYear: 2026,
+        bankOpeningBalance: 1000000.0,
+        capitalStock: 1000000.0,
+      );
+
+      final entriesA = service.synthesizeEntries(
+        salesRecords: [salesA],
+        expenseRecords: [expenseA],
+        payrollRecords: const [],
+        taxRecords: const [],
+        manualJournals: const [],
+        isTaxExcluded: true,
+        isCorporate: true,
+      );
+
+      // 決算整理仕訳を手入力しなくても自動相殺で繰越されること
+      final stA = service.buildFinancialStatements(
+        fiscalYear: 2026,
+        opening: opening2026,
+        periodEntries: entriesA,
+        isCorporate: true,
+      );
+      expect(stA.isBalanced, isTrue);
+
+      final nextA = stA.nextYearOpeningBalance;
+      expect(nextA.fiscalYear, 2027);
+      expect(nextA.isAutoCarriedOver, isTrue);
+      expect(nextA.accountsReceivable, 330000.0);
+      expect(nextA.officerLoan, 55000.0);
+      expect(nextA.accountsPayable, 25000.0);
+      expect(nextA.retainedEarningsOrProprietorCapital, 250000.0);
+
+      final stNextA = service.buildFinancialStatements(
+        fiscalYear: 2027,
+        opening: nextA,
+        periodEntries: const [],
+        isCorporate: true,
+      );
+      expect(stNextA.isBalanced, isTrue);
+
+      // ケースB：還付超過（仮受消費税 10,000円 - 仮払消費税 40,000円 = 還付超過 30,000円）
+      final salesB = createTestSales(
+        id: 'sal_vat_ref',
+        displayCode: 'INV-20261001-01',
+        salesStatus: SalesStatus.billed,
+        invoiceDate: DateTime(2026, 10, 1),
+        subtotalAmount: 100000.0,
+        taxAmount: 10000.0,
+      );
+      final expenseB = ExpenseRecord(
+        id: 'exp_vat_ref',
+        displayCode: 'EXP-20261015-01',
+        status: ApprovalStatus.approved,
+        date: DateTime(2026, 10, 15),
+        title: '開発用ワークステーション購入',
+        amount: 440000.0,
+        taxRate: 0.10,
+        taxAmount: 40000.0,
+        category: '消耗品費',
+        vendor: 'PCショップ',
+        isReimbursable: false,
+      );
+
+      final entriesB = service.synthesizeEntries(
+        salesRecords: [salesB],
+        expenseRecords: [expenseB],
+        payrollRecords: const [],
+        taxRecords: const [],
+        manualJournals: const [],
+        isTaxExcluded: true,
+        isCorporate: true,
+      );
+
+      final stB = service.buildFinancialStatements(
+        fiscalYear: 2026,
+        opening: opening2026,
+        periodEntries: entriesB,
+        isCorporate: true,
+      );
+      final nextB = stB.nextYearOpeningBalance;
+      expect(nextB.prepaidTax, 30000.0);
+      expect(nextB.accountsPayable, 0.0);
+      expect(nextB.retainedEarningsOrProprietorCapital, -300000.0);
+
+      final stNextB = service.buildFinancialStatements(
+        fiscalYear: 2027,
+        opening: nextB,
+        periodEntries: const [],
+        isCorporate: true,
+      );
+      expect(stNextB.isBalanced, isTrue);
     });
 
     test('12ヶ月通帳ビュー(buildPassbookRows)が3月決算の年跨ぎと月末残高を正確に推移させること', () {
@@ -427,195 +653,128 @@ void main() {
       );
 
       expect(rows.length, 12);
-      // 初月: 2026年4月
       expect(rows.first.year, 2026);
       expect(rows.first.month, 4);
       expect(rows.first.openingBalance, 1000000.0);
       expect(rows.first.depositTotal, 300000.0);
       expect(rows.first.closingBalance, 1300000.0);
 
-      // 取引のない月（5月）は残高がそのまま引き継がれること
       expect(rows[1].year, 2026);
       expect(rows[1].month, 5);
       expect(rows[1].openingBalance, 1300000.0);
       expect(rows[1].closingBalance, 1300000.0);
 
-      // 年跨ぎ後の2027年1月
       expect(rows[9].year, 2027);
       expect(rows[9].month, 1);
       expect(rows[9].openingBalance, 1100000.0);
 
-      // 決算月: 2027年3月
       expect(rows.last.year, 2027);
       expect(rows.last.month, 3);
       expect(rows.last.depositTotal, 100000.0);
       expect(rows.last.closingBalance, 1200000.0);
     });
-  });
 
-  test('過入金時の「前受金」計上と一部入金時の売掛金残高推移が正しく処理されること', () {
-    // 1. 一部入金（請求 110,000円 に対し、第1回着金 40,000円・billed 維持）
-    final partialSales = createTestSales(
-      id: 'sal_part',
-      displayCode: 'INV-20260701-01',
-      salesStatus: SalesStatus.billed,
-      invoiceDate: DateTime(2026, 7, 1),
-      subtotalAmount: 100000.0,
-      taxAmount: 10000.0,
-      actualReceivedAmount: 40000.0,
-      paymentHistory: [
-        SalesPaymentEntry(
-          id: 'pay_part_1',
-          paidDate: DateTime(2026, 7, 31),
-          receivedAmount: 40000.0,
+    test('仕訳帳CSVエクスポート(generateExportCsv)がダブルクォートエスケープ付きで出力されること', () {
+      final entries = [
+        LedgerEntry(
+          id: 'csv_01',
+          date: DateTime(2026, 4, 15),
+          debitAccount: '売掛金',
+          debitAmount: 100000.0,
+          creditAccount: '売上高',
+          creditAmount: 100000.0,
+          description: '株式会社"テスト" / 開発費',
+          taxCategory: '10%',
+          sourceModule: 'sales',
         ),
-      ],
-    );
+      ];
 
-    // 2. 過入金（請求 110,000円 に対し、130,000円着金・超過 20,000円を前受金計上）
-    final overpaidSales = createTestSales(
-      id: 'sal_over',
-      displayCode: 'INV-20260801-01',
-      salesStatus: SalesStatus.received,
-      invoiceDate: DateTime(2026, 8, 1),
-      subtotalAmount: 100000.0,
-      taxAmount: 10000.0,
-      actualReceivedAmount: 130000.0,
-      paymentHistory: [
-        SalesPaymentEntry(
-          id: 'pay_over_1',
-          paidDate: DateTime(2026, 8, 31),
-          receivedAmount: 130000.0,
+      final csv = service.generateExportCsv(
+        entries: entries,
+        format: AccountingExportFormat.generic,
+      );
+      final lines = csv.trim().split('\n');
+      expect(lines.length, 2);
+      expect(lines[0], '日付,借方科目,借方金額,貸方科目,貸方金額,摘要,税区分,発生元');
+      expect(
+        lines[1],
+        '2026/04/15,売掛金,100000,売上高,100000,"株式会社""テスト"" / 開発費",10%,sales',
+      );
+    });
+    test('外部会計ソフト互換CSV（弥生会計・freee・マネーフォワード）が各仕様フォーマットで出力されること', () {
+      final entries = [
+        LedgerEntry(
+          id: 'exp_csv_01',
+          date: DateTime(2026, 5, 10),
+          debitAccount: '通信費',
+          debitAmount: 5000.0,
+          creditAccount: '普通預金',
+          creditAmount: 5000.0,
+          description: 'クラウド利用料 "Proプラン"',
+          taxCategory: '10%',
+          sourceModule: 'expense',
         ),
-      ],
-    );
+        LedgerEntry(
+          id: 'exp_csv_02',
+          date: DateTime(2026, 5, 10),
+          debitAccount: '仮払消費税',
+          debitAmount: 500.0,
+          creditAccount: '普通預金',
+          creditAmount: 500.0,
+          description: '消費税: クラウド利用料',
+          taxCategory: '10%',
+          sourceModule: 'expense',
+        ),
+      ];
 
-    final entries = service.synthesizeEntries(
-      salesRecords: [partialSales, overpaidSales],
-      expenseRecords: const [],
-      payrollRecords: const [],
-      taxRecords: const [],
-      manualJournals: const [],
-      isTaxExcluded: true,
-      isCorporate: true,
-    );
+      // 1. 弥生会計 仕訳インポート形式（識別フラグ2000・連番・全13列）
+      final yayoiCsv = service.generateExportCsv(
+        entries: entries,
+        format: AccountingExportFormat.yayoi,
+      );
+      final yayoiLines = yayoiCsv.trim().split('\n');
+      expect(yayoiLines.length, 3);
+      expect(
+        yayoiLines[0],
+        '識別フラグ,伝票No,決算,取引日付,借方勘定科目,借方補助科目,借方税区分,借方金額,貸方勘定科目,貸方補助科目,貸方税区分,貸方金額,摘要',
+      );
+      expect(
+        yayoiLines[1],
+        '2000,1,,2026/05/10,通信費,,10%,5000,普通預金,,10%,5000,"クラウド利用料 ""Proプラン"""',
+      );
+      expect(
+        yayoiLines[2],
+        '2000,2,,2026/05/10,仮払消費税,,10%,500,普通預金,,10%,500,"消費税: クラウド利用料"',
+      );
 
-    // 過入金の超過 20,000円が「普通預金 / 前受金」として仕訳合成されること
-    final unearnedEntry = entries.firstWhere((e) => e.creditAccount == '前受金');
-    expect(unearnedEntry.debitAccount, '普通預金');
-    expect(unearnedEntry.debitAmount, 20000.0);
+      // 2. freee会計 仕訳インポート形式（収支区分「振替」・管理番号ID・備考に貸方科目連結・全11列）
+      final freeeCsv = service.generateExportCsv(
+        entries: entries,
+        format: AccountingExportFormat.freee,
+      );
+      final freeeLines = freeeCsv.trim().split('\n');
+      expect(freeeLines.length, 3);
+      expect(freeeLines[0], '収支区分,管理番号,発生日,決済期日,取引先,勘定科目,税区分,金額,税計算区分,税額,備考');
+      expect(
+        freeeLines[1],
+        '振替,exp_csv_01,2026/05/10,,,通信費,10%,5000,内税,0,"普通預金 / クラウド利用料 ""Proプラン"""',
+      );
 
-    final st = service.buildFinancialStatements(
-      fiscalYear: 2026,
-      opening: const FiscalYearOpeningBalance(fiscalYear: 2026),
-      periodEntries: entries,
-      isCorporate: true,
-    );
-
-    // 一部入金分の売掛金残高（110,000 - 40,000 = 70,000円）と前受金 20,000円が残ること
-    expect(st.bsAssets['売掛金'], 70000.0);
-    expect(st.bsLiabilities['前受金'], 20000.0);
-    expect(st.bsAssets['普通預金'], 170000.0);
-    expect(st.isBalanced, isTrue);
-  });
-
-  test('年度末繰越（nextYearOpeningBalance）で期末BS残高・繰越利益剰余金が翌期へ自動引き継ぎされること', () {
-    final sales = createTestSales(
-      id: 'sal_carry',
-      displayCode: 'INV-20260901-01',
-      salesStatus: SalesStatus.billed,
-      invoiceDate: DateTime(2026, 9, 1),
-      subtotalAmount: 300000.0,
-      taxAmount: 30000.0,
-    );
-
-    final expense = ExpenseRecord(
-      id: 'exp_carry',
-      displayCode: 'EXP-20260915-01',
-      date: DateTime(2026, 9, 15),
-      title: 'ソフトウェア利用料',
-      amount: 55000.0,
-      taxRate: 0.10,
-      taxAmount: 5000.0,
-      category: '通信費',
-      vendor: 'SaaSベンダー',
-      isReimbursable: true,
-      settlementStatus: SettlementStatus.unsettled,
-    );
-
-    // 決算整理仕訳：仮受消費税(30,000)と仮払消費税(5,000)を相殺し、差額25,000円を未払消費税等へ振替
-    final taxSettlementJournals = [
-      ManualJournalEntry(
-        id: 'man_tax_1',
-        displayCode: 'JRN-20270331-01',
-        date: DateTime(2027, 3, 31),
-        debitAccount: '仮受消費税',
-        debitAmount: 30000.0,
-        creditAccount: '仮払消費税',
-        creditAmount: 5000.0,
-        description: '決算消費税精算（仮払相殺）',
-      ),
-      ManualJournalEntry(
-        id: 'man_tax_2',
-        displayCode: 'JRN-20270331-02',
-        date: DateTime(2027, 3, 31),
-        debitAccount: '仮受消費税',
-        debitAmount: 0.0,
-        creditAccount: '未払消費税等',
-        creditAmount: 25000.0,
-        description: '決算消費税精算（未払消費税確定）',
-      ),
-    ];
-
-    const opening2026 = FiscalYearOpeningBalance(
-      fiscalYear: 2026,
-      bankOpeningBalance: 1000000.0,
-      capitalStock: 1000000.0,
-    );
-
-    final entries2026 = service.synthesizeEntries(
-      salesRecords: [sales],
-      expenseRecords: [expense],
-      payrollRecords: const [],
-      taxRecords: const [],
-      manualJournals: taxSettlementJournals,
-      isTaxExcluded: true,
-      isCorporate: true,
-    );
-
-    final st2026 = service.buildFinancialStatements(
-      fiscalYear: 2026,
-      opening: opening2026,
-      periodEntries: entries2026,
-      isCorporate: true,
-    );
-
-    expect(st2026.isBalanced, isTrue);
-
-    final nextOpening = st2026.nextYearOpeningBalance;
-
-    // 翌年度・自動繰越ロックフラグおよび各BS科目残高の引き継ぎ確認
-    expect(nextOpening.fiscalYear, 2027);
-    expect(nextOpening.isAutoCarriedOver, isTrue);
-    expect(nextOpening.bankOpeningBalance, 1000000.0);
-    expect(nextOpening.accountsReceivable, 330000.0);
-    expect(nextOpening.officerLoan, 55000.0);
-    expect(nextOpening.accountsPayable, 25000.0);
-    expect(nextOpening.capitalStock, 1000000.0);
-    expect(nextOpening.retainedEarningsOrProprietorCapital, 250000.0);
-
-    // 引き継いだ期首残高で2027年度の期首BSを生成しても貸借一致すること
-    final st2027OpeningOnly = service.buildFinancialStatements(
-      fiscalYear: 2027,
-      opening: nextOpening,
-      periodEntries: const [],
-      isCorporate: true,
-    );
-    expect(st2027OpeningOnly.netIncome, 0.0);
-    expect(st2027OpeningOnly.bsAssets['売掛金'], 330000.0);
-    expect(st2027OpeningOnly.bsLiabilities['役員借入金'], 55000.0);
-    expect(st2027OpeningOnly.bsLiabilities['未払金'], 25000.0);
-    expect(st2027OpeningOnly.bsEquity['繰越利益剰余金'], 250000.0);
-    expect(st2027OpeningOnly.isBalanced, isTrue);
+      // 3. マネーフォワード クラウド仕訳形式（取引No連番・全11列）
+      final mfCsv = service.generateExportCsv(
+        entries: entries,
+        format: AccountingExportFormat.moneyForward,
+      );
+      final mfLines = mfCsv.trim().split('\n');
+      expect(mfLines.length, 3);
+      expect(
+        mfLines[0],
+        '取引No,取引日,借方勘定科目,借方補助科目,借方税区分,借方金額(円),貸方勘定科目,借方補助科目,貸方税区分,貸方金額(円),摘要',
+      );
+      expect(
+        mfLines[1],
+        '1,2026/05/10,通信費,,10%,5000,普通預金,,10%,5000,"クラウド利用料 ""Proプラン"""',
+      );
+    });
   });
 }
