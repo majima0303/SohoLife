@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../core/constants/module_type.dart';
 import '../../core/theme/app_colors.dart';
@@ -8,13 +9,16 @@ import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
 import '../../core/widgets/soho_glass_app_bar.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
+import '../expense/expense_model.dart';
 import '../expense/expense_provider.dart';
+import '../payroll/payroll_model.dart';
 import '../payroll/payroll_provider.dart';
 import '../sales/sales_provider.dart';
 import '../settings/settings_provider.dart';
+import 'accounting_model.dart';
 import 'accounting_provider.dart';
 
-/// 📊 閲覧専用 12ヶ月通帳ビュー ＆ 実残高一致検証画面 (AnnualLedgerSheet)
+/// 📊 閲覧専用 12ヶ月通帳ビュー ＆ 実残高一致検証画面 (`AnnualLedgerSheet`)
 class AnnualLedgerSheet extends ConsumerStatefulWidget {
   const AnnualLedgerSheet({super.key});
 
@@ -24,6 +28,7 @@ class AnnualLedgerSheet extends ConsumerStatefulWidget {
 
 class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
   final TextEditingController _actualBankController = TextEditingController();
+  final Set<String> _expandedMonthKeys = <String>{};
   bool _initialized = false;
 
   @override
@@ -55,404 +60,574 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = AppThemePalette.fromMode(
-      ref.watch(settingsProvider.select((s) => s.themeMode)),
-    );
+    final appSettings = ref.watch(settingsProvider);
+    final palette = AppThemePalette.of(context, appSettings.themeMode);
     final fiscalYear = ref.watch(selectedAccountingFiscalYearProvider);
-    final fiscalEndMonth = ref.watch(
-      settingsProvider.select((s) => s.effectiveFiscalEndMonth),
-    );
-    final accSettings = ref.watch(accountingSettingsProvider);
-    final opening = accSettings.getOpeningBalanceForYear(fiscalYear);
+    final fiscalEndMonth = appSettings.effectiveFiscalEndMonth;
     final passbookRows = ref.watch(fiscalYearPassbookRowsProvider);
-    final statements = ref.watch(fiscalYearFinancialStatementsProvider);
-    final discrepancy = ref.watch(bankBalanceDiscrepancyProvider);
+    final allEntries = ref.watch(fiscalYearLedgerEntriesProvider);
+    final expensesMap = ref.watch(expenseProvider);
+    final payrollRecords = ref.watch(payrollProvider).records;
 
-    if (!_initialized) {
+    final openingBalance = passbookRows.isNotEmpty
+        ? passbookRows.first.openingBalance
+        : 0.0;
+    final closingBalance = passbookRows.isNotEmpty
+        ? passbookRows.last.closingBalance
+        : openingBalance;
+    final totalDeposits = passbookRows.fold<double>(
+      0.0,
+      (sum, r) => sum + r.depositTotal,
+    );
+    final totalWithdrawals = passbookRows.fold<double>(
+      0.0,
+      (sum, r) => sum + r.withdrawalTotal,
+    );
+
+    if (!_initialized && passbookRows.isNotEmpty) {
       _initialized = true;
-      if (accSettings.lastRecordedActualBankBalance != null) {
-        _actualBankController.text = accSettings.lastRecordedActualBankBalance!
-            .round()
-            .toString();
-      }
+      _actualBankController.text = closingBalance.round().toString();
     }
 
-    final bookEndingBank = statements.bsAssets['普通預金'] ?? 0.0;
-    final isBalanceOk = discrepancy != null && discrepancy.abs() < 1.0;
+    final parsedActual = double.tryParse(
+      _actualBankController.text.replaceAll(',', '').trim(),
+    );
+    final diff = parsedActual != null ? (parsedActual - closingBalance) : null;
+    final isMatched = diff != null && diff.abs() < 1.0;
 
     return Scaffold(
       backgroundColor: palette.background,
-      appBar: const SohoGlassAppBar(
+      appBar: SohoGlassAppBar(
         moduleType: ModuleType.accounting,
-        title: '通帳ビュー（12ヶ月資金繰り）',
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          // 1. 閲覧専用バナー
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: palette.card,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: palette.border),
+        title: '12ヶ月通帳ビュー（閲覧専用）',
+        actions: [
+          IconButton(
+            tooltip: '最新データ再読込',
+            icon: const Icon(
+              Icons.refresh_rounded,
+              color: AppColors.flightOrange,
             ),
-            child: Row(
+            onPressed: _refreshLedgerData,
+          ),
+        ],
+      ),
+      body: SohoResponsiveContainer(
+        maxWidth: 840.0,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+          children: [
+            FiscalPeriodSelector(
+              palette: palette,
+              fiscalYear: fiscalYear,
+              fiscalEndMonth: fiscalEndMonth,
+              startMonthIndex: 0,
+              endMonthIndex: 11,
+              showMonthRangeBar: false,
+              onFiscalYearChanged: (nextYear) {
+                setState(() {
+                  _initialized = false;
+                  _expandedMonthKeys.clear();
+                });
+                ref.read(selectedAccountingFiscalYearProvider.notifier).state =
+                    nextYear;
+              },
+              onRangeChanged: (_, _) {},
+            ),
+            const SizedBox(height: 12),
+
+            // 1. 共通KPIサマリー 2×2（SohoSummaryMetricCard 統一版）
+            Row(
               children: [
-                const Icon(
-                  Icons.visibility_outlined,
-                  size: 16,
-                  color: AppColors.flightOrange,
+                Expanded(
+                  child: SohoSummaryMetricCard(
+                    palette: palette,
+                    label: '期首 普通預金残高',
+                    value: CurrencyFormatter.format(openingBalance),
+                    valueColor: palette.textPrimary,
+                  ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    '閲覧専用通帳ビュー：各業務モジュール・特例仕訳から普通預金の月次推移を自動集計しています。',
-                    style: TextStyle(
-                      color: palette.textSecondary,
-                      fontSize: 11,
-                    ),
+                  child: SohoSummaryMetricCard(
+                    palette: palette,
+                    label: '期末 推算普通預金残高',
+                    value: CurrencyFormatter.format(closingBalance),
+                    isHighlighted: true,
                   ),
                 ),
               ],
             ),
-          ),
-          const SizedBox(height: 12),
-
-          // 2. 対象年度セレクター（期間範囲バーは非表示：常に12ヶ月表示）
-          FiscalPeriodSelector(
-            palette: palette,
-            fiscalYear: fiscalYear,
-            fiscalEndMonth: fiscalEndMonth,
-            startMonthIndex: 0,
-            endMonthIndex: 11,
-            showMonthRangeBar: false,
-            onFiscalYearChanged: (newYear) {
-              ref.read(selectedAccountingFiscalYearProvider.notifier).state =
-                  newYear;
-            },
-            onRangeChanged: (_, _) {},
-          ),
-          const SizedBox(height: 12),
-          Builder(
-            builder: (context) {
-              final openingBalance = passbookRows.isNotEmpty
-                  ? passbookRows.first.openingBalance
-                  : 0.0;
-              final closingBalance = passbookRows.isNotEmpty
-                  ? passbookRows.last.closingBalance
-                  : openingBalance;
-              final totalDeposits = passbookRows.fold<double>(
-                0.0,
-                (sum, r) => sum + r.depositTotal,
-              );
-              final totalWithdrawals = passbookRows.fold<double>(
-                0.0,
-                (sum, r) => sum + r.withdrawalTotal,
-              );
-
-              return Column(
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: SohoSummaryMetricCard(
-                          palette: palette,
-                          label: '期首 普通預金残高',
-                          value: CurrencyFormatter.format(openingBalance),
-                          valueColor: palette.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: SohoSummaryMetricCard(
-                          palette: palette,
-                          label: '期末 推算普通預金残高',
-                          value: CurrencyFormatter.format(closingBalance),
-                          isHighlighted: true,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: SohoSummaryMetricCard(
-                          palette: palette,
-                          label: '年間 入金合計（借方）',
-                          value: '+${CurrencyFormatter.format(totalDeposits)}',
-                          valueColor: AppColors.successGreen,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: SohoSummaryMetricCard(
-                          palette: palette,
-                          label: '年間 出金合計（貸方）',
-                          value:
-                              '-${CurrencyFormatter.format(totalWithdrawals)}',
-                          valueColor: palette.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              );
-            },
-          ),
-          const SizedBox(height: 12),
-
-          // 3. 実口座残高照合 ＆ 差額検証カード
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: palette.card,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: discrepancy == null
-                    ? palette.border
-                    : (isBalanceOk
-                          ? AppColors.successGreen
-                          : AppColors.flightOrange),
-                width: 1.2,
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            const SizedBox(height: 8),
+            Row(
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      '🏦 実銀行口座残高の照合',
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    if (discrepancy != null)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color:
-                              (isBalanceOk
-                                      ? AppColors.successGreen
-                                      : AppColors.flightOrange)
-                                  .withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          isBalanceOk
-                              ? '残高一致 OK'
-                              : '差額: ${CurrencyFormatter.format(discrepancy)}',
-                          style: TextStyle(
-                            color: isBalanceOk
-                                ? AppColors.successGreen
-                                : AppColors.flightOrange,
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            fontFamily: 'Monospace',
-                          ),
-                        ),
-                      ),
-                  ],
+                Expanded(
+                  child: SohoSummaryMetricCard(
+                    palette: palette,
+                    label: '年間 入金合計（借方）',
+                    value: '+${CurrencyFormatter.format(totalDeposits)}',
+                    valueColor: AppColors.successGreen,
+                  ),
                 ),
-                const SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      '帳簿上の普通預金期末残高',
-                      style: TextStyle(
-                        color: palette.textSecondary,
-                        fontSize: 11,
-                      ),
-                    ),
-                    Text(
-                      CurrencyFormatter.format(bookEndingBank),
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        fontFamily: 'Monospace',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _actualBankController,
-                        keyboardType: TextInputType.number,
-                        decoration: InputDecoration(
-                          labelText: '現在の実口座残高 (円)',
-                          hintText: '通帳・ネットバンキング残高を入力',
-                          isDense: true,
-                          filled: true,
-                          fillColor: palette.background,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                        ),
-                        style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 12,
-                          fontFamily: 'Monospace',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.flightOrange,
-                        foregroundColor: Colors.white,
-                      ),
-                      onPressed: () async {
-                        final txt = _actualBankController.text.trim();
-                        final val = txt.isEmpty ? null : double.tryParse(txt);
-                        await ref
-                            .read(accountingSettingsProvider.notifier)
-                            .updateActualBankBalance(val);
-                      },
-                      child: const Text('照合', style: TextStyle(fontSize: 12)),
-                    ),
-                  ],
+                const SizedBox(width: 8),
+                Expanded(
+                  child: SohoSummaryMetricCard(
+                    palette: palette,
+                    label: '年間 出金合計（貸方）',
+                    value: '-${CurrencyFormatter.format(totalWithdrawals)}',
+                    valueColor: palette.textSecondary,
+                  ),
                 ),
               ],
             ),
-          ),
-          const SizedBox(height: 16),
+            const SizedBox(height: 12),
 
-          // 4. 12ヶ月通帳推移テーブルヘッダー
+            // 2. 実口座残高 照合チェックカード（閲覧専用・DB更新なし）
+            _buildReconciliationCard(
+              palette: palette,
+              diff: diff,
+              isMatched: isMatched,
+            ),
+            const SizedBox(height: 14),
+
+            // 3. 12ヶ月通帳推移 ＆ 月別入出金・給与合算経費内訳リスト
+            ...passbookRows.map(
+              (row) => _buildMonthPassbookCard(
+                palette: palette,
+                row: row,
+                allEntries: allEntries,
+                expensesMap: expensesMap,
+                payrollRecords: payrollRecords,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildReconciliationCard({
+    required AppThemePalette palette,
+    required double? diff,
+    required bool isMatched,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: palette.card,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isMatched
+              ? AppColors.successGreen.withValues(alpha: 0.6)
+              : palette.border,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                '📅 $fiscalYear年度 12ヶ月普通預金推移表',
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
+              const Icon(
+                Icons.fact_check_outlined,
+                size: 17,
+                color: AppColors.flightOrange,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '実口座残高 照合チェック（閲覧専用・データ更新なし）',
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
-              Text(
-                '期首: ${CurrencyFormatter.format(opening.bankOpeningBalance)}',
-                style: TextStyle(
+              if (diff == null)
+                SohoStatusBadge(
+                  label: '未照合',
                   color: palette.textSecondary,
-                  fontSize: 11,
-                  fontFamily: 'Monospace',
+                  isOutlined: true,
+                )
+              else if (isMatched)
+                const SohoStatusBadge(
+                  label: '通帳残高 OK',
+                  color: AppColors.successGreen,
+                )
+              else
+                const SohoStatusBadge(
+                  label: '差額あり',
+                  color: AppColors.flightOrange,
                 ),
-              ),
             ],
           ),
-          const SizedBox(height: 8),
-          // 5. 月次通帳カードリスト（12ヶ月分）
-          ...passbookRows.map((row) {
-            return Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: palette.card,
+          const SizedBox(height: 10),
+          TextField(
+            controller: _actualBankController,
+            keyboardType: TextInputType.number,
+            style: TextStyle(
+              color: palette.textPrimary,
+              fontFamily: 'monospace',
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
+            ),
+            decoration: InputDecoration(
+              labelText: '実際の銀行口座残高を入力して照合（円）',
+              labelStyle: TextStyle(color: palette.textSecondary, fontSize: 11),
+              prefixText: '¥ ',
+              isDense: true,
+              filled: true,
+              fillColor: palette.background,
+              border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: palette.border),
+                borderSide: BorderSide(color: palette.border),
               ),
-              child: Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        '${row.year}年 ${row.month.toString().padLeft(2, '0')}月',
-                        style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          fontFamily: 'Monospace',
-                        ),
-                      ),
-                      Text(
-                        '月末残高: ${CurrencyFormatter.format(row.closingBalance)}',
-                        style: TextStyle(
-                          color: row.closingBalance >= 0
-                              ? AppColors.flightOrange
-                              : Colors.redAccent,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          fontFamily: 'Monospace',
-                        ),
-                      ),
-                    ],
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+          if (diff != null) ...[
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  '推算普通預金残高との差額',
+                  style: TextStyle(color: palette.textSecondary, fontSize: 11),
+                ),
+                Text(
+                  '${diff >= 0 ? "+" : ""}${CurrencyFormatter.format(diff)}',
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    color: isMatched
+                        ? AppColors.successGreen
+                        : AppColors.flightOrange,
                   ),
-                  const Divider(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _buildMiniCell(
-                          palette,
-                          '月初繰越',
-                          CurrencyFormatter.format(row.openingBalance),
-                          palette.textSecondary,
-                        ),
-                      ),
-                      Expanded(
-                        child: _buildMiniCell(
-                          palette,
-                          '入金(+)',
-                          CurrencyFormatter.format(row.depositTotal),
-                          AppColors.successGreen,
-                        ),
-                      ),
-                      Expanded(
-                        child: _buildMiniCell(
-                          palette,
-                          '出金(-)',
-                          CurrencyFormatter.format(row.withdrawalTotal),
-                          palette.textPrimary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            );
-          }),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _buildMiniCell(
-    AppThemePalette palette,
-    String label,
-    String value,
-    Color color,
-  ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: TextStyle(color: palette.textSecondary, fontSize: 10),
+  Widget _buildMonthPassbookCard({
+    required AppThemePalette palette,
+    required MonthlyPassbookRow row,
+    required List<LedgerEntry> allEntries,
+    required Map<String, ExpenseRecord> expensesMap,
+    required List<PayrollRecord> payrollRecords,
+  }) {
+    final ymKey = '${row.year}-${row.month.toString().padLeft(2, '0')}';
+    final isExpanded = _expandedMonthKeys.contains(ymKey);
+
+    // 当月の「普通預金」入出金仕訳を抽出
+    final bankEntries = allEntries.where((e) {
+      if (e.date.year != row.year || e.date.month != row.month) return false;
+      return e.debitAccount == '普通預金' || e.creditAccount == '普通預金';
+    }).toList();
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: palette.card,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isExpanded
+              ? AppColors.flightOrange.withValues(alpha: 0.7)
+              : palette.border,
         ),
-        const SizedBox(height: 2),
-        Text(
-          value,
-          style: TextStyle(
-            color: color,
-            fontSize: 11,
-            fontWeight: FontWeight.bold,
-            fontFamily: 'Monospace',
+      ),
+      child: Column(
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () {
+              setState(() {
+                if (isExpanded) {
+                  _expandedMonthKeys.remove(ymKey);
+                } else {
+                  _expandedMonthKeys.add(ymKey);
+                }
+              });
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        '${row.year}年${row.month.toString().padLeft(2, '0')}月',
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      if (bankEntries.isNotEmpty)
+                        SohoTagBadge(
+                          label: '取引 ${bankEntries.length}件',
+                          color: palette.textSecondary,
+                        ),
+                      const Spacer(),
+                      Text(
+                        '月末残高 ',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                      Text(
+                        CurrencyFormatter.format(row.closingBalance),
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.flightOrange,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        isExpanded
+                            ? Icons.expand_less_rounded
+                            : Icons.expand_more_rounded,
+                        size: 20,
+                        color: palette.textSecondary,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '月初: ${CurrencyFormatter.format(row.openingBalance)}',
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11,
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '入金 +${CurrencyFormatter.format(row.depositTotal)}',
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: row.depositTotal > 0
+                              ? AppColors.successGreen
+                              : palette.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        '出金 -${CurrencyFormatter.format(row.withdrawalTotal)}',
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: row.withdrawalTotal > 0
+                              ? palette.textPrimary
+                              : palette.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
           ),
-          overflow: TextOverflow.ellipsis,
-        ),
-      ],
+
+          // アコーディオン展開時：当月の普通預金入出金明細 ＋ 給与合算立替経費の内訳
+          if (isExpanded) ...[
+            Divider(height: 1, color: palette.border),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+              child: bankEntries.isEmpty
+                  ? Text(
+                      'この月の普通預金入出金はありません。',
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 11.5,
+                      ),
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: bankEntries.map((entry) {
+                        final isDeposit = entry.debitAccount == '普通預金';
+                        final amount = isDeposit
+                            ? entry.debitAmount
+                            : entry.creditAmount;
+                        final counterAcc = isDeposit
+                            ? entry.creditAccount
+                            : entry.debitAccount;
+
+                        // 給与合算精算仕訳（id が '-reimburse' で終わる）の場合は紐づけ経費を解決
+                        final linkedExpenses = _resolveLinkedPayrollExpenses(
+                          entry: entry,
+                          expensesMap: expensesMap,
+                          payrollRecords: payrollRecords,
+                        );
+
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Text(
+                                    DateFormat('MM/dd').format(entry.date),
+                                    style: TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontSize: 11,
+                                      color: palette.textSecondary,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      '[$counterAcc] ${entry.description}',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: palette.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    '${isDeposit ? "+" : "-"}${CurrencyFormatter.format(amount)}',
+                                    style: TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.bold,
+                                      color: isDeposit
+                                          ? AppColors.successGreen
+                                          : palette.textPrimary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              // 給与合算された立替経費の明細内訳（インデント表示）
+                              if (linkedExpenses.isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Container(
+                                  margin: const EdgeInsets.only(left: 16),
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    color: palette.background.withValues(
+                                      alpha: 0.65,
+                                    ),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: AppColors.flightOrange.withValues(
+                                        alpha: 0.35,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '└ 給与合算精算された立替経費の内訳（${linkedExpenses.length}件）',
+                                        style: const TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.bold,
+                                          color: AppColors.flightOrange,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      ...linkedExpenses.map((exp) {
+                                        final vendorPrefix =
+                                            exp.vendor.trim().isNotEmpty
+                                            ? '${exp.vendor} / '
+                                            : '';
+                                        return Padding(
+                                          padding: const EdgeInsets.only(
+                                            top: 3,
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Text(
+                                                DateFormat('MM/dd')
+                                                    .format(exp.date),
+                                                style: TextStyle(
+                                                  fontFamily: 'monospace',
+                                                  fontSize: 10.5,
+                                                  color: palette.textSecondary,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              Expanded(
+                                                child: Text(
+                                                  '$vendorPrefix${exp.title}（${exp.category} / ${exp.displayCode}）',
+                                                  style: TextStyle(
+                                                    fontSize: 11,
+                                                    color: palette.textPrimary,
+                                                  ),
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              Text(
+                                                CurrencyFormatter.format(
+                                                  exp.amount,
+                                                ),
+                                                style: TextStyle(
+                                                  fontFamily: 'monospace',
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: palette.textPrimary,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                      }),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        );
+                      }).toList(),
+                    ),
+            ),
+          ],
+        ],
+      ),
     );
+  }
+
+  /// 給与の立替経費精算仕訳（${payrollId}-reimburse）から元の立替経費明細を解決
+  List _resolveLinkedPayrollExpenses({
+    required LedgerEntry entry,
+    required Map<String, ExpenseRecord> expensesMap,
+    required List payrollRecords,
+  }) {
+    if (entry.sourceModule != 'payroll' || !entry.id.endsWith('-reimburse')) {
+      return const [];
+    }
+    final payrollId = entry.id.substring(
+      0,
+      entry.id.length - '-reimburse'.length,
+    );
+    final payroll = payrollRecords.where((p) => p.id == payrollId).firstOrNull;
+    final settledIdSet = payroll?.settledExpenseIds.toSet() ?? const {};
+    final matched = expensesMap.values.where((e) {
+      if (e.isDeleted) return false;
+      if (settledIdSet.isNotEmpty && settledIdSet.contains(e.id)) return true;
+      return e.linkedSalaryId == payrollId;
+    }).toList()..sort((a, b) => a.date.compareTo(b.date));
+    return matched;
   }
 }
