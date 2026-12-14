@@ -28,6 +28,17 @@
 ### 1.3 統合JSONバックアップ ＆ 先祖返り防止リストア
 * **出力内容**: 第1階層（9領域Vault）＋ 第2階層（`ReceiptStorageRepository` 全バイナリのBase64同梱）＋ メタ情報（`exportedAt`, `schemaVersion`）を1ファイルで出力（第3階層は除外）。
 * **先祖返り防止ガード**: リストア時、バックアップの最新更新日時（`exportedAt` / 各レコード `updatedAt`）と端末側の最新更新日時（`lastUpdatedAt`）を比較し、**端末側より古いバックアップの場合は警告ダイアログを表示して通常復元をブロック**する（ユーザーが明示的に「強制上書き復元」を選択した場合のみ実行可能）。
+* 
+##### 1.4 各Vaultファイルのスキーマバージョニング ＆ 自動マイグレーション規約
+将来の破壊的変更（キー名変更・データ型変更・構造分割統合など）に安全に対応するため、すべての JSON Vault ファイルに対して統一的なスキーマ世代管理を行う。
+
+*   **予約メタキー（`__schemaVersion`）の自動付与** :
+    *   `VaultStorage.writeVault()` 実行時、すべての Vault JSON ルート直下に予約キー `"__schemaVersion": 1`（整数値 `VaultStorage.currentVaultSchemaVersion`）を自動的に付与・上書きして保存する。
+    *   業務データキーとの衝突を防ぐため、ダブルアンダースコア（`__`）で始まるルートキーはシステム予約メタ領域とし、各リポジトリやゴミ箱走査（`purgeTrash` 等）で全キーを走査する際は `if (key.startsWith('__')) continue;` で必ずスキップする。
+*   **後方互換フォールバック ＆ 段階マイグレーション** :
+    *   `VaultStorage.readVault()` 実行時、`__schemaVersion` が未記載（`null`）の既存ファイルは初期世代（`1`）として扱う。
+    *   読み込んだ世代が `currentVaultSchemaVersion` より小さい場合（`version < current`）、対象 `vaultKey` に定義されたマイグレーション関数（`v1 -> v2 -> ...`）を順次適用し、変換後の最新JSONを自動的にファイルへ永続化してから呼び出し元へ返却する。
+    *   読み込んだ世代が `currentVaultSchemaVersion` より大きい場合（`version > current`：上位バージョンのアプリで作成されたデータを下位バージョンで開いた場合）、データ破損を防ぐため該当ファイルの自動上書きをブロックし安全に保護する。
 
 ---
 
