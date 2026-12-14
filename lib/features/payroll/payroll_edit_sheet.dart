@@ -9,6 +9,7 @@ import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
+import '../../core/utils/responsive_helper.dart';
 import '../../core/widgets/soho_common_widgets.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../accounting/accounting_provider.dart';
@@ -796,7 +797,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
             ),
           LayoutBuilder(
             builder: (context, constraints) {
-              if (constraints.maxWidth >= 720) {
+              if (constraints.maxWidth >= ResponsiveHelper.wideSheetMinWidth) {
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [

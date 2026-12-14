@@ -9,6 +9,7 @@ import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
+import '../../core/utils/responsive_helper.dart';
 import '../../core/widgets/soho_common_widgets.dart' hide SohoStatusBadge;
 import '../../core/widgets/soho_glass_app_bar.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
@@ -457,7 +458,7 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
     required String activeUserId,
     required List<int> closedFiscalYears,
   }) {
-    final bool isWide = MediaQuery.sizeOf(context).width >= 760;
+    final bool isWide = ResponsiveHelper.isTwoPane(context);
     final appSettings = ref.watch(settingsProvider);
 
     return ListView(

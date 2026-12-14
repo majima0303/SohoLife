@@ -43,7 +43,7 @@ class SohoMasterDetailLayout extends StatelessWidget {
     required this.palette,
     this.masterWidth = 360.0,
     this.maxDetailWidth = 720.0,
-    this.breakpointWidth = 760.0,
+    this.breakpointWidth = ResponsiveHelper.twoPaneMinWidth,
   });
 
   final Widget masterPane;
@@ -789,7 +789,7 @@ class SohoDetailPaneHeader extends StatelessWidget {
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
+                      children: [
                         Icon(
                           Icons.tag_rounded,
                           size: 12.0,
@@ -811,9 +811,8 @@ class SohoDetailPaneHeader extends StatelessWidget {
             ],
           ),
         ],
-
         // 3段目: 詳細レコード操作ボタン群
-        if (actions.isNotEmpty) ...<Widget>[
+        if (actions.isNotEmpty) ...[
           const SizedBox(height: 12.0),
           Wrap(
             spacing: 8.0,
@@ -837,19 +836,16 @@ class SohoSummaryMetricCard extends StatelessWidget {
     this.valueColor,
     this.isHighlighted = false,
   });
-
   final AppThemePalette palette;
   final String label;
   final String value;
   final Color? valueColor;
   final bool isHighlighted;
-
   @override
   Widget build(BuildContext context) {
     final Color effectiveColor =
         valueColor ??
         (isHighlighted ? AppColors.flightOrange : palette.textPrimary);
-
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 10.0),
       decoration: BoxDecoration(
@@ -864,7 +860,7 @@ class SohoSummaryMetricCard extends StatelessWidget {
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
+        children: [
           Text(
             label,
             textAlign: TextAlign.left,
@@ -891,9 +887,7 @@ class SohoSummaryMetricCard extends StatelessWidget {
                   fontSize: 19.0,
                   fontWeight: FontWeight.w700,
                   fontFamily: 'monospace',
-                  fontFeatures: const <FontFeature>[
-                    FontFeature.tabularFigures(),
-                  ],
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
             ),

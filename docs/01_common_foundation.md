@@ -137,12 +137,22 @@ abstract class BaseRecord {
   * **レベル2（超過・危険・エラー / `isCriticalAlert: true`, `isCriticalWarning: true`）**: 薄赤背景（`errorRed` 8〜10%透過）＋ エラーレッド枠線・アイコン ＋ **`AppColors.errorRed`（赤太字）**。
 
 ### 4.2 ブレイクポイント ＆ レイアウト適応パターン (`responsive_helper.dart` / `soho_responsive_widgets.dart`)
-* **ブレイクポイント (`SohoBreakpoint`)**: `compact`（`< 600pt`）、`medium`（`600pt <= width < 900pt`）、`expanded`（`>= 900pt`）。
+* **画面サイズ・向き判定の共通化絶対ルール（数値直書き禁止）**:
+  * 各機能画面（`lib/features/*`）に `MediaQuery.sizeOf(context).width < 600` や `>= 760` のような**ピクセル数値（マジックナンバー）を直接記述することを禁止**する。
+  * レイアウト分岐は必ず共通ウィジェット（`SohoMasterDetailLayout` / `showSohoAdaptiveSheet` 等）に閉じ込め、画面側で判定が必要な場合も必ず `ResponsiveHelper` の役割メソッドのみを使用する。
+  * スマホの縦・横向き判定も個別フラグではなく画面幅基準に統一する（スマホ縦・狭幅表示は `isCompact == true`、スマホ横・タブレット・PCは `isCompact == false`）。
+* **ブレイクポイント ＆ 役割メソッド (`ResponsiveHelper`)**:
+  * `SohoBreakpoint`: `compact`（`< 600pt`）、`medium`（`600pt <= width < 900pt`）、`expanded`（`>= 900pt`）。
+  * `ResponsiveHelper.isCompact(context)`（`< 600pt`）: スマホ縦・狭幅判定（ホーム画面カルーセル化、下端ボトムシート化）。
+  * `ResponsiveHelper.isWideSheet(context)`（`>= 720pt`）: ワイドモーダル内の左右2カラム化判定（`wideSheetMinWidth`）。
+  * `ResponsiveHelper.isTwoPane(context)`（`>= 760pt`）: 詳細画面の Master-Detail 2ペイン分割判定（`twoPaneMinWidth`）。
+  * `ResponsiveHelper.isExpanded(context)`（`>= 900pt`）: 大画面マルチカラムグリッド判定（`expandedMinWidth`）。
 * **パターンA：Master-Detail 2ペイン (`SohoMasterDetailLayout` / 適用：経費・販売・給与・会計・納税)**:
-  * `width >= 760pt`: 左ペイン（固定幅 `360pt〜420pt`：期間・検索・一覧、選択カードはオレンジ `1.5pt` 枠線）＋ 右ペイン（残り幅・上寄せ `Alignment.topCenter`・最大幅 `720pt〜760pt`：`SohoDetailPaneHeader` ＋ 詳細内容）。初期未選択（右ペインブランク）とし、**同一行の再タップまたは年度・フィルタ変更で選択解除（ブランク化）**する。
-  * `width < 760pt`: 1カラム縦スクロール、行タップで `showSohoAdaptiveSheet` 起動。
-* **パターンB：勤怠2ペイン (`SohoMasterDetailLayout` / 適用：勤怠詳細)**: `width >= 760pt` で左ペイン（月次KPI・日別リスト）＋ 右ペイン（`SohoDetailPaneHeader` ＋ GPS稼働マップ＆タイムライン）。
+  * `ResponsiveHelper.isTwoPane(context)`（`>= 760pt`）: 左ペイン（固定幅 `360pt〜420pt`：期間・検索・一覧、選択カードはオレンジ `1.5pt` 枠線）＋ 右ペイン（残り幅・上寄せ `Alignment.topCenter`・最大幅 `720pt〜760pt`：`SohoDetailPaneHeader` ＋ 詳細内容）。初期未選択（右ペインブランク）とし、**同一行の再タップまたは年度・フィルタ変更で選択解除（ブランク化）**する。
+  * `!ResponsiveHelper.isTwoPane(context)`（`< 760pt`）: 1カラム縦スクロール、行タップで `showSohoAdaptiveSheet` 起動。
+* **パターンB：勤怠2ペイン (`SohoMasterDetailLayout` / 適用：勤怠詳細)**: `ResponsiveHelper.isTwoPane(context)` で左ペイン（月次KPI・日別リスト）＋ 右ペイン（`SohoDetailPaneHeader` ＋ GPS稼働マップ＆タイムライン）。
 * **パターンC：中央コンテナ制限 (`SohoResponsiveContainer` / 適用：年末調整詳細・設定画面・通帳ビュー)**: 大画面時も `maxWidth: 840pt`（年調2ペイン時は `maxWidth: 1200pt`）で中央配置。
+* **パターンD：ホーム画面コックピット適応 (`HomePage` / 適用：モジュールカード群)**: `ResponsiveHelper.isCompact(context)`（`< 600pt`：スマホ縦）は水平カードカルーセル（`CockpitModuleCarousel`）、`!ResponsiveHelper.isCompact(context)`（`>= 600pt`：スマホ横・タブレット・PC）はメイソンリー風2カラムグリッドへ自動切替する。
 
 ##### 4.3 共通UIコンポーネント規格
 *   **SohoDetailPaneHeader（右ペイン共通3段ヘッダー）** : 1段目 SohoStatusBadge＋属性タグ（Wrap）、2段目 タイトル（20pt 太字）＋ displayCode（タップコピー可・UID非表示）、3段目 左寄せ Wrap 操作ボタン群（主操作オレンジ塗り ➔ 副操作・PDF枠線 ➔ 削除赤枠）。

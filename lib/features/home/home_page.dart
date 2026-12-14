@@ -9,6 +9,7 @@ import '../../core/module/soho_module.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/responsive_helper.dart';
+import '../../core/widgets/simulated_user_switcher_pill.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
 import '../accounting/accounting_provider.dart';
 import '../attendance/attendance_provider.dart';
@@ -19,12 +20,20 @@ import '../settings/settings_page.dart';
 import '../settings/settings_provider.dart';
 import '../tax_payment/tax_payment_provider.dart';
 import '../year_end_tax/year_end_tax_provider.dart';
-import '../../core/widgets/simulated_user_switcher_pill.dart';
+import '../../core/widgets/cockpit_module_carousel.dart';
 import 'widgets/pending_tasks_accordion.dart';
 
 /// 🛩️ SOHO LIFE メインコックピット画面 UI
-class HomePage extends ConsumerWidget {
+class HomePage extends ConsumerStatefulWidget {
   const HomePage({super.key});
+
+  @override
+  ConsumerState<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends ConsumerState<HomePage> {
+  final GlobalKey<CockpitModuleCarouselState> _carouselKey =
+      GlobalKey<CockpitModuleCarouselState>();
 
   int _calcRemainingBusinessDays(DateTime dueDate) {
     final now = DateTime.now();
@@ -70,7 +79,6 @@ class HomePage extends ConsumerWidget {
             );
           }
           break;
-
         case ModuleType.expense:
           final hasPending = ref
               .watch(expenseProvider.notifier)
@@ -87,6 +95,7 @@ class HomePage extends ConsumerWidget {
             );
           }
           break;
+
         case ModuleType.sales:
           final hasSalesWarning = ref.watch(salesPendingTaskWarningProvider);
           if (hasSalesWarning) {
@@ -174,6 +183,7 @@ class HomePage extends ConsumerWidget {
     required bool isCompact,
   }) {
     final children = List<Widget>.empty(growable: true);
+    final pendingTypes = pendingAlerts.map((a) => a.moduleType).toSet();
 
     if (pendingAlerts.isNotEmpty) {
       children.add(
@@ -181,6 +191,10 @@ class HomePage extends ConsumerWidget {
           palette: palette,
           alerts: pendingAlerts,
           initiallyExpanded: false,
+          onAlertTap: isCompact
+              ? (alert) =>
+                    _carouselKey.currentState?.jumpToModule(alert.moduleType)
+              : null,
         ),
       );
       children.add(const SizedBox(height: 6));
@@ -188,15 +202,11 @@ class HomePage extends ConsumerWidget {
 
     if (isCompact) {
       children.add(
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final module in activeModules)
-                module.buildDashboardCard(context),
-            ],
-          ),
+        CockpitModuleCarousel(
+          key: _carouselKey,
+          palette: palette,
+          activeModules: activeModules,
+          pendingModuleTypes: pendingTypes,
         ),
       );
     } else {
@@ -207,7 +217,7 @@ class HomePage extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
     final registry = ref.watch(moduleRegistryProvider);
     final palette = AppThemePalette.of(context, settings.themeMode);
@@ -353,161 +363,6 @@ class HomePage extends ConsumerWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  /// ⚠️ 画面最上部：未完了タスクサマリーバナー
-  Widget _buildPendingSummaryBanner(
-    BuildContext context,
-    AppThemePalette palette,
-    List<PendingTaskAlert> alerts,
-  ) {
-    final useTwoColumnGrid =
-        MediaQuery.sizeOf(context).width >= 900 && alerts.length > 1;
-
-    Widget buildAlertItem(PendingTaskAlert alert) {
-      return InkWell(
-        borderRadius: BorderRadius.circular(8),
-        onTap: () => alert.module.openDetailPage(context),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
-          decoration: useTwoColumnGrid
-              ? BoxDecoration(
-                  color: palette.card.withValues(alpha: 0.55),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: AppColors.warningOrange.withValues(alpha: 0.25),
-                    width: 0.8,
-                  ),
-                )
-              : null,
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: AppColors.flightOrange.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(5),
-                ),
-                child: Text(
-                  alert.moduleType.title,
-                  style: const TextStyle(
-                    color: AppColors.flightOrange,
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  alert.message,
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              const SizedBox(width: 4),
-              const Icon(
-                Icons.chevron_right_rounded,
-                color: AppColors.warningOrange,
-                size: 18,
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    final alertRows = List<Widget>.empty(growable: true);
-
-    alertRows.add(
-      Row(
-        children: [
-          const Icon(
-            Icons.warning_amber_rounded,
-            color: AppColors.warningOrange,
-            size: 18,
-          ),
-          const SizedBox(width: 6),
-          Text(
-            '要対応タスク（${alerts.length}件）',
-            style: const TextStyle(
-              color: AppColors.warningOrange,
-              fontFamily: 'Monospace',
-              fontWeight: FontWeight.bold,
-              fontSize: 12,
-            ),
-          ),
-        ],
-      ),
-    );
-    alertRows.add(const SizedBox(height: 10));
-
-    if (useTwoColumnGrid) {
-      for (var idx = 0; idx < alerts.length; idx += 2) {
-        if (idx > 0) {
-          alertRows.add(const SizedBox(height: 8));
-        }
-        alertRows.add(
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: buildAlertItem(alerts[idx])),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: idx + 1 < alerts.length
-                      ? buildAlertItem(alerts[idx + 1])
-                      : const SizedBox.shrink(),
-                ),
-              ],
-            ),
-          ),
-        );
-      }
-    } else {
-      for (var idx = 0; idx < alerts.length; idx++) {
-        final alert = alerts[idx];
-        if (idx > 0) {
-          alertRows.add(
-            Divider(
-              height: 10,
-              color: AppColors.warningOrange.withValues(alpha: 0.25),
-            ),
-          );
-        }
-        alertRows.add(buildAlertItem(alert));
-      }
-    }
-
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: Color.alphaBlend(
-          AppColors.warningOrange.withValues(alpha: 0.14),
-          palette.card,
-        ),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: AppColors.warningOrange.withValues(alpha: 0.75),
-          width: 1.5,
-        ),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: alertRows,
-          ),
-        ),
       ),
     );
   }

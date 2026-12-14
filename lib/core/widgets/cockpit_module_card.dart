@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/settings/settings_provider.dart';
 import '../theme/app_colors.dart';
+import '../utils/responsive_helper.dart';
 
 /// 🛩️ SOHO LIFE 共通アコーディオン型コックピットモジュールカード UI
 ///
@@ -43,7 +44,19 @@ class CockpitModuleCard extends ConsumerStatefulWidget {
 }
 
 class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
-  late bool _isExpanded;
+  bool _isExpanded = false;
+  bool _initialized = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_initialized) {
+      _initialized = true;
+      // カルーセル対象（isCompact）または未完了タスクあり時は初期展開
+      _isExpanded =
+          widget.hasPendingTask || ResponsiveHelper.isCompact(context);
+    }
+  }
 
   @override
   void initState() {

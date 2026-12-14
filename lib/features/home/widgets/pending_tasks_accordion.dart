@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/constants/module_type.dart';
 import '../../../../core/module/soho_module.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/responsive_helper.dart';
 
 /// 🚨 画面最上部バナー表示用の未完了タスク項目モデル
 class PendingTaskAlert {
@@ -22,12 +23,14 @@ class PendingTasksAccordion extends StatefulWidget {
   final AppThemePalette palette;
   final List<PendingTaskAlert> alerts;
   final bool initiallyExpanded;
+  final ValueChanged<PendingTaskAlert>? onAlertTap;
 
   const PendingTasksAccordion({
     super.key,
     required this.palette,
     required this.alerts,
     this.initiallyExpanded = false,
+    this.onAlertTap,
   });
 
   @override
@@ -50,13 +53,19 @@ class _PendingTasksAccordionState extends State<PendingTasksAccordion> {
 
     final palette = widget.palette;
     final useTwoColumnGrid =
-        MediaQuery.sizeOf(context).width >= 900 && alerts.length > 1;
+        ResponsiveHelper.isExpanded(context) && alerts.length > 1;
     final firstAlert = alerts.first;
 
     Widget buildAlertItem(PendingTaskAlert alert) {
       return InkWell(
         borderRadius: BorderRadius.circular(8),
-        onTap: () => alert.module.openDetailPage(context),
+        onTap: () {
+          if (widget.onAlertTap != null) {
+            widget.onAlertTap!(alert);
+          } else {
+            alert.module.openDetailPage(context);
+          }
+        },
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
           decoration: useTwoColumnGrid

@@ -40,3 +40,4 @@ AIにコード実装や改修を依頼する際は、コンテキスト精度を
    * 業務レコードは `isDeleted = true` の論理削除とし、参照済みマスタは `isActive = false` の無効化で保護する。
    * 電帳法監査ログ（`auditLogs`）および会計ロック監査ログ（`FiscalLockAuditLog`）は追記専用（Append-Only）とし、編集・削除を禁止する。
 8. **共通ヘルパーの強制使用**: 営業日/祝日判定・端数切り捨て・採番・検索正規化は独自実装せず、必ず `01_common_foundation.md` 定義の共通ヘルパーを使用すること。
+9. **レスポンシブ判定の共通化遵守**: 各機能画面に `MediaQuery.sizeOf(context).width` 等の画面幅数値を直接ハードコードせず、必ず `01_common_foundation.md` 定義の共通レイアウト部品（`SohoMasterDetailLayout` / `showSohoAdaptiveSheet` 等）および `ResponsiveHelper` の役割メソッド（`isCompact` / `isTwoPane` / `isWideSheet` / `isExpanded`）を使用すること。
