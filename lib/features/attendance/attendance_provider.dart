@@ -156,8 +156,18 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
     final key = todayKey();
     final existing = state[key] ?? AttendanceRecord(dateKey: key);
 
-    final clockInTime =
-        existing.clockIn ?? now.subtract(const Duration(hours: 8));
+    // 当日の出勤打刻がない場合（前日以前の退勤忘れのまま当日退勤を押した場合など）は
+    // 当日内で完結する標準シフト逆算時刻を出勤時刻として補完し、48h超の異常計算を防ぐ
+    final rawClockIn = existing.clockIn;
+    final isSameDayClockIn =
+        rawClockIn != null &&
+        rawClockIn.year == now.year &&
+        rawClockIn.month == now.month &&
+        rawClockIn.day == now.day;
+
+    final clockInTime = isSameDayClockIn
+        ? rawClockIn
+        : now.subtract(const Duration(hours: 8));
 
     final updated = existing.copyWith(
       clockIn: clockInTime,

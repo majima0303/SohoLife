@@ -557,6 +557,11 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     required bool isTaxExcluded,
     required bool isClosed,
   }) {
+    final statusColor = isClosed
+        ? AppColors.successGreen
+        : AppColors.flightOrange;
+    final statusText = isClosed ? '🔒 決算確定・繰越済' : '📝 期中進行中（リアルタイム合成）';
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -583,14 +588,48 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
         Wrap(
           spacing: 8,
           runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            SohoStatusBadge(
-              label: isClosed ? '🔒 決算確定・繰越済' : '📝 期中進行中（リアルタイム合成）',
-              color: isClosed ? AppColors.successGreen : AppColors.flightOrange,
+            // 1. 期中進行中バッジ（maxWidth制限をなくし、等倍フォントでくっきり表示）
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: statusColor.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(
+                  color: statusColor.withValues(alpha: 0.45),
+                  width: 1.0,
+                ),
+              ),
+              child: Text(
+                statusText,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: statusColor,
+                ),
+              ),
             ),
-            SohoTagBadge(
-              label: isTaxExcluded ? '適用: 税抜経理' : '適用: 税込経理',
-              color: palette.textSecondary,
+            // 2. 経理方式タグ（横幅をコンテンツ幅にフィット）
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: palette.textSecondary.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(
+                  color: palette.textSecondary.withValues(alpha: 0.35),
+                  width: 0.8,
+                ),
+              ),
+              child: Text(
+                isTaxExcluded ? '適用: 税抜経理' : '適用: 税込経理',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  fontFamily: 'Monospace',
+                  color: palette.textSecondary,
+                ),
+              ),
             ),
           ],
         ),

@@ -1,12 +1,15 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/services/notification_service.dart';
+import '../../../core/constants/module_type.dart';
+import '../../../core/module/module_registry_provider.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/soho_notification_rule_tile.dart';
 import '../settings_provider.dart';
 
-/// 🔔 グループA-3：機能別OSローカル通知ルール設定セクション (`spec_core-v5.md` 第7.2項準拠)
+/// 🔔 グループA-3：OSローカル通知・リマインド設定セクション（プラグインDI収集方式）
+/// - 各機能モジュール（SohoModule）から動的に通知ルール定義を収集して描画する
+/// - 分母 = DI展開された通知カード総数、分子 = 有効（ONかつ必須モジュール有効）数
 class NotificationSettingsSection extends ConsumerStatefulWidget {
   const NotificationSettingsSection({super.key});
 
@@ -17,30 +20,32 @@ class NotificationSettingsSection extends ConsumerStatefulWidget {
 
 class _NotificationSettingsSectionState
     extends ConsumerState<NotificationSettingsSection> {
-  bool _isExpanded = false;
+  bool _isExpanded = true;
 
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
-    final notifier = ref.read(settingsProvider.notifier);
+    final registry = ref.watch(moduleRegistryProvider);
     final palette = AppThemePalette.of(context, settings.themeMode);
-    final isCorporate = settings.businessMode == BusinessMode.corporate;
 
-    // 運営形態 ＆ RBACロールに応じた表示通知ルールの絞り込み
-    final List<String> targetRuleIds;
-    if (settings.isMember) {
-      targetRuleIds = isCorporate
-          ? const ['1001', '3001', '4001']
-          : const ['1001'];
-    } else {
-      targetRuleIds = isCorporate
-          ? const ['1001', '200000', '3001', '3003', '4001', '5001']
-          : const ['1001', '200000', '5001'];
+    // 1. ModuleType定義順でDIレジストリから現在表示すべき通知ルールを収集
+    final deployedDescriptors = <NotificationRuleDescriptor>[];
+    for (final type in ModuleType.values) {
+      final module = registry[type];
+      if (module != null) {
+        deployedDescriptors.addAll(module.getNotificationRules(settings));
+      }
     }
 
-    final enabledCount = targetRuleIds
-        .where((id) => settings.getNotificationRule(id).isEnabled)
-        .length;
+    // 2. 展開された総数を分母、実効ON（必須モジュール有効 ＆ 通知スイッチON）を分子として算出
+    final totalCount = deployedDescriptors.length;
+    final enabledCount = deployedDescriptors.where((desc) {
+      final isModuleActive = desc.areRequiredModulesEnabled(
+        settings.activeModules,
+      );
+      final isRuleOn = settings.getNotificationRule(desc.ruleId).isEnabled;
+      return isModuleActive && isRuleOn;
+    }).length;
 
     return Card(
       color: palette.card,
@@ -87,7 +92,7 @@ class _NotificationSettingsSectionState
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
-                      '$enabledCount / ${targetRuleIds.length} 有効',
+                      '$enabledCount / $totalCount 有効',
                       style: const TextStyle(
                         fontFamily: 'Monospace',
                         fontSize: 10,
@@ -114,155 +119,25 @@ class _NotificationSettingsSectionState
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '※未完了イベントが存在する場合のみ、基準日の指定営業日前に通知を発火します（完了時は自動キャンセル）。',
+                    '※未完了イベントが存在する場合のみ、基準日の指定営業日前に通知を発火します（完了時は自動キャンセル）。有効化されている機能モジュールのみ設定変更できます。',
                     style: TextStyle(
                       fontSize: 11,
                       color: palette.textSecondary,
                     ),
                   ),
                   const SizedBox(height: 10),
-                  ...targetRuleIds.map((ruleId) {
-                    final rule = settings.getNotificationRule(ruleId);
-                    final timeStr =
-                        '${rule.notifyHour.toString().padLeft(2, '0')}:${rule.notifyMinute.toString().padLeft(2, '0')}';
-
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
+                  if (deployedDescriptors.isEmpty)
+                    Text(
+                      '現在表示可能な通知ルールはありません。',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: palette.textSecondary,
                       ),
-                      decoration: BoxDecoration(
-                        color: palette.background,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: rule.isEnabled
-                              ? AppColors.flightOrange.withValues(alpha: 0.5)
-                              : palette.border,
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  rule.moduleTitle,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.bold,
-                                    color: palette.textPrimary,
-                                  ),
-                                ),
-                              ),
-                              CupertinoSwitch(
-                                value: rule.isEnabled,
-                                activeTrackColor: AppColors.flightOrange,
-                                onChanged: (val) async {
-                                  final updated = rule.copyWith(isEnabled: val);
-                                  await notifier.updateNotificationRule(
-                                    updated,
-                                  );
-                                  if (!val) {
-                                    final numericId = int.tryParse(ruleId);
-                                    if (numericId != null) {
-                                      await ref
-                                          .read(notificationServiceProvider)
-                                          .cancelNotification(numericId);
-                                    }
-                                  }
-                                },
-                              ),
-                            ],
-                          ),
-                          if (rule.isEnabled) ...[
-                            const SizedBox(height: 6),
-                            if (ruleId == '3003')
-                              Row(
-                                children: [
-                                  const Icon(
-                                    Icons.schedule_rounded,
-                                    size: 14,
-                                    color: AppColors.flightOrange,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: Text(
-                                      '通知条件: 支給予定日の翌朝 09:00（未支給時のみ・管理者/経理限定）',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: palette.textSecondary,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              )
-                            else
-                              Row(
-                                children: [
-                                  Text(
-                                    '通知開始: 基準日の',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: palette.textSecondary,
-                                    ),
-                                  ),
-                                  IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    icon: const Icon(
-                                      Icons.remove_circle_outline,
-                                      size: 18,
-                                      color: AppColors.flightOrange,
-                                    ),
-                                    onPressed: rule.daysBefore > 1
-                                        ? () => notifier.updateNotificationRule(
-                                            rule.copyWith(
-                                              daysBefore: rule.daysBefore - 1,
-                                            ),
-                                          )
-                                        : null,
-                                  ),
-                                  Text(
-                                    '${rule.daysBefore}営業日前',
-                                    style: const TextStyle(
-                                      fontFamily: 'Monospace',
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 12,
-                                      color: AppColors.flightOrange,
-                                    ),
-                                  ),
-                                  IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    icon: const Icon(
-                                      Icons.add_circle_outline,
-                                      size: 18,
-                                      color: AppColors.flightOrange,
-                                    ),
-                                    onPressed: rule.daysBefore < 30
-                                        ? () => notifier.updateNotificationRule(
-                                            rule.copyWith(
-                                              daysBefore: rule.daysBefore + 1,
-                                            ),
-                                          )
-                                        : null,
-                                  ),
-                                  const Spacer(),
-                                  Text(
-                                    '時刻: $timeStr',
-                                    style: TextStyle(
-                                      fontFamily: 'Monospace',
-                                      fontSize: 11,
-                                      color: palette.textSecondary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                          ],
-                        ],
-                      ),
-                    );
-                  }),
+                    )
+                  else
+                    ...deployedDescriptors.map(
+                      (desc) => SohoNotificationRuleTile(descriptor: desc),
+                    ),
                 ],
               ),
             ),

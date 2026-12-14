@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+
 import '../../core/constants/module_type.dart';
 import '../../core/module/soho_module.dart';
 import 'sales_detail_page.dart';
 import 'sales_home_card.dart';
 import 'sales_settings_section.dart';
+import '../settings/settings_provider.dart';
 
 /// 💰 販売・売上管理モジュール プラグイン登録クラス (SalesModule)
 class SalesModule implements SohoModule {
@@ -33,13 +35,18 @@ class SalesModule implements SohoModule {
   void openDetailPage(BuildContext context) {
     Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (context) => const SalesDetailPage(),
-      ),
+      MaterialPageRoute(builder: (context) => const SalesDetailPage()),
     );
   }
+
   @override
   Widget buildSettingsSection(BuildContext context) {
     return const SalesSettingsSection();
+  }
+
+  @override
+  List<NotificationRuleDescriptor> getNotificationRules(AppSettings settings) {
+    if (settings.isMember) return const [];
+    return type.defaultNotificationDescriptors;
   }
 }

@@ -26,6 +26,10 @@ class _FakeModule implements SohoModule {
   @override
   Widget? buildSettingsSection(BuildContext context) =>
       Text('SECTION_${type.name}');
+
+  @override
+  List<NotificationRuleDescriptor> getNotificationRules(AppSettings settings) =>
+      const [];
 }
 
 class _MemoryVaultStorage extends VaultStorage {
@@ -121,10 +125,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 帳票発行者・印影設定は非表示
-      expect(find.textContaining('適格請求書'), findsNothing);
-      // グループC：データ統合管理は非表示
-      expect(find.textContaining('グループC：データ統合管理'), findsNothing);
+      // 帳票発行者・自社印影メニューおよびデータ管理・バックアップメニューは非表示
+      expect(find.text('帳票発行者・自社印影'), findsNothing);
+      expect(find.text('データ管理・バックアップ'), findsNothing);
 
       // 許可4モジュール（勤怠・経費・給与・年末調整）のみ表示
       expect(find.text(ModuleType.attendance.title), findsOneWidget);
@@ -137,10 +140,8 @@ void main() {
       expect(find.text(ModuleType.accounting.title), findsNothing);
       expect(find.text(ModuleType.taxPayment.title), findsNothing);
 
-      // モジュールON/OFFスイッチがすべて非活性（onChanged == null）
-      final switches = tester.widgetList<SwitchListTile>(
-        find.byType(SwitchListTile),
-      );
+      // モジュールON/OFFスイッチ（Switch.adaptive）がすべて非活性（onChanged == null）
+      final switches = tester.widgetList<Switch>(find.byType(Switch));
       expect(switches.isNotEmpty, isTrue);
       for (final sw in switches) {
         expect(sw.onChanged, isNull);
@@ -168,22 +169,22 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 印影設定（canEditTenantAndSeal == false）は非表示
-      expect(find.textContaining('適格請求書'), findsNothing);
+      // 印影設定（canEditTenantAndSeal == false）は非表示、データ管理は表示
+      expect(find.text('帳票発行者・自社印影'), findsNothing);
+      expect(find.text('データ管理・バックアップ'), findsOneWidget);
 
       // 全7モジュールが表示され、スイッチは操作可能
       for (final t in ModuleType.values) {
         expect(find.text(t.title), findsOneWidget);
       }
-      final switches = tester.widgetList<SwitchListTile>(
-        find.byType(SwitchListTile),
-      );
+      final switches = tester.widgetList<Switch>(find.byType(Switch));
+      expect(switches.isNotEmpty, isTrue);
       for (final sw in switches) {
         expect(sw.onChanged, isNotNull);
       }
     });
 
-    testWidgets('admin ロール時は全設定セクションと全7モジュールが表示される', (tester) async {
+    testWidgets('admin ロール時は全設定メニューと全7モジュールが表示される', (tester) async {
       final settings = createSettings(
         members: [adminMember, accountantMember, normalMember],
         activeMemberId: adminMember.id,
@@ -204,6 +205,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      expect(find.text('帳票発行者・自社印影'), findsOneWidget);
+      expect(find.text('データ管理・バックアップ'), findsOneWidget);
       for (final t in ModuleType.values) {
         expect(find.text(t.title), findsOneWidget);
       }
@@ -211,7 +214,6 @@ void main() {
       expect(find.textContaining('uid-secret-'), findsNothing);
     });
   });
-
   group('RBAC 画面制御テスト: SohoTargetUserSelectorPill', () {
     testWidgets('member ロール操作時または1名運用時は完全非表示', (tester) async {
       final memberSettings = createSettings(

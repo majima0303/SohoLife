@@ -18,7 +18,7 @@ class TaxPaymentSettingsSection extends ConsumerStatefulWidget {
 
 class _TaxPaymentSettingsSectionState
     extends ConsumerState<TaxPaymentSettingsSection> {
-  bool _isExpanded = false;
+  bool _isExpanded = true;
 
   @override
   Widget build(BuildContext context) {

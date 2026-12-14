@@ -144,37 +144,40 @@ abstract class BaseRecord {
 * **パターンB：勤怠2ペイン (`SohoMasterDetailLayout` / 適用：勤怠詳細)**: `width >= 760pt` で左ペイン（月次KPI・日別リスト）＋ 右ペイン（`SohoDetailPaneHeader` ＋ GPS稼働マップ＆タイムライン）。
 * **パターンC：中央コンテナ制限 (`SohoResponsiveContainer` / 適用：年末調整詳細・設定画面・通帳ビュー)**: 大画面時も `maxWidth: 840pt`（年調2ペイン時は `maxWidth: 1200pt`）で中央配置。
 
-### 4.3 共通UIコンポーネント規格
-* **`SohoSummaryMetricCard`（上部サマリーKPIカード）**: 勤怠・経費・販売・給与・会計・年末調整・納税・通帳ビューの各画面上部に配置する統一集計カード。上部に指標ラベル（`10.5pt` / `w600` / 左寄せ・1行省略可）、下部に強調数値（`19.0pt` / `w700` / 等幅 `tabularFigures` / **右寄せ**・`FittedBox` 自動縮小）を配置し、`isHighlighted: true` 指定時はフライトオレンジ枠線（`1.4pt`）および薄オレンジ背景ティントで最注目指標を強調する。
-* **`SohoDetailPaneHeader`（右ペイン共通3段ヘッダー）**: 1段目 `SohoStatusBadge`＋属性タグ（`Wrap`）、2段目 タイトル（`20pt` 太字）＋ `displayCode`（タップコピー可・UID非表示）、3段目 左寄せ `Wrap` 操作ボタン群（主操作オレンジ塗り ➔ 副操作・PDF枠線 ➔ 削除赤枠）。
-* **`SohoAdaptiveRecordTile`（明細タイル統一レイアウト）**: 描画幅にかかわらずスマホ・タブレット・PC2ペインすべてで統一の3段＋タグ折り返し＋任意スロット構成を描画する。
-  * **1段目（メタ情報行）**: 左に日付（`12.0pt` / `w600` / `textPrimary` 85%）＋ `8pt` 空けて控えめな `displayCode`（`10.0pt` / `w400` / `textSecondary` 65% / 等幅・省略可）、右に `statusBadge`（高さ `22pt` 固定）を配置。
-  * **2段目（主役行）**: 左にタイトル（`14.5pt` / `w700` / 最大2行）、右に大きく強調した金額（`20.0pt` / `w700` / 等幅 `tabularFigures`）＋ `onTap != null` 時の右端シェブロン（`>`）を配置。
-  * **3段目（補足行・タグ折り返し）**: `subtitle`（`11.5pt` / `textSecondary` / 最大2行）を左に独立行表示し、右端に任意の `trailingAccessory`（証憑クリップアイコン等）を配置。`tags` 指定時はその直下に `Wrap` で安全に折り返し配置する。
-  * **4段目（任意スロット・警告帯）**: `bottomWidget` 指定時は仕切り線の下に配置し、`warningMessage` 指定時はカード最下部に薄い警告背景帯（`AppColors.errorRed` 8%透過＋警告アイコン）でインライン警告を表示する。
-* **`SohoStatusBadge` / `SohoTagBadge`**: メインバッジは**高さ `22pt` 固定・最小横幅 `68pt` 固定**、補助タグは高さ `20pt` 固定。
-* **`SohoTargetUserSelectorPill`（対象者切替ピル）**: マルチユーザー時（`admin` / `accountant` かつ有効メンバー2名以上）のみ表示し、UIDではなく `displayName` / `employeeName` で対象者を切り替える（1人法人・個人事業主・`member` ロール時は非表示）。
-* **`showSohoAdaptiveSheet`（適応型モーダル）**: `width < 600pt` は下端ボトムシート（最大高さ `90%`）、`width >= 600pt` は中央ダイアログ（標準 `maxWidth: 520pt`、ワイド時 `maxWidth: 860pt` かつ `width >= 720pt` で左右2カラム化）。
-* **期間セレクター ＆ ロックバナー**: `FiscalPeriodSelector`、`SohoSingleMonthBar`、`SohoLockBanner`（確定年度ロック警告）。
+##### 4.3 共通UIコンポーネント規格
+*   **SohoDetailPaneHeader（右ペイン共通3段ヘッダー）** : 1段目 SohoStatusBadge＋属性タグ（Wrap）、2段目 タイトル（20pt 太字）＋ displayCode（タップコピー可・UID非表示）、3段目 左寄せ Wrap 操作ボタン群（主操作オレンジ塗り ➔ 副操作・PDF枠線 ➔ 削除赤枠）。
+*   **SohoAdaptiveRecordTile（明細タイル自動変形）** : 描画幅 maxWidth < 420pt で3行表示、maxWidth >= 420pt で2行表示へ自動変形（最下部に任意 bottomWidget スロット配置可）。
+*   **SohoStatusBadge / SohoTagBadge** : メインバッジは **高さ 22pt 固定・最小横幅 68pt 固定** 、補助タグは高さ 20pt 固定。
+*   **SohoTargetUserSelectorPill（対象者切替ピル）** : マルチユーザー時（admin / accountant かつ有効メンバー2名以上）のみ表示し、UIDではなく displayName / employeeName で対象者を切り替える（1人法人・個人事業主・member ロール時は非表示）。
+*   **SohoNotificationRuleTile（共通通知ルール設定タイル / lib/core/widgets/soho_notification_rule_tile.dart）** :
+    *   NotificationRuleDescriptor を受け取り、通知ルール1件分のUI（タイトル・ON/OFFスイッチ・営業日前増減ボタン・通知時刻または固定時刻条件）を共通描画する。
+    *   必須モジュール条件（requiredModules）がすべて有効（activeModules に含まれる）の場合のみ操作可能とし、1つでも OFF のモジュールがある場合はスイッチを非活性化した上で未有効化モジュール名のヒント文を自動表示する。
+    *   通知スイッチを OFF に切り替えた際は、対象通知IDのOSスケジュール済み通知を即座にキャンセル（NotificationService.cancelNotification）する。
+*   **showSohoAdaptiveSheet（適応型モーダル）** : width < 600pt は下端ボトムシート（最大高さ 90%）、width >= 600pt は中央ダイアログ（標準 maxWidth: 520pt、ワイド時 maxWidth: 860pt かつ width >= 720pt で左右2カラム化）。
+*   **期間セレクター ＆ ロックバナー** : FiscalPeriodSelector、SohoSingleMonthBar、SohoLockBanner（確定年度ロック警告）。
 
----
+--------------------------------------------------------------------------------
 
-## 5. 帳票PDFプレビュー ＆ OSローカル通知基盤
+#### 5. PDF帳票生成 ＆ OSローカル通知基盤
+##### 5.1 PDF生成基盤 (SohoDocumentPreviewPage / pdf / printing)
+*   全帳票（見積書・適格請求書・月次勤務表・給与支払明細書・源泉徴収票・決算報告書・仕訳帳）は **A4固定（canChangePageFormat: false）・オフライン生成・プレビュー必須** とする。
+*   アセット同梱日本語フォント（Noto Sans JP）および共通設定の自社情報・自社印影（companySealId 未登録時は枠ごと非表示）を使用し、認証UIDは一切印字しない。
 
-### 5.1 共通帳票PDFプレビュー (`SohoDocumentPreviewPage`)
-* 勤怠（勤務表）、販売（見積・請求・過去版再現）、給与（給与支払明細書）、年末調整（源泉徴収票・源泉徴収簿）、会計（PL/BS・元帳）の全帳票は `SohoDocumentPreviewPage` 経由でプレビュー・印刷・保存・共有する（※納税管理はPDF出力非搭載）。
-* アセット同梱日本語フォント（`Noto Sans JP`）および共通設定の自社情報・自社印影（`companySealId` 未登録時は枠ごと非表示）を使用し、認証UIDは一切印字しない。
+##### 5.2 OSローカル通知基盤 ＆ プラグインDIアーキテクチャ
+*   **定義の正本集約 (lib/core/constants/module_type.dart)** :
+    *   各機能モジュールの通知ID・既定タイトル・既定営業日前・通知時刻・必須モジュール条件（requiredModules）・固定条件テキストを **NotificationRuleDescriptor** として ModuleType.defaultNotificationDescriptors に集約管理し、通知IDの重複衝突を構造的に防止する。
+*   **プラグインDI収集インターフェース (lib/core/module/soho_module.dart)** :
+    *   SohoModule に `List<NotificationRuleDescriptor> getNotificationRules(AppSettings settings)` を定義し、各機能モジュールが自身の運営形態（法人/個人）および RBAC ロール条件に応じて表示すべき通知ルール定義のみを返却する（通知を持たないモジュールは空リストを返却）。
+*   **発火・ノイズゼロ制御 (NotificationService / NotificationRuleConfig)** :
+    *   完全オフライン動作。設定ルール（ON/OFF、基準日の何営業日前から開始するか、通知時刻 初期値 08:00）に基づき、 **未完了対象がある場合のみ開始日〜基準日まで毎日通知** し、完了・非該当・必須モジュールOFF時は即座に予約通知をキャンセルする。OS通知OFF時もホーム画面上の強調表示（hasPendingTask）は常時稼働する。
 
-### 5.2 OSローカル通知基盤 (`NotificationService` / `NotificationRuleConfig`)
-完全オフライン動作。設定ルール（ON/OFF、基準日の何営業日前から開始するか、通知時刻 初期値 `08:00`）に基づき、**未完了対象がある場合のみ開始日〜基準日まで毎日通知**し、完了・非該当・モジュールOFF時は即座に予約通知をキャンセルする（ノイズゼロ原則）。OS通知OFF時もホーム画面上の強調表示（`hasPendingTask`）は常時稼働する。
-
-| 通知ID             | 対象モジュール    | トリガー基準日・条件                                            | 開始初期値              | 自動停止条件                                                            |
-| :----------------- | :---------------- | :-------------------------------------------------------------- | :---------------------- | :---------------------------------------------------------------------- |
-| **`1001`**         | 勤怠管理          | 月末最終営業日（未締め・打刻漏れ時）／ 出勤後12時間経過未退勤時 | `3` 営業日前 ／ 12h経過 | 月次締め確定・退勤完了・時刻クリア時                                    |
-| **`200000`〜**     | 販売・売上        | 入金予定日（`expectedPayDate`・土日祝後ろ倒し補正後）           | `3` 営業日前            | 入金完了（`received`）または取消（`cancelled`）時                       |
-| **`3001`**         | 経費 / 給与       | 給与支払予定日（土日祝前倒し補正後）※未精算立替経費あり時       | `7` 営業日前            | 未精算経費0件、または給与 `reserved`/`paid` 遷移時                      |
-| **`3002`**         | 経費管理          | 個別精算支払日（`settlementDate`）当日朝 `08:30`                | 当日                    | 精算完了（`settled`）遷移時                                             |
-| **`3003`**         | 給与（管理/経理） | 支給予定日超過かつ未支給（`planned`/`reserved`）時（RBAC限定）  | 支給予定日翌朝 `09:00`  | 対象全員の給与が支払完了（`paid`）に遷移した時                          |
-| **`4001`**         | 年末調整（本人）  | 12月給与還流締切日（12月給与支払日の5営業日前）                 | `7` 営業日前            | 年調ステータスが `completed` になった時                                 |
-| **`4002`**         | 年末調整（担当）  | 提出実行（`pendingApproval`）イベント発生時                     | 即時（`0`日）           | 承認完了（`completed`）または差戻し（`rejected`）時                     |
-| **`5001`〜`5023`** | 納税管理          | 法定納付期限日（`dueDate`・土日祝後ろ倒し補正後）               | `10` 営業日前           | 納付完了（`isPaid == true`）または該当なし（`isApplicable == false`）時 |
+| 通知ID         | 対象モジュール    | 必須モジュール条件 | トリガー基準日・条件                                            | 開始初期値            | 自動停止条件                                                        |
+| -------------- | ----------------- | ------------------ | --------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------- |
+| **1001**       | 勤怠管理          | attendance         | 月末最終営業日（未締め・打刻漏れ時）／ 出勤後12時間経過未退勤時 | 3 営業日前 ／ 12h経過 | 月次締め確定・退勤完了・時刻クリア時                                |
+| **200000〜**   | 販売・売上        | sales              | 入金予定日（expectedPayDate・土日祝後ろ倒し補正後）             | 3 営業日前            | 入金完了（received）または取消（cancelled）時                       |
+| **3001**       | 給与（経費連動）  | payroll, expense   | 給与支払予定日（土日祝前倒し補正後）※未精算立替経費あり時       | 7 営業日前            | 未精算経費0件、または給与 reserved/paid 遷移時                      |
+| **3002**       | 経費管理          | expense            | 個別精算支払日（settlementDate）当日朝 08:30                    | 当日                  | 精算完了（settled）遷移時                                           |
+| **3003**       | 給与（管理/経理） | payroll            | 支給予定日超過かつ未支給（planned/reserved）時（RBAC限定）      | 支給予定日翌朝 09:00  | 対象全員の給与が支払完了（paid）に遷移した時                        |
+| **4001**       | 年末調整（本人）  | yearEndTax         | 12月給与還流締切日（12月給与支払日の5営業日前）                 | 7 営業日前            | 年調ステータスが completed になった時                               |
+| **4002**       | 年末調整（担当）  | yearEndTax         | 提出実行（pendingApproval）イベント発生時                       | 即時（0日）           | 承認完了（completed）または差戻し（rejected）時                     |
+| **5001〜5023** | 納税管理          | taxPayment         | 法定納付期限日（dueDate・土日祝後ろ倒し補正後）                 | 10 営業日前           | 納付完了（isPaid == true）または該当なし（isApplicable == false）時 |

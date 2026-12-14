@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 
 import '../../core/constants/module_type.dart';
 import '../../core/module/soho_module.dart';
+import '../settings/settings_provider.dart';
 import 'tax_payment_detail_page.dart';
 import 'tax_payment_home_card.dart';
 import 'tax_payment_settings_section.dart';
@@ -27,5 +28,11 @@ class TaxPaymentModule implements SohoModule {
   @override
   Widget? buildSettingsSection(BuildContext context) {
     return const TaxPaymentSettingsSection();
+  }
+
+  @override
+  List<NotificationRuleDescriptor> getNotificationRules(AppSettings settings) {
+    if (settings.isMember) return const [];
+    return type.defaultNotificationDescriptors;
   }
 }

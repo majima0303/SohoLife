@@ -113,4 +113,14 @@ class PayrollModule extends SohoModule {
 
     return false;
   }
+
+  @override
+  List<NotificationRuleDescriptor> getNotificationRules(AppSettings settings) {
+    if (settings.businessMode != BusinessMode.corporate) return const [];
+    return type.defaultNotificationDescriptors.where((d) {
+      // 3003（支給予定日超過アラート）は管理者・経理のみ表示
+      if (d.ruleId == '3003' && settings.isMember) return false;
+      return true;
+    }).toList();
+  }
 }

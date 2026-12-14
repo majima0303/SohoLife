@@ -49,10 +49,11 @@
    * メンバー表示名・権限管理：メンバーの追加・編集・無効化（表示名 `displayName`、受給者氏名 `employeeName`、ロール `admin` / `accountant` / `member`、扶養親族等数 `dependentsCount` ※UIDは完全非表示）。
 2. **帳票発行者・自社印影設定 (`IssuerSealSection` / `issuer_seal_section.dart`)**:
    * 適格請求書発行事業者登録番号（`r'^T\d{13}$'`）、郵便番号、所在地、電話番号、振込先口座情報テキスト、自社印影（透過PNG登録・サムネイル・確認ダイアログ付き削除／`ReceiptStorageRepository` 連携）。
-3. **通知・リマインド設定 (`NotificationSettingsSection` / `notification_settings_section.dart`)**:
-   * 機能別のOSローカル通知ルール（`NotificationRuleConfig`：`1001`, `200000〜`, `3001`, `3002`, `3003`, `4001`, `4002`, `5001〜5023`）を一元管理（ON/OFF［OFF時即時キャンセル］、開始営業日前、通知時刻 初期値 `08:00`）。
-   * 個人事業主モード時は給与・年末調整関連（`3001`・`3003`・`4001`・`4002`）を非表示、`member` ロール時は会計・納税関連（`5001`〜`5023`）・給与超過アラート（`3003`）・担当者承認通知（`4002`）を非表示とする。
-   * 給与支給予定日超過アラート（`3003`）はON時に「通知条件: 支給予定日の翌朝 09:00（未支給時のみ・管理者/経理限定）」を表示する。
+3.  **通知・リマインド設定 (NotificationSettingsSection / lib/features/settings/sections/notification_settings_section.dart)** :
+    *  **プラグインDI動的収集方式** : 設定画面側に通知IDをハードコードせず、ModuleType.values の定義順で `moduleRegistryProvider` に登録された各 SohoModule の `getNotificationRules(settings)` を呼び出して動的に通知ルール定義（NotificationRuleDescriptor）を収集し、共通部品 **SohoNotificationRuleTile** で一覧描画する。
+    *  **有効件数バッジの動的集計** : 画面ヘッダのバッジ（`X / Y 有効`）は、**DIで展開された通知カードの総数を分母（Y）**、そのうち**必須モジュールがすべてONかつ通知スイッチがONの実効有効件数を分子（X）**として自動算出する。
+    *  **必須モジュール連動ガード** : 各通知ルールの `requiredModules`（例：`3001` 給与・立替経費精算期限は `[ModuleType.payroll, ModuleType.expense]` の両方）がすべて有効化されている場合のみスイッチ・営業日前数の変更を許可し、未有効化モジュールがある場合は自動非活性化する。
+    *  **運営形態・RBACフィルタ（各モジュール実装）** : 個人事業主モード時は給与・年末調整モジュールが空リストを返却して自動非表示となり、member ロール時は売上・納税モジュールおよび給与支給日超過アラート（3003）が自動除外される。
 4. **データ管理・バックアップ (`DataManagementSection` / `data_management_section.dart`)**:
    * 統合JSONバックアップ出力（9領域Vault ＋ `ReceiptStorageRepository` バイナリBase64同梱 ※Gemini APIキー等の端末ローカル設定は除外）、先祖返り検知警告付きバックアップ復元、論理削除ゴミ箱管理（一括復元・`purgeTrash` ※監査ログ除外）、二重確認付き全データ初期化。
 

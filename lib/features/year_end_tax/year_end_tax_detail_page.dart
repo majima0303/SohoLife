@@ -320,42 +320,35 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {
-          // No.5: PC横長画面 (width >= 760pt) 2ペイン＋上寄せ中央コンテナ最適化
+          // PC・タブレット横長画面 (width >= 760pt)：左ペイン固定幅（400pt）＋ 右ペイン全幅展開（上寄せ）
           if (constraints.maxWidth >= 760) {
-            return Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1200),
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        flex: 5,
-                        child: SingleChildScrollView(
-                          padding: const EdgeInsets.only(right: 12, bottom: 24),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: summaryAndActionsPane,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        flex: 6,
-                        child: SingleChildScrollView(
-                          padding: const EdgeInsets.only(left: 12, bottom: 24),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: breakdownDetailPane,
-                          ),
-                        ),
-                      ),
-                    ],
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // 左ペイン：固定幅（サイズ変更なし）
+                SizedBox(
+                  width: 400.0,
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: summaryAndActionsPane,
+                    ),
                   ),
                 ),
-              ),
+                // 中央仕切り線（SohoMasterDetailLayout と統一）
+                Container(width: 1.0, color: palette.border),
+                // 右ペイン：残りの横幅いっぱいを使用して算出明細を表示
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: breakdownDetailPane,
+                    ),
+                  ),
+                ),
+              ],
             );
           }
 

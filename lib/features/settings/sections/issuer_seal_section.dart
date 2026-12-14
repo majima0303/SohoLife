@@ -18,7 +18,7 @@ class IssuerSealSection extends ConsumerStatefulWidget {
 
 class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
   final ImagePicker _picker = ImagePicker();
-  bool _isExpanded = false;
+  bool _isExpanded = true;
 
   Future<void> _pickAndSaveSealImage(SettingsNotifier notifier) async {
     try {

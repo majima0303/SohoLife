@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/constants/module_type.dart';
 import '../../core/module/soho_module.dart';
+import '../../features/settings/settings_provider.dart';
 import 'accounting_detail_page.dart';
 import 'accounting_home_card.dart';
 import 'accounting_settings_section.dart';
@@ -43,4 +44,8 @@ class AccountingModule implements SohoModule {
   Widget buildSettingsSection(BuildContext context) {
     return const AccountingSettingsSection();
   }
+
+  @override
+  List<NotificationRuleDescriptor> getNotificationRules(AppSettings settings) =>
+      const [];
 }

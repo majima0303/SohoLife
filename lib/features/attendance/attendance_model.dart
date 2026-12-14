@@ -391,6 +391,7 @@ class AttendanceRecord implements BaseRecord {
   }
 
   /// 📊 任意のパラメータから端数丸め後の純労働時間を計算 (Staticヘルパー)
+  /// ※ 仕様準拠：負数および 24時間超（複数日打刻忘れ等）は異常値として 0.0h を返却
   static double calculateHours({
     required DateTime? clockIn,
     required DateTime? clockOut,
@@ -413,6 +414,9 @@ class AttendanceRecord implements BaseRecord {
     }
 
     final diffMinutes = roundedOut.difference(roundedIn).inMinutes;
+    // 負数、または24時間（1440分）を超える複数日跨ぎは打刻漏れ異常値として 0.0h でブロック
+    if (diffMinutes <= 0 || diffMinutes > 24 * 60) return 0.0;
+
     final netHours = (diffMinutes / 60.0) - breakHours;
     if (netHours <= 0) return 0.0;
 

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+
 import '../../core/constants/module_type.dart';
 import '../../core/module/soho_module.dart';
+import '../settings/settings_provider.dart';
 import 'expense_detail_page.dart';
 import 'expense_home_card.dart';
 import 'expense_settings_section.dart';
@@ -19,7 +21,7 @@ class ExpenseModule implements SohoModule {
   Widget buildDashboardCard(BuildContext context) {
     return const ExpenseHomeCard();
   }
-  
+
   @override
   String get id => type.id;
 
@@ -36,13 +38,16 @@ class ExpenseModule implements SohoModule {
   void openDetailPage(BuildContext context) {
     Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (context) => const ExpenseDetailPage(),
-      ),
+      MaterialPageRoute(builder: (context) => const ExpenseDetailPage()),
     );
   }
+
   @override
   Widget buildSettingsSection(BuildContext context) {
     return const ExpenseSettingsSection();
   }
+
+  @override
+  List<NotificationRuleDescriptor> getNotificationRules(AppSettings settings) =>
+      const [];
 }

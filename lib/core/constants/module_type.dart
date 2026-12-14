@@ -1,14 +1,57 @@
 import 'package:flutter/material.dart';
 
+/// 🔔 モジュール別OSローカル通知ルール定義メタデータ
+/// - 通知ID・初期値・必須モジュール条件の正本を ModuleType に集約し、ID衝突を防止する
+class NotificationRuleDescriptor {
+  final String ruleId;
+  final String defaultTitle;
+  final int defaultDaysBefore;
+  final int defaultNotifyHour;
+  final int defaultNotifyMinute;
+
+  /// 有効化・操作可能にするためにONが必須となるモジュール一覧
+  final List<ModuleType> requiredModules;
+
+  /// 営業日前指定の代わりに固定時刻条件を表示する場合のテキスト
+  final String? fixedConditionText;
+
+  const NotificationRuleDescriptor({
+    required this.ruleId,
+    required this.defaultTitle,
+    required this.defaultDaysBefore,
+    this.defaultNotifyHour = 8,
+    this.defaultNotifyMinute = 0,
+    required this.requiredModules,
+    this.fixedConditionText,
+  });
+
+  /// 必須モジュールがすべて有効化（ON）されているか判定
+  bool areRequiredModulesEnabled(Set<ModuleType> activeModules) {
+    return requiredModules.every(activeModules.contains);
+  }
+
+  /// 必須モジュールOFF時の補足ヒント文を自動生成
+  String buildDisabledModuleHint(Set<ModuleType> activeModules) {
+    final missingTitles = requiredModules
+        .where((m) => !activeModules.contains(m))
+        .map((m) => '「${m.title}」')
+        .toList();
+    if (missingTitles.isEmpty) {
+      return '※対象モジュールがOFFのため切り替えできません';
+    }
+    return '※${missingTitles.join('・')}モジュールがOFFのため切り替えできません';
+  }
+}
+
 /// 🧩 SOHO LIFE 機能モジュール Enum 定義
 enum ModuleType {
-  attendance,  // 📌 勤怠管理 (Phase 1)
-  expense,     // 📸 経費管理 (Phase 2)
-  payroll,     // 👔 給与・報酬 (Phase 3)
-  sales,       // 💰 売上・入金管理 (Phase 4)
-  accounting,  // 📒 会計・帳簿 (Phase 5)
-  yearEndTax,  // 📑 年末調整 (Phase 6)
-  taxPayment;  // 🏛️ 納税管理 (Phase 7)
+  attendance, // 📌 勤怠管理 (Phase 1)
+  expense, // 📸 経費管理 (Phase 2)
+  payroll, // 👔 給与・報酬 (Phase 3)
+  sales, // 💰 売上・入金管理 (Phase 4)
+  accounting, // 📒 会計・帳簿 (Phase 5)
+  yearEndTax, // 📑 年末調整 (Phase 6)
+  taxPayment; // 🏛️ 納税管理 (Phase 7)
 
   String get id {
     switch (this) {
@@ -126,22 +169,68 @@ enum ModuleType {
     }
   }
 
-  bool get isImplemented {
+  bool get isImplemented => true;
+
+  /// 🔔 各機能モジュールに紐づくOSローカル通知ルール定義一覧（正本）
+  List<NotificationRuleDescriptor> get defaultNotificationDescriptors {
     switch (this) {
       case ModuleType.attendance:
-        return true;
-      case ModuleType.expense:
-        return true;
-      case ModuleType.payroll:
-        return true;
+        return const [
+          NotificationRuleDescriptor(
+            ruleId: '1001',
+            defaultTitle: '勤怠管理（月次締め・打刻漏れ）',
+            defaultDaysBefore: 3,
+            requiredModules: [ModuleType.attendance],
+          ),
+        ];
       case ModuleType.sales:
-        return true;
-      case ModuleType.accounting:
-        return true;
+        return const [
+          NotificationRuleDescriptor(
+            ruleId: '200000',
+            defaultTitle: '販売管理（入金期日リマインド）',
+            defaultDaysBefore: 3,
+            requiredModules: [ModuleType.sales],
+          ),
+        ];
+      case ModuleType.payroll:
+        return const [
+          NotificationRuleDescriptor(
+            ruleId: '3001',
+            defaultTitle: '給与・立替経費精算期限',
+            defaultDaysBefore: 7,
+            requiredModules: [ModuleType.payroll, ModuleType.expense],
+          ),
+          NotificationRuleDescriptor(
+            ruleId: '3003',
+            defaultTitle: '給与支給予定日超過アラート（未支給時のみ）',
+            defaultDaysBefore: 0,
+            defaultNotifyHour: 9,
+            defaultNotifyMinute: 0,
+            requiredModules: [ModuleType.payroll],
+            fixedConditionText: '通知条件: 支給予定日の翌朝 09:00（未支給時のみ・管理者/経理限定）',
+          ),
+        ];
       case ModuleType.yearEndTax:
-        return true;
+        return const [
+          NotificationRuleDescriptor(
+            ruleId: '4001',
+            defaultTitle: '年末調整（控除申告・提出期限）',
+            defaultDaysBefore: 7,
+            requiredModules: [ModuleType.yearEndTax],
+          ),
+        ];
       case ModuleType.taxPayment:
-        return true;
+        return const [
+          NotificationRuleDescriptor(
+            ruleId: '5001',
+            defaultTitle: '納税管理（国税・地方税納付期限）',
+            defaultDaysBefore: 10,
+            requiredModules: [ModuleType.taxPayment],
+          ),
+        ];
+      case ModuleType.expense:
+      case ModuleType.accounting:
+        return const [];
     }
   }
 }
