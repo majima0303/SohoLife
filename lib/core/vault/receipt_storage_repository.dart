@@ -3,27 +3,24 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path_provider/path_provider.dart';
+
+import 'local_device_settings_storage.dart';
+import 'storage_directory_provider.dart';
 
 /// 🖼️ バイナリ分離ストレージリポジトリ (`spec_core-v4.md` 準拠)
 ///
 /// 経費領収書画像・控除証明書画像・自社印影透過PNG画像の実体バイナリを
 /// Vault JSON本体から分離して専用ディレクトリ (`receipt_blobs_tenant_{tenantId}/`) に保存・管理。
 class ReceiptStorageRepository {
-  Directory? _baseDocumentsDir;
+  final StorageDirectoryService _directoryService;
 
-  Future<Directory> _getTenantBlobDirectory(String tenantId) async {
-    _baseDocumentsDir ??= await getApplicationDocumentsDirectory();
-    final safeTenant = tenantId.trim().isEmpty
-        ? 'default-tenant'
-        : tenantId.trim();
-    final dir = Directory(
-      '${_baseDocumentsDir!.path}/receipt_blobs_tenant_$safeTenant',
-    );
-    if (!await dir.exists()) {
-      await dir.create(recursive: true);
-    }
-    return dir;
+  ReceiptStorageRepository([StorageDirectoryService? directoryService])
+    : _directoryService =
+          directoryService ??
+          StorageDirectoryService(LocalDeviceSettingsStorage());
+
+  Future<Directory> _getTenantBlobDirectory(String tenantId) {
+    return _directoryService.resolveTenantBlobDirectory(tenantId);
   }
 
   File _resolveBlobFile(Directory dir, String blobId) {
@@ -71,9 +68,7 @@ class ReceiptStorageRepository {
       if (await file.exists()) {
         await file.delete();
       }
-    } catch (_) {
-      // 削除失敗時は無視
-    }
+    } catch (_) {}
   }
 
   /// 統合バックアップ用: テナント内の全バイナリを Base64 マップとしてエクスポート
@@ -121,5 +116,6 @@ class ReceiptStorageRepository {
 final receiptStorageRepositoryProvider = Provider<ReceiptStorageRepository>((
   ref,
 ) {
-  return ReceiptStorageRepository();
+  final directoryService = ref.watch(storageDirectoryServiceProvider);
+  return ReceiptStorageRepository(directoryService);
 });

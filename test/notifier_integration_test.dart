@@ -41,7 +41,7 @@ class InMemoryVaultStorage extends VaultStorage {
   }
 
   @override
-  Future<void> clearAllVaults() async {
+  Future<void> clearAllVaults({String? tenantId}) async {
     _store.clear();
   }
 }

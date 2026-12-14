@@ -1,17 +1,35 @@
-// ==========================================
-// FILE: lib/core/vault/vault_storage.dart
-// ==========================================
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path_provider/path_provider.dart';
+
+import 'local_device_settings_storage.dart';
+import 'storage_directory_provider.dart';
+import 'vault_migrator.dart';
+
+/// 他端末の新しいバージョンアプリで保存されたファイルを開いた際にスローされる保護例外
+class VaultSchemaVersionMismatchException implements Exception {
+  final String vaultKey;
+  final int fileVersion;
+  final int supportedVersion;
+
+  const VaultSchemaVersionMismatchException({
+    required this.vaultKey,
+    required this.fileVersion,
+    required this.supportedVersion,
+  });
+
+  @override
+  String toString() =>
+      'VaultSchemaVersionMismatchException($vaultKey: file v$fileVersion > app v$supportedVersion)';
+}
 
 /// 🗄️ 9-Vault ストレージエンジン (01_common_foundation.md 準拠)
 ///
 /// - 全9領域の JSON Vault ファイルの読み書き・統合バックアップ/リストアを担当
-/// - ルート直下に予約メタキー `__schemaVersion` (int) を自動刻印し、将来の破壊的変更に備える
+/// - StorageDirectoryService 経由で「端末ローカル / クラウドドライブ指定フォルダ」を透過的に切り替え
+/// - ルート直下に予約メタキー `__schemaVersion` (int) を自動刻印し、段階マイグレーション・前方互換保護を実行
 class VaultStorage {
   static const String vaultSettings = 'vault_settings';
   static const String vaultAttendance = 'vault_attendance';
@@ -35,32 +53,36 @@ class VaultStorage {
     vaultTaxPayment,
   ];
 
-  /// 各Vaultファイルの現行スキーマ世代（破壊的構造変更時のみインクリメント）
-  static const int currentVaultSchemaVersion = 1;
+  /// 各Vaultファイルの現行スキーマ世代
+  static const int currentVaultSchemaVersion =
+      VaultMigrator.currentSchemaVersion;
 
   /// システム予約メタキー名
-  static const String schemaVersionKey = '__schemaVersion';
+  static const String schemaVersionKey = VaultMigrator.schemaVersionKey;
 
-  Directory? _baseDir;
+  final StorageDirectoryService _directoryService;
 
-  Future<Directory> _resolveBaseDirectory() async {
-    if (_baseDir != null) return _baseDir!;
-    final dir = await getApplicationDocumentsDirectory();
-    final vaultDir = Directory('${dir.path}/soho_life_vault');
-    if (!await vaultDir.exists()) {
-      await vaultDir.create(recursive: true);
-    }
-    _baseDir = vaultDir;
-    return vaultDir;
+  VaultStorage([StorageDirectoryService? directoryService])
+    : _directoryService =
+          directoryService ??
+          StorageDirectoryService(LocalDeviceSettingsStorage());
+
+  /// テナント単位の一意なVaultキーを生成する（例: `vault_expenses` + `uuid` -> `vault_expenses_uuid`）
+  static String resolveTenantVaultKey(String baseVaultKey, String tenantId) {
+    final safeTenant = tenantId.trim().isEmpty
+        ? 'default-tenant'
+        : tenantId.trim().replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    if (baseVaultKey.endsWith('_$safeTenant')) return baseVaultKey;
+    return '${baseVaultKey}_$safeTenant';
   }
 
   Future<File> getVaultFile(String vaultKey) async {
-    final dir = await _resolveBaseDirectory();
+    final dir = await _directoryService.resolveVaultDirectory();
     final safeKey = vaultKey.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
     return File('${dir.path}/$safeKey.json');
   }
 
-  /// 指定された Vault 領域の JSON を読み込む（世代判定・自動マイグレーション付き）
+  /// 指定された Vault 領域の JSON を読み込む（世代判定・自動マイグレーション・前方互換ガード付き）
   Future<Map<String, dynamic>?> readVault(String vaultKey) async {
     try {
       final file = await getVaultFile(vaultKey);
@@ -73,27 +95,63 @@ class VaultStorage {
       if (decoded is! Map) return null;
 
       final map = Map<String, dynamic>.from(decoded);
-      final rawVersion = map[schemaVersionKey];
-      final int fileVersion = rawVersion is int
-          ? rawVersion
-          : (int.tryParse(rawVersion?.toString() ?? '') ?? 1);
 
-      if (fileVersion < currentVaultSchemaVersion) {
-        final migrated = _migrateVaultData(
+      // 前方互換ガード：他端末の新しいアプリで更新済みの場合は破損防止のためブロック
+      if (VaultMigrator.isNewerThanSupported(map)) {
+        throw VaultSchemaVersionMismatchException(
           vaultKey: vaultKey,
-          data: map,
-          fromVersion: fileVersion,
-          toVersion: currentVaultSchemaVersion,
+          fileVersion: VaultMigrator.extractVersion(map),
+          supportedVersion: currentVaultSchemaVersion,
         );
-        await writeVault(vaultKey, migrated);
-        return migrated;
       }
 
-      return map;
+      // 旧世代マイグレーション実行
+      final migrated = VaultMigrator.migrateIfNeeded(
+        vaultKey: vaultKey,
+        rawData: map,
+      );
+      if (migrated.wasMigrated) {
+        await writeVault(vaultKey, migrated.data);
+      }
+
+      return migrated.data;
+    } on VaultSchemaVersionMismatchException {
+      rethrow;
     } catch (e) {
       debugPrint('VaultStorage.readVault($vaultKey) error: $e');
       return null;
     }
+  }
+
+  /// テナント単位のVaultキーから読み込み、未存在時は旧固定ファイル名から自動移行する
+  Future<Map<String, dynamic>?> readVaultForTenant({
+    required String baseVaultKey,
+    required String tenantId,
+  }) async {
+    final tenantKey = resolveTenantVaultKey(baseVaultKey, tenantId);
+    final current = await readVault(tenantKey);
+    if (current != null) return current;
+
+    // 旧固定キー（例: vault_expenses.json）が存在する場合は新キーへ自動移行
+    if (tenantKey != baseVaultKey) {
+      final legacy = await readVault(baseVaultKey);
+      if (legacy != null && legacy.isNotEmpty) {
+        await writeVault(tenantKey, legacy);
+        await deleteVault(baseVaultKey);
+        return legacy;
+      }
+    }
+    return null;
+  }
+
+  /// テナント単位のVaultキーへ JSON を書き込む
+  Future<void> writeVaultForTenant({
+    required String baseVaultKey,
+    required String tenantId,
+    required Map<String, dynamic> data,
+  }) async {
+    final tenantKey = resolveTenantVaultKey(baseVaultKey, tenantId);
+    await writeVault(tenantKey, data);
   }
 
   /// 指定された Vault 領域へ JSON を書き込む（`__schemaVersion` を自動刻印）
@@ -101,16 +159,16 @@ class VaultStorage {
     try {
       final file = await getVaultFile(vaultKey);
 
-      // 上位バージョンのアプリで生成されたファイルが存在する場合はデータ破損防止のため保護
+      // 上位バージョンのアプリで生成されたファイルが存在する場合は上書きブロック
       if (await file.exists()) {
         final existingContent = await file.readAsString();
         if (existingContent.trim().isNotEmpty) {
           final existingDecoded = jsonDecode(existingContent);
           if (existingDecoded is Map) {
-            final existingVer = existingDecoded[schemaVersionKey];
-            if (existingVer is int && existingVer > currentVaultSchemaVersion) {
+            final existingMap = Map<String, dynamic>.from(existingDecoded);
+            if (VaultMigrator.isNewerThanSupported(existingMap)) {
               debugPrint(
-                'VaultStorage.writeVault($vaultKey) blocked: file schemaVersion ($existingVer) > app ($currentVaultSchemaVersion)',
+                'VaultStorage.writeVault($vaultKey) blocked: file schemaVersion > app ($currentVaultSchemaVersion)',
               );
               return;
             }
@@ -128,30 +186,6 @@ class VaultStorage {
     }
   }
 
-  /// 将来の破壊的変更用：段階マイグレーションパイプライン（fromVersion -> toVersion）
-  Map<String, dynamic> _migrateVaultData({
-    required String vaultKey,
-    required Map<String, dynamic> data,
-    required int fromVersion,
-    required int toVersion,
-  }) {
-    var current = Map<String, dynamic>.from(data);
-    var ver = fromVersion;
-
-    while (ver < toVersion) {
-      switch (ver) {
-        case 1:
-          // 例: 将来 v1 -> v2 の破壊的変更が発生した際にここへ変換処理を追加
-          // current = _migrateV1ToV2(vaultKey, current);
-          break;
-      }
-      ver++;
-    }
-
-    current[schemaVersionKey] = toVersion;
-    return current;
-  }
-
   /// 指定された Vault 領域のデータを削除する
   Future<void> deleteVault(String vaultKey) async {
     try {
@@ -163,10 +197,17 @@ class VaultStorage {
   }
 
   /// 全 9-Vault 領域のデータを単一統合 JSON (スキーマ 5.0) としてエクスポート
-  Future<Map<String, dynamic>> exportSingleJsonVault() async {
+  Future<Map<String, dynamic>> exportSingleJsonVault({String? tenantId}) async {
     final Map<String, dynamic> vaults = {};
     for (final key in allVaultKeys) {
-      final data = await readVault(key);
+      Map<String, dynamic>? data;
+      if (key == vaultSettings) {
+        data = await readVault(key);
+      } else if (tenantId != null && tenantId.isNotEmpty) {
+        data = await readVaultForTenant(baseVaultKey: key, tenantId: tenantId);
+      } else {
+        data = await readVault(key);
+      }
       if (data != null) {
         vaults[key] = data;
       }
@@ -181,31 +222,41 @@ class VaultStorage {
   }
 
   /// 単一統合 JSON バックアップから全 9-Vault 領域へリストア
-  Future<bool> importSingleJsonVault(Map<String, dynamic> rootJson) async {
+  Future<bool> importSingleJsonVault(
+    Map<String, dynamic> rootJson, {
+    String? tenantId,
+  }) async {
     try {
       final vaults = rootJson['vaults'];
       if (vaults is! Map<String, dynamic>) return false;
+
+      // バックアップ内の設定から復元先 tenantId を解決
+      String resolvedTenantId = (tenantId ?? '').trim();
+      if (resolvedTenantId.isEmpty && vaults[vaultSettings] is Map) {
+        final sMap = Map<String, dynamic>.from(vaults[vaultSettings] as Map);
+        resolvedTenantId = (sMap['tenantId'] as String? ?? '').trim();
+      }
 
       for (final key in allVaultKeys) {
         if (vaults.containsKey(key) && vaults[key] is Map<String, dynamic>) {
           final rawVault = Map<String, dynamic>.from(
             vaults[key] as Map<String, dynamic>,
           );
-          final ver = rawVault[schemaVersionKey];
-          final int parsedVer = ver is int
-              ? ver
-              : (int.tryParse(ver?.toString() ?? '') ?? 1);
 
-          final normalized = parsedVer < currentVaultSchemaVersion
-              ? _migrateVaultData(
-                  vaultKey: key,
-                  data: rawVault,
-                  fromVersion: parsedVer,
-                  toVersion: currentVaultSchemaVersion,
-                )
-              : rawVault;
+          final migrated = VaultMigrator.migrateIfNeeded(
+            vaultKey: key,
+            rawData: rawVault,
+          );
 
-          await writeVault(key, normalized);
+          if (key != vaultSettings && resolvedTenantId.isNotEmpty) {
+            await writeVaultForTenant(
+              baseVaultKey: key,
+              tenantId: resolvedTenantId,
+              data: migrated.data,
+            );
+          } else {
+            await writeVault(key, migrated.data);
+          }
         }
       }
       return true;
@@ -215,9 +266,12 @@ class VaultStorage {
   }
 
   /// 全 9-Vault 領域（および旧レガシーキー）を完全初期化
-  Future<void> clearAllVaults() async {
+  Future<void> clearAllVaults({String? tenantId}) async {
     for (final key in allVaultKeys) {
       await deleteVault(key);
+      if (tenantId != null && tenantId.isNotEmpty) {
+        await deleteVault(resolveTenantVaultKey(key, tenantId));
+      }
     }
     await deleteVault('vault_meta');
   }
@@ -225,5 +279,6 @@ class VaultStorage {
 
 /// VaultStorage Riverpod プロバイダ
 final vaultStorageProvider = Provider<VaultStorage>((ref) {
-  return VaultStorage();
+  final directoryService = ref.watch(storageDirectoryServiceProvider);
+  return VaultStorage(directoryService);
 });

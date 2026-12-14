@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -7,7 +8,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/constants/module_type.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/record_helper.dart';
+import '../../core/vault/local_device_settings_storage.dart';
 import '../../core/vault/receipt_storage_repository.dart';
+import '../../core/vault/storage_directory_provider.dart';
+import '../../core/vault/vault_migrator.dart';
 import '../../core/vault/vault_storage.dart';
 import 'tenant_member_model.dart';
 
@@ -215,7 +219,8 @@ class AppSettings {
   int get effectiveFiscalEndMonth =>
       businessMode == BusinessMode.soleProprietor ? 12 : fiscalEndMonth;
 
-  factory AppSettings.initial() {
+  /// 初回起動時は固有の tenantId を自動採番（1人複数端末クラウドドライブ紐付けの一意識別子）
+  factory AppSettings.initial({String? customTenantId}) {
     const ownerMember = TenantMember(
       id: 'mem-owner',
       userId: 'owner',
@@ -223,9 +228,14 @@ class AppSettings {
       employeeName: '',
       role: UserRole.admin,
     );
+    final generatedTenantId =
+        (customTenantId != null && customTenantId.trim().isNotEmpty)
+        ? customTenantId.trim()
+        : RecordHelper.generateRecordId('tnt');
+
     return AppSettings(
       companyName: 'SOHO LIFE Office',
-      tenantId: 'default-tenant',
+      tenantId: generatedTenantId,
       members: const [ownerMember],
       activeMemberId: ownerMember.id,
       businessMode: BusinessMode.corporate,
@@ -380,9 +390,11 @@ class AppSettings {
       });
     }
 
+    final rawTenant = (json['tenantId'] as String? ?? '').trim();
+
     return AppSettings(
       companyName: json['companyName'] as String? ?? 'SOHO LIFE Office',
-      tenantId: json['tenantId'] as String? ?? 'default-tenant',
+      tenantId: rawTenant.isEmpty ? 'default-tenant' : rawTenant,
       members: parsedMembers,
       activeMemberId:
           json['activeMemberId'] as String? ?? parsedMembers.first.id,
@@ -404,32 +416,203 @@ class AppSettings {
   }
 }
 
-/// ⚙️ アプリ共通設定 StateNotifier (`spec_core-v5.md` 準拠)
+/// ⚙️ アプリ共通設定 StateNotifier (`spec_core-v5.md` / 1人複数端末クラウドドライブ対応)
 class SettingsNotifier extends StateNotifier<AppSettings> {
   final VaultStorage _vaultStorage;
   final ReceiptStorageRepository _receiptStorage;
+  final StorageDirectoryService _directoryService;
+  final LocalDeviceConfigNotifier _deviceConfigNotifier;
 
-  SettingsNotifier(this._vaultStorage, this._receiptStorage)
-    : super(AppSettings.initial()) {
+  SettingsNotifier(
+    this._vaultStorage,
+    this._receiptStorage,
+    this._directoryService,
+    this._deviceConfigNotifier,
+  ) : super(AppSettings.initial()) {
     _loadFromVault();
   }
 
+  /// アプリ起動時・フォアグラウンド復帰時に設定を再読み込み
+  Future<void> reloadFromVault() => _loadFromVault();
+
   Future<void> _loadFromVault() async {
     try {
-      final json = await _vaultStorage.readVault(VaultStorage.vaultSettings);
+      // クラウドドライブ有効時はマニフェストの tenantId を優先確認
+      final activeBaseDir = await _directoryService
+          .resolveActiveBaseDirectory();
+      final manifest = await _directoryService.readTenantManifest(
+        activeBaseDir,
+      );
+      final preferredTenantId = manifest?.tenantId;
+
+      Map<String, dynamic>? json;
+      if (preferredTenantId != null && preferredTenantId.isNotEmpty) {
+        json = await _vaultStorage.readVaultForTenant(
+          baseVaultKey: VaultStorage.vaultSettings,
+          tenantId: preferredTenantId,
+        );
+      }
+      json ??= await _vaultStorage.readVault(VaultStorage.vaultSettings);
+
       if (json != null) {
-        state = AppSettings.fromJson(json);
+        final loaded = AppSettings.fromJson(json);
+        await _migrateDefaultTenantIfNeeded(loaded);
+      } else {
+        // 初回新規起動：固有UUIDの tenantId を刻印して初期保存
+        await _saveToVault();
       }
     } catch (_) {}
+  }
+
+  /// 旧 `'default-tenant'` で運用されていた場合、固有UUIDの `tenantId` へシームレス自動移行
+  Future<void> _migrateDefaultTenantIfNeeded(AppSettings loaded) async {
+    if (loaded.tenantId != 'default-tenant') {
+      state = loaded;
+      // テナント固有キー (`vault_settings_{tenantId}.json`) にも同期保存しておく
+      await _vaultStorage.writeVaultForTenant(
+        baseVaultKey: VaultStorage.vaultSettings,
+        tenantId: loaded.tenantId,
+        data: loaded.toJson(),
+      );
+      return;
+    }
+
+    final newTenantId = RecordHelper.generateRecordId('tnt');
+    // 既存の証憑・印影バイナリフォルダも新テナントIDへ移行
+    try {
+      final baseDir = await _directoryService.resolveActiveBaseDirectory();
+      final legacyBlobDir = Directory(
+        '${baseDir.path}/receipt_blobs_tenant_default-tenant',
+      );
+      final newBlobDir = Directory(
+        '${baseDir.path}/receipt_blobs_tenant_$newTenantId',
+      );
+      if (await legacyBlobDir.exists() && !await newBlobDir.exists()) {
+        await legacyBlobDir.rename(newBlobDir.path);
+      }
+    } catch (_) {}
+
+    final migrated = loaded.copyWith(
+      tenantId: newTenantId,
+      lastUpdatedAt: DateTime.now(),
+    );
+    state = migrated;
+    await _saveToVault();
   }
 
   Future<void> _saveToVault() async {
     final updated = state.copyWith(lastUpdatedAt: DateTime.now());
     state = updated;
-    await _vaultStorage.writeVault(
-      VaultStorage.vaultSettings,
-      updated.toJson(),
+    final payload = updated.toJson();
+
+    // 互換用の固定キーとテナント一意キーの両方へ書き込み、クラウドマニフェストも更新
+    await _vaultStorage.writeVault(VaultStorage.vaultSettings, payload);
+    await _vaultStorage.writeVaultForTenant(
+      baseVaultKey: VaultStorage.vaultSettings,
+      tenantId: updated.tenantId,
+      data: payload,
     );
+    await _syncManifestIfCloudDriveActive(updated);
+  }
+
+  Future<void> _syncManifestIfCloudDriveActive(AppSettings current) async {
+    try {
+      final config = _deviceConfigNotifier.state;
+      if (!config.isCloudDriveActive) return;
+      final cloudDir = Directory(config.cloudDriveDirectoryPath);
+      await _directoryService.writeTenantManifest(
+        cloudDir,
+        TenantManifest(
+          tenantId: current.tenantId,
+          companyName: current.companyName,
+          schemaVersion: VaultMigrator.currentSchemaVersion,
+          updatedAt: current.lastUpdatedAt.toIso8601String(),
+        ),
+      );
+    } catch (_) {}
+  }
+
+  // =========================================================================
+  // ☁️ 1人複数端末対応：クラウドドライブ紐付け・切替・ローカル復帰API（順番5 UI連携用）
+  // =========================================================================
+
+  /// 指定されたクラウドドライブフォルダに既存の `soho_tenant_manifest.json` があるか事前確認する
+  Future<TenantManifest?> inspectCloudDriveDirectory(String dirPath) async {
+    final trimmed = dirPath.trim();
+    if (trimmed.isEmpty) return null;
+    return _directoryService.readTenantManifest(Directory(trimmed));
+  }
+
+  /// 【1台目（ホスト登録）】現在のローカルデータ一式（9-Vault＋証憑）をクラウドフォルダへコピーして同期開始
+  Future<bool> connectToCloudDriveAsHost(String cloudDirPath) async {
+    try {
+      final trimmed = cloudDirPath.trim();
+      if (trimmed.isEmpty) return false;
+      final targetDir = Directory(trimmed);
+      if (!await targetDir.exists()) {
+        await targetDir.create(recursive: true);
+      }
+
+      // 現在のローカルデータを統合エクスポート（証憑バイナリ含む）
+      final backupJsonStr = await exportBackupData(includeBinaries: true);
+
+      // 保存先設定をクラウドドライブへ切り替え
+      await _deviceConfigNotifier.updateStorageLocation(
+        mode: StorageLocationMode.cloudDrive,
+        cloudDriveDirectoryPath: trimmed,
+      );
+
+      // クラウドフォルダ側へ一括リストア書き込み
+      final imported = await importBackupData(backupJsonStr);
+      if (!imported) return false;
+
+      await _syncManifestIfCloudDriveActive(state);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 【2台目以降（端末紐付け）】指定クラウドフォルダの `soho_tenant_manifest.json` に紐付けてデータを読み込む
+  Future<bool> linkToExistingCloudDriveTenant(String cloudDirPath) async {
+    try {
+      final trimmed = cloudDirPath.trim();
+      if (trimmed.isEmpty) return false;
+      final targetDir = Directory(trimmed);
+      final manifest = await _directoryService.readTenantManifest(targetDir);
+      if (manifest == null || manifest.tenantId.isEmpty) return false;
+
+      await _deviceConfigNotifier.updateStorageLocation(
+        mode: StorageLocationMode.cloudDrive,
+        cloudDriveDirectoryPath: trimmed,
+      );
+
+      await _loadFromVault();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 【切り離し】クラウドドライブ同期を解除して端末ローカル保存へ戻す
+  Future<void> disconnectCloudDriveToLocal({
+    bool copyCloudDataToLocal = true,
+  }) async {
+    String? snapshotJson;
+    if (copyCloudDataToLocal) {
+      snapshotJson = await exportBackupData(includeBinaries: true);
+    }
+
+    await _deviceConfigNotifier.updateStorageLocation(
+      mode: StorageLocationMode.local,
+      cloudDriveDirectoryPath: '',
+    );
+
+    if (snapshotJson != null) {
+      await importBackupData(snapshotJson);
+    } else {
+      await _loadFromVault();
+    }
   }
 
   Future<void> updateCompanyName(String name) async {
@@ -541,19 +724,17 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
       blobId: newSealId,
       bytes: imageBytes,
     );
-
     if (oldSealId != null && oldSealId != newSealId) {
       await _receiptStorage.deleteBinary(
         tenantId: state.tenantId,
         blobId: oldSealId,
       );
     }
-
     state = state.copyWith(companySealId: newSealId);
     await _saveToVault();
   }
 
-  Future<void> removeCompanySeal() async {
+  Future removeCompanySeal() async {
     final oldSealId = state.companySealId;
     if (oldSealId != null) {
       await _receiptStorage.deleteBinary(
@@ -572,16 +753,16 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     );
   }
 
-  Future<void> updateUserRole(UserRole role) async {
+  Future updateUserRole(UserRole role) async {
     await updateTenantMember(state.currentMember.copyWith(role: role));
   }
 
-  Future<void> updateBusinessMode(BusinessMode mode) async {
+  Future updateBusinessMode(BusinessMode mode) async {
     state = state.copyWith(businessMode: mode);
     await _saveToVault();
   }
 
-  Future<void> updateThemeMode(AppThemeMode mode) async {
+  Future updateThemeMode(AppThemeMode mode) async {
     state = state.copyWith(themeMode: mode);
     await _saveToVault();
   }
@@ -639,7 +820,9 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
   }
 
   Future<String> exportBackupData({bool includeBinaries = true}) async {
-    final exportMap = await _vaultStorage.exportSingleJsonVault();
+    final exportMap = await _vaultStorage.exportSingleJsonVault(
+      tenantId: state.tenantId,
+    );
     if (includeBinaries) {
       exportMap['receiptBlobs'] = await _receiptStorage.exportAllAsBase64(
         state.tenantId,
@@ -652,11 +835,23 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     try {
       final decoded = jsonDecode(jsonString);
       if (decoded is! Map<String, dynamic>) return false;
-      final success = await _vaultStorage.importSingleJsonVault(decoded);
+      final success = await _vaultStorage.importSingleJsonVault(
+        decoded,
+        tenantId: state.tenantId,
+      );
       if (success) {
         final blobs = decoded['receiptBlobs'];
         if (blobs is Map<String, dynamic>) {
-          await _receiptStorage.importAllFromBase64(state.tenantId, blobs);
+          final vaults = decoded['vaults'];
+          String restoredTenantId = state.tenantId;
+          if (vaults is Map && vaults[VaultStorage.vaultSettings] is Map) {
+            final t =
+                (vaults[VaultStorage.vaultSettings]['tenantId'] as String? ??
+                        '')
+                    .trim();
+            if (t.isNotEmpty) restoredTenantId = t;
+          }
+          await _receiptStorage.importAllFromBase64(restoredTenantId, blobs);
         }
         await _loadFromVault();
       }
@@ -669,7 +864,9 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
   Future<int> countLogicalDeletedRecords() async {
     int total = 0;
     try {
-      final allVaults = await _vaultStorage.exportSingleJsonVault();
+      final allVaults = await _vaultStorage.exportSingleJsonVault(
+        tenantId: state.tenantId,
+      );
       final vaults = allVaults['vaults'];
       if (vaults is Map<String, dynamic>) {
         for (final entry in vaults.entries) {
@@ -696,7 +893,9 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
 
   Future<void> purgeTrash() async {
     try {
-      final allVaults = await _vaultStorage.exportSingleJsonVault();
+      final allVaults = await _vaultStorage.exportSingleJsonVault(
+        tenantId: state.tenantId,
+      );
       final vaults = allVaults['vaults'];
       if (vaults is Map<String, dynamic>) {
         for (final entry in vaults.entries) {
@@ -711,7 +910,11 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
                 cleaned[key] = val;
               }
             });
-            await _vaultStorage.writeVault(vaultKey, cleaned);
+            await _vaultStorage.writeVaultForTenant(
+              baseVaultKey: vaultKey,
+              tenantId: state.tenantId,
+              data: cleaned,
+            );
           } else if (vaultData is List) {
             final List<dynamic> cleaned = vaultData
                 .where(
@@ -720,7 +923,11 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
                           item['isDeleted'] == true),
                 )
                 .toList();
-            await _vaultStorage.writeVault(vaultKey, {'items': cleaned});
+            await _vaultStorage.writeVaultForTenant(
+              baseVaultKey: vaultKey,
+              tenantId: state.tenantId,
+              data: {'items': cleaned},
+            );
           }
         }
       }
@@ -729,7 +936,7 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
 
   Future<void> resetAllData() async {
     final currentTenant = state.tenantId;
-    await _vaultStorage.clearAllVaults();
+    await _vaultStorage.clearAllVaults(tenantId: currentTenant);
     await _receiptStorage.clearAllBlobs(currentTenant);
     state = AppSettings.initial();
     await _saveToVault();
@@ -741,7 +948,14 @@ final settingsProvider = StateNotifierProvider<SettingsNotifier, AppSettings>((
 ) {
   final vault = ref.watch(vaultStorageProvider);
   final receiptStorage = ref.watch(receiptStorageRepositoryProvider);
-  return SettingsNotifier(vault, receiptStorage);
+  final directoryService = ref.watch(storageDirectoryServiceProvider);
+  final deviceConfigNotifier = ref.watch(localDeviceConfigProvider.notifier);
+  return SettingsNotifier(
+    vault,
+    receiptStorage,
+    directoryService,
+    deviceConfigNotifier,
+  );
 });
 
 /// 業務画面の閲覧対象ユーザーID（null = 全員表示 ※admin/accountantのみ許容）
