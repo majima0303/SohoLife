@@ -31,7 +31,7 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
   /// Vaultから全勤怠レコードを読み込み (論理削除除外)
   Future<void> loadAttendance() async {
     try {
-      final records = await _repository.fetchAllRecords();
+      final records = await _repository.loadRecordsMap();
       state = records;
     } catch (_) {
       state = {};
@@ -250,7 +250,7 @@ class AttendanceSettingsNotifier extends StateNotifier<AttendanceSettings> {
   /// Vaultから設定を読み込み
   Future<void> loadSettings() async {
     try {
-      final settings = await _repository.fetchSettings();
+      final settings = await _repository.loadSettings();
       state = settings;
     } catch (_) {
       state = AttendanceSettings();

@@ -77,7 +77,7 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
   }
 
   Future<void> loadRecords() async {
-    final list = await _repository.loadSalesRecords();
+    final list = await _repository.loadAllRecords();
     state = list;
   }
 
@@ -112,7 +112,7 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
       }
     }
 
-    await _repository.saveSalesRecord(recordToSave);
+    await _repository.saveRecord(recordToSave);
     await loadRecords();
 
     // 保存したレコードが一覧に必ず表示されるよう対象年度・月範囲を自動調整
@@ -177,7 +177,7 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
       memo: estimate.memo,
     );
 
-    await _repository.saveSalesRecord(invoiceRecord);
+    await _repository.saveRecord(invoiceRecord);
     await loadRecords();
     return invoiceRecord;
   }
@@ -400,7 +400,7 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
       memo: source.memo,
     );
 
-    await _repository.saveSalesRecord(newRecord);
+    await _repository.saveRecord(newRecord);
     await loadRecords();
     return newRecord;
   }
@@ -442,7 +442,7 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
       updatedAt: DateTime.now(),
     );
 
-    await _repository.saveSalesRecord(updated);
+    await _repository.saveRecord(updated);
     await loadRecords();
   }
 
@@ -489,7 +489,7 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
       updatedAt: DateTime.now(),
     );
 
-    await _repository.saveSalesRecord(updated);
+    await _repository.saveRecord(updated);
     await loadRecords();
   }
 
@@ -523,7 +523,7 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
       updatedAt: DateTime.now(),
     );
 
-    await _repository.saveSalesRecord(updated);
+    await _repository.saveRecord(updated);
     await loadRecords();
   }
 
@@ -552,7 +552,7 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
       updatedAt: DateTime.now(),
     );
 
-    await _repository.saveSalesRecord(updated);
+    await _repository.saveRecord(updated);
     await loadRecords();
   }
 
@@ -696,12 +696,12 @@ class SalesSettingsNotifier extends StateNotifier<SalesSettings> {
   }
 
   Future<void> loadSettings() async {
-    final settings = await _repo.loadSalesSettings();
+    final settings = await _repo.loadSettings();
     state = settings;
   }
 
   Future<void> saveSettings(SalesSettings settings) async {
-    await _repo.saveSalesSettings(settings);
+    await _repo.saveSettings(settings);
     state = settings;
   }
 

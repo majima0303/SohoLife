@@ -69,17 +69,12 @@ class TaxPaymentNotifier extends StateNotifier<TaxPaymentState> {
     await syncYearSchedules(_ref.read(selectedTaxFiscalYearProvider));
   }
 
-  Future<void> _persist(TaxPaymentState next) async {
-    state = next;
-    await _repo.saveAll(settings: next.settings, records: next.records);
-    try {
-      final taxRule = _ref.read(settingsProvider).getNotificationRule('5001');
-      await _ref
-          .read(taxPaymentNotificationHandlerProvider)
-          .syncReminders(records: next.records, rule: taxRule);
-    } catch (_) {
-      // デスクトップ実行時などローカル通知未初期化時は例外を吸収
-    }
+  Future<void> _persist(TaxPaymentState nextState) async {
+    state = nextState;
+    await _repo.saveAll((
+      settings: nextState.settings,
+      records: nextState.records,
+    ));
   }
 
   Future<void> updateSettings(TaxPaymentSettings settings) async {

@@ -31,7 +31,7 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
   /// Vaultから有効な(isDeleted == false)全経費レコードを読み込み
   Future<void> loadExpenses() async {
     try {
-      final records = await _repository.loadExpensesMap();
+      final records = await _repository.loadRecordsMap();
       state = records;
     } catch (_) {
       state = {};

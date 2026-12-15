@@ -51,6 +51,26 @@
   * 読み込んだ世代が `currentVaultSchemaVersion` より小さい場合（`version < current`）、対象 `vaultKey` に定義されたマイグレーション関数（`v1 -> v2 -> ...`）を順次適用し、変換後の最新JSONを自動的にファイルへ永続化してから呼び出し元へ返却する。
   * 読み込んだ世代が `currentVaultSchemaVersion` より大きい場合（`version > current`：上位バージョンのアプリで作成されたデータを下位バージョンで開いた場合）、データ破損を防ぐため該当ファイルの自動上書きをブロックし安全に保護する。
 
+### 1.6 共通リポジトリ基底インターフェース規約 (`lib/core/vault/base_repository.dart`)
+全業務モジュールの永続化層（ローカル 9-Vault および将来の Supabase クラウド同期）でメソッド命名規則と CRUD 契約を統一し、Riverpod DI 切替および保守性を担保するため、以下の3種類の標準インターフェースを実装する。
+
+1. **`SohoRecordRepository<T>`（明細単位 CRUD 型）**
+   * **対象モジュール**: 勤怠（`AttendanceRepository`）、経費（`ExpenseRepository`）、販売（`SalesRepository`）、会計仕訳（`AccountingRepository`）、年末調整（`YearEndTaxRepository`）
+   * **標準メソッド**:
+     * `Future<List<T>> loadAllRecords()`: 論理削除（`isDeleted == true`）を除外した有効レコード一覧を取得する。
+     * `Future<void> saveRecord(T record)`: 単一レコードを追加または更新（Upsert）する。
+     * `Future<void> deleteRecord(String id)`: 指定IDのレコードを論理削除（`isDeleted = true`）する。
+2. **`SohoAggregateRepository<TBundle>`（複合状態一括型）**
+   * **対象モジュール**: 給与（`PayrollRepository`）、納税管理（`TaxPaymentRepository`）
+   * **標準メソッド**:
+     * `Future<TBundle> loadAll()`: 設定・マスタ・明細リストを複合レコード型（`PayrollBundle` / `TaxPaymentBundle`）で一括取得する。
+     * `Future<void> saveAll(TBundle bundle)`: 設定・マスタ・明細リストを一括永続化する。
+3. **`SohoSettingsRepository<TSettings>`（モジュール設定型）**
+   * **対象モジュール**: 勤怠・経費・販売・会計などモジュール固有設定を持つリポジトリ
+   * **標準メソッド**:
+     * `Future<TSettings> loadSettings()`: モジュール設定を読み込む（未存在時はデフォルト設定を返却）。
+     * `Future<void> saveSettings(TSettings settings)`: モジュール設定を保存する。
+
 ---
 
 ## 2. 共通基底モデル (`BaseRecord` V3) ＆ 列挙型・統制ルール

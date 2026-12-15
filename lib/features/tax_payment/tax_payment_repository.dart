@@ -1,19 +1,27 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/vault/base_repository.dart';
 import '../../core/vault/vault_storage.dart';
 import '../settings/settings_provider.dart';
 import 'tax_payment_model.dart';
 
-/// 🏛️ 納税モジュール永続化リポジトリ (vault_tax_payment_{tenantId} 管理)
-class TaxPaymentRepository {
+/// 納税一括データバンドル型定義
+typedef TaxPaymentBundle = ({
+  TaxPaymentSettings settings,
+  List<TaxPaymentRecord> records,
+});
+
+/// 🏛️ 納税モジュール永続化リポジトリ (SohoAggregateRepository<TaxPaymentBundle> 準拠)
+class TaxPaymentRepository
+    implements SohoAggregateRepository<TaxPaymentBundle> {
   final VaultStorage _vault;
   final String _tenantId;
 
   TaxPaymentRepository(this._vault, {String tenantId = 'default-tenant'})
     : _tenantId = tenantId;
 
-  Future<({TaxPaymentSettings settings, List<TaxPaymentRecord> records})>
-  loadAll() async {
+  @override
+  Future<TaxPaymentBundle> loadAll() async {
     final raw = await _vault.readVaultForTenant(
       baseVaultKey: VaultStorage.vaultTaxPayment,
       tenantId: _tenantId,
@@ -60,19 +68,17 @@ class TaxPaymentRepository {
     return (settings: settings, records: records);
   }
 
-  Future<void> saveAll({
-    required TaxPaymentSettings settings,
-    required List<TaxPaymentRecord> records,
-  }) async {
+  @override
+  Future<void> saveAll(TaxPaymentBundle bundle) async {
     final recordsMap = <String, dynamic>{};
-    for (final rec in records) {
+    for (final rec in bundle.records) {
       recordsMap[rec.id] = rec.toJson();
     }
 
     await _vault.writeVaultForTenant(
       baseVaultKey: VaultStorage.vaultTaxPayment,
       tenantId: _tenantId,
-      data: {'settings': settings.toJson(), 'records': recordsMap},
+      data: {'settings': bundle.settings.toJson(), 'records': recordsMap},
     );
   }
 }

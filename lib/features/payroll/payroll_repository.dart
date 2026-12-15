@@ -1,25 +1,27 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/vault/base_repository.dart';
 import '../../core/vault/vault_storage.dart';
 import '../settings/settings_provider.dart';
 import 'payroll_model.dart';
 
-/// 👔 給与・役員報酬 永続化リポジトリ (`spec_core-v5.md` / テナント単位一意Vault対応)
-class PayrollRepository {
+/// 給与一括データバンドル型定義
+typedef PayrollBundle = ({
+  PayrollSettings settings,
+  Map<String, UserPayrollMaster> masters,
+  List<PayrollRecord> records,
+});
+
+/// 🗄️ 給与モジュール永続化リポジトリ (SohoAggregateRepository<PayrollBundle> 準拠)
+class PayrollRepository implements SohoAggregateRepository<PayrollBundle> {
   final VaultStorage _vaultStorage;
   final String _tenantId;
 
   PayrollRepository(this._vaultStorage, {String tenantId = 'default-tenant'})
     : _tenantId = tenantId;
 
-  Future<
-    ({
-      PayrollSettings settings,
-      Map<String, UserPayrollMaster> masters,
-      List<PayrollRecord> records,
-    })
-  >
-  loadAll() async {
+  @override
+  Future<PayrollBundle> loadAll() async {
     try {
       final raw = await _vaultStorage.readVaultForTenant(
         baseVaultKey: VaultStorage.vaultPayroll,
@@ -33,13 +35,11 @@ class PayrollRepository {
         );
       }
 
-      // 1. 給与共通設定
       final settingsRaw = raw['settings'];
       final settings = settingsRaw is Map
           ? PayrollSettings.fromJson(Map<String, dynamic>.from(settingsRaw))
           : const PayrollSettings();
 
-      // 2. ユーザー別給与マスタ
       final masters = <String, UserPayrollMaster>{};
       final mastersRaw = raw['masters'];
       if (mastersRaw is Map) {
@@ -55,7 +55,6 @@ class PayrollRepository {
         });
       }
 
-      // 3. 月次給与明細リスト
       final records = <PayrollRecord>[];
       final recordsRaw = raw['records'];
       if (recordsRaw is Map) {
@@ -82,37 +81,26 @@ class PayrollRepository {
     }
   }
 
-  Future<void> saveAll({
-    required PayrollSettings settings,
-    required Map<String, UserPayrollMaster> masters,
-    required List<PayrollRecord> records,
-  }) async {
-    final existing =
-        await _vaultStorage.readVaultForTenant(
-          baseVaultKey: VaultStorage.vaultPayroll,
-          tenantId: _tenantId,
-        ) ??
-        <String, dynamic>{};
-
-    final mastersMap = <String, dynamic>{};
-    masters.forEach((key, master) {
-      mastersMap[master.id] = master.toJson();
+  @override
+  Future<void> saveAll(PayrollBundle bundle) async {
+    final mastersJson = <String, dynamic>{};
+    bundle.masters.forEach((userId, master) {
+      mastersJson[userId] = master.toJson();
     });
 
-    final recordsMap = existing['records'] is Map
-        ? Map<String, dynamic>.from(existing['records'] as Map)
-        : <String, dynamic>{};
-    for (final rec in records) {
-      recordsMap[rec.id] = rec.toJson();
+    final recordsJson = <String, dynamic>{};
+    for (final rec in bundle.records) {
+      recordsJson[rec.id] = rec.toJson();
     }
 
     await _vaultStorage.writeVaultForTenant(
       baseVaultKey: VaultStorage.vaultPayroll,
       tenantId: _tenantId,
       data: {
-        'settings': settings.toJson(),
-        'masters': mastersMap,
-        'records': recordsMap,
+        'settings': bundle.settings.toJson(),
+        'masters': mastersJson,
+        'records': recordsJson,
+        'updatedAt': DateTime.now().toIso8601String(),
       },
     );
   }

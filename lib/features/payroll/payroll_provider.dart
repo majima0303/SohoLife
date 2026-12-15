@@ -147,11 +147,11 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
   }
 
   Future<void> _persist() async {
-    await _repository.saveAll(
+    await _repository.saveAll((
       settings: state.settings,
       masters: state.masters,
       records: state.records,
-    );
+    ));
     await syncReminderNotification();
   }
 

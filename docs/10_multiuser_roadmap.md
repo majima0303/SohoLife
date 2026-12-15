@@ -57,9 +57,9 @@
 1. **✅ Step 1：疑似マルチユーザーモード実装 ＆ ローカルE2E検証（Stage 1.5 ＆ Stage 2 完了）**
    * **完了済（Stage 1.5：1人複数端末クラウドドライブ同期）**：テナントID単位の9-Vaultファイル命名統一（`{vaultKey}_{tenantId}.json`）、第3階層端末ローカル設定の完全分離、設定画面からのクラウド共有フォルダ選択・既存テナント紐付けUI、`soho_tenant_manifest.json` による環境識別、およびアプリ復帰時自動リロードを実装・検証完了。
    * **完了済（Stage 2：疑似マルチユーザー・RBAC統制）**：既存の9領域Vault上で、複数 `TenantMember` の登録・操作ユーザー切替・対象者切替ピル（2名以上時のみ表示）・3ロールRBAC権限ガード・UID完全非表示統制・部門横断承認ワークフロー（経費申請➔承認➔給与精算、年調提出➔承認➔給与/納税還流）を実装・検証完了。
-2. **⏳ Step 2：リポジトリ抽象化層の導入 ＆ クラウド基盤構築（Supabase）**
-   * 各業務Featureの直接JSON Vault読み書きを `Repository` インターフェース配下へ整理し、`LocalVaultRepository` と `CloudSyncRepository` を Riverpod DI で切替可能にする。
-   * 並行して Supabase プロジェクトを構築し、Supabase Auth（Magic Link / OAuth・招待コード参加）、`BaseRecord` V3 テーブル群、RLSポリシー（監査ログ `UPDATE`/`DELETE` 禁止含む）、プライベート Storage バケットを整備する。
+2. **🔄 Step 2：リポジトリ抽象化層の導入 ＆ クラウド基盤構築（Supabase）**
+   * **完了済（リポジトリ抽象化層・共通インターフェース統一）**：`lib/core/vault/base_repository.dart`（`SohoRecordRepository` / `SohoAggregateRepository` / `SohoSettingsRepository`）を定義し、全7業務モジュールのリポジトリおよび Provider 呼び出しを統一命名規約へリファクタリング完了。
+   * **残タスク（Supabase クラウド基盤構築）**：Supabase プロジェクトを構築し、Supabase Auth（Magic Link / OAuth・招待コード参加）、`BaseRecord` V3 テーブル群、RLSポリシー（監査ログ `UPDATE`/`DELETE` 禁止含む）、プライベート Storage バケットを整備する。
 3. **⏳ Step 3：オフライン・ファースト同期エンジン ＆ 初回クラウド移行ツール**
    * ローカル即反映＋差分ペイロードを積む `SyncOutboxQueue`（オンライン検知時の順次 Push および `updated_at` 基準の Delta Pull）を実装する。
    * 既存のローカル統合JSONバックアップ（9領域Vault＋バイナリ）からクラウドテナントへ安全に一括インポートする初回データ移行ツールを実装する。

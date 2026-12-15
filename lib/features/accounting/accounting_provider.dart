@@ -209,7 +209,7 @@ class ManualJournalListNotifier
   }
 
   Future<void> load() async {
-    final list = await _repo.loadManualJournals();
+    final list = await _repo.loadAllRecords();
     state = list;
   }
 
@@ -218,7 +218,7 @@ class ManualJournalListNotifier
     final idx = state.indexWhere((e) => e.id == entry.id);
     if (idx != -1 && _isClosedDate(state[idx].date)) return;
 
-    await _repo.saveManualJournal(entry);
+    await _repo.saveRecord(entry);
     await load();
   }
 
@@ -226,7 +226,7 @@ class ManualJournalListNotifier
     final idx = state.indexWhere((e) => e.id == id);
     if (idx != -1 && _isClosedDate(state[idx].date)) return;
 
-    await _repo.deleteManualJournal(id);
+    await _repo.deleteRecord(id);
     await load();
   }
 }
