@@ -1,15 +1,263 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/vault/local_device_settings_storage.dart';
 import '../../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../settings_provider.dart';
 
-/// 📦 グループC：データ統合管理 (ゴミ箱・9-Vaultバックアップ/リストア/全初期化) セクション
+/// 📦 グループC：データ統合管理 (クラウドドライブ同期・ゴミ箱・9-Vaultバックアップ/リストア/全初期化) セクション
 class DataManagementSection extends ConsumerWidget {
   const DataManagementSection({super.key});
+
+  /// ☁️ クラウドドライブ保存先フォルダの選択 ＆ ホスト登録／既存テナント紐付けダイアログ
+  Future<void> _handleSelectCloudDriveFolder(
+    BuildContext context,
+    SettingsNotifier notifier,
+    AppSettings settings,
+    AppThemePalette palette,
+  ) async {
+    final selectedDir = await FilePicker.platform.getDirectoryPath(
+      dialogTitle: 'クラウドドライブの共有フォルダを選択（iCloud / Google Drive / OneDrive 等）',
+    );
+    if (selectedDir == null || selectedDir.trim().isEmpty || !context.mounted) {
+      return;
+    }
+
+    // 選択フォルダに既存の soho_tenant_manifest.json があるか確認
+    final existingManifest = await notifier.inspectCloudDriveDirectory(
+      selectedDir,
+    );
+    if (!context.mounted) return;
+
+    if (existingManifest != null) {
+      // 【2台目以降の端末紐付け】既存テナント検出時の確認ダイアログ
+      final action = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: palette.card,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: Row(
+            children: [
+              const Icon(
+                Icons.cloud_sync_rounded,
+                color: AppColors.flightOrange,
+                size: 22,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '既存のデータ環境（テナント）を検出しました',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    color: palette.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '選択したフォルダには、すでに別端末で作成された SOHO LIFE のデータが存在します。',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: palette.textSecondary,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: palette.background,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: palette.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '事業者名: ${existingManifest.companyName}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'テナントID: ${existingManifest.tenantId}',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontFamily: 'Monospace',
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                '・「クラウドのデータに紐付ける」を選ぶと、この端末でも同じデータを共有・編集できます。\n'
+                '・「この端末のデータで上書き」を選ぶと、現在の端末データでクラウド側を置き換えます。',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: palette.textSecondary,
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('キャンセル'),
+            ),
+            OutlinedButton(
+              onPressed: () => Navigator.pop(ctx, 'overwrite_host'),
+              child: const Text(
+                'この端末のデータで上書き',
+                style: TextStyle(fontSize: 11, color: AppColors.warningOrange),
+              ),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.flightOrange,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(ctx, 'link_existing'),
+              child: const Text(
+                'クラウドのデータに紐付ける',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+      );
+
+      if (action == null || !context.mounted) return;
+      await Future.delayed(Duration.zero);
+
+      final ok = action == 'link_existing'
+          ? await notifier.linkToExistingCloudDriveTenant(selectedDir)
+          : await notifier.connectToCloudDriveAsHost(selectedDir);
+
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              ok
+                  ? (action == 'link_existing'
+                        ? 'クラウド上の既存データ環境へ紐付けが完了しました'
+                        : 'この端末のデータでクラウド同期を開始しました')
+                  : 'クラウドフォルダの紐付けに失敗しました',
+            ),
+            backgroundColor: ok ? AppColors.successGreen : AppColors.errorRed,
+          ),
+        );
+      }
+    } else {
+      // 【1台目（ホスト登録）】新規フォルダへ現在のローカルデータ一式をコピーして同期開始
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: palette.card,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: Row(
+            children: [
+              const Icon(
+                Icons.cloud_upload_rounded,
+                color: AppColors.flightOrange,
+                size: 22,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'クラウドドライブ同期を開始しますか？',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    color: palette.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '現在の端末に保存されている全データ（9-Vault JSON および証憑・印影画像）を以下のフォルダへコピーし、以後の保存先として利用します。',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: palette.textSecondary,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: palette.background,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: palette.border),
+                ),
+                child: Text(
+                  selectedDir,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontFamily: 'Monospace',
+                    color: palette.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('キャンセル'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.flightOrange,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('同期を開始する'),
+            ),
+          ],
+        ),
+      );
+
+      if (confirmed != true || !context.mounted) return;
+      final ok = await notifier.connectToCloudDriveAsHost(selectedDir);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              ok ? 'クラウドドライブへのデータ移行と同期設定が完了しました' : 'クラウドフォルダへの移行に失敗しました',
+            ),
+            backgroundColor: ok ? AppColors.successGreen : AppColors.errorRed,
+          ),
+        );
+      }
+    }
+  }
 
   Future<void> _showRestoreDialog(
     BuildContext context,
@@ -103,7 +351,6 @@ class DataManagementSection extends ConsumerWidget {
     jsonController.dispose();
 
     if (rawJson == null || rawJson.isEmpty || !context.mounted) return;
-    // 先祖返り（Degradation）事前チェック
     final check = notifier.checkBackupDegradation(rawJson);
     if (!check.isValid) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -144,8 +391,10 @@ class DataManagementSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
+    final deviceConfig = ref.watch(localDeviceConfigProvider);
     final palette = AppThemePalette.of(context, settings.themeMode);
     final isAdmin = settings.userRole == UserRole.admin;
+    final isCloudActive = deviceConfig.isCloudDriveActive;
 
     return Card(
       color: palette.card,
@@ -174,7 +423,7 @@ class DataManagementSection extends ConsumerWidget {
                   ),
                 ),
                 child: const Text(
-                  '🔒 ゴミ箱の完全消去・リストア・全初期化は「管理者 (Admin)」権限のみ実行できます。',
+                  '🔒 保存先変更・ゴミ箱完全消去・リストア・全初期化は「管理者 (Admin)」権限のみ実行できます。',
                   style: TextStyle(
                     fontSize: 11,
                     color: AppColors.warningOrange,
@@ -183,6 +432,177 @@ class DataManagementSection extends ConsumerWidget {
                 ),
               ),
             ],
+
+            // =================================================================
+            // ☁️ 1人複数端末対応：クラウドドライブ保存先フォルダ設定
+            // =================================================================
+            Row(
+              children: [
+                Icon(
+                  isCloudActive
+                      ? Icons.cloud_done_rounded
+                      : Icons.folder_special_rounded,
+                  size: 18,
+                  color: isCloudActive
+                      ? AppColors.successGreen
+                      : AppColors.flightOrange,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    '☁️ データ保存先 ＆ クラウドドライブ同期',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color:
+                        (isCloudActive
+                                ? AppColors.successGreen
+                                : palette.textSecondary)
+                            .withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color:
+                          (isCloudActive
+                                  ? AppColors.successGreen
+                                  : palette.textSecondary)
+                              .withValues(alpha: 0.5),
+                    ),
+                  ),
+                  child: Text(
+                    isCloudActive ? 'クラウド同期中' : '端末ローカル保存',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      color: isCloudActive
+                          ? AppColors.successGreen
+                          : palette.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'iCloud Drive・Google Drive・OneDrive 等の同期フォルダを指定すると、PCとスマホなど複数端末で同じデータを共有できます（APIキーは端末ごとに個別保持されます）。',
+              style: TextStyle(fontSize: 11, color: palette.textSecondary),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: palette.background,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: palette.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isCloudActive
+                        ? '同期フォルダ: ${deviceConfig.cloudDriveDirectoryPath}'
+                        : '保存先: 端末アプリ専用ドキュメント領域（デフォルト）',
+                    style: TextStyle(
+                      fontFamily: 'Monospace',
+                      fontSize: 11,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'テナントID: ${settings.tenantId}',
+                    style: TextStyle(
+                      fontFamily: 'Monospace',
+                      fontSize: 10,
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.flightOrange,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: const Icon(Icons.folder_open_rounded, size: 17),
+                    label: Text(
+                      isCloudActive ? '同期フォルダを変更' : 'クラウドフォルダを選択して同期',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    onPressed: !isAdmin
+                        ? null
+                        : () => _handleSelectCloudDriveFolder(
+                            context,
+                            notifier,
+                            settings,
+                            palette,
+                          ),
+                  ),
+                ),
+                if (isCloudActive) ...[
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.link_off_rounded, size: 16),
+                    label: const Text(
+                      'ローカルへ戻す',
+                      style: TextStyle(fontSize: 11),
+                    ),
+                    onPressed: !isAdmin
+                        ? null
+                        : () async {
+                            final confirmed =
+                                await SohoConfirmDeleteDialog.show(
+                                  context,
+                                  title: 'クラウド同期の解除（ローカル保存へ復帰）',
+                                  itemName:
+                                      deviceConfig.cloudDriveDirectoryPath,
+                                  message: 'クラウド上のデータは削除せずそのまま残し、最新のデータを端末ローカル領域へコピーした上で同期を解除します。よろしいですか？',
+                                  confirmLabel: 'ローカルへ戻す',
+                                  confirmColor: AppColors.warningOrange,
+                                );
+                            if (!confirmed) return;
+                            await notifier.disconnectCloudDriveToLocal(
+                              copyCloudDataToLocal: true,
+                            );
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('端末ローカル保存モードへ切り替えました'),
+                                  backgroundColor: AppColors.successGreen,
+                                ),
+                              );
+                            }
+                          },
+                  ),
+                ],
+              ],
+            ),
+            Divider(height: 28, color: palette.border),
+            // =================================================================
+            // 🗑️ 論理削除済みデータ (ゴミ箱) の管理
+            // =================================================================
             Text(
               '🗑️ 論理削除済みデータ (ゴミ箱) の管理',
               style: TextStyle(
@@ -197,7 +617,7 @@ class DataManagementSection extends ConsumerWidget {
               style: TextStyle(fontSize: 11, color: palette.textSecondary),
             ),
             const SizedBox(height: 10),
-            FutureBuilder<int>(
+            FutureBuilder(
               future: notifier.countLogicalDeletedRecords(),
               builder: (context, snapshot) {
                 final deletedCount = snapshot.data ?? 0;
