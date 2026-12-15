@@ -5,40 +5,51 @@
 
 ---
 
-## 1. 3階層データ永続化 ＆ バックアップ復元仕様
+## 1. 3階層データ永続化 ＆ クラウドドライブ同期・バックアップ復元仕様
 
 ### 1.1 第1階層：9領域 JSON Vault (`lib/core/vault/vault_storage.dart`)
-データの肥大化や破損リスクを局所化するため、JSON永続化領域を機能単位で9つに分離する。
-1. `vault_settings`: テナント共通設定（`AppSettings`）・メンバーマスタ（`TenantMember`）・モジュール有効化状態・通知ルール
-2. `vault_attendance`: 日次勤怠予実・GPS拠点マスタ・案件プリセット
-3. `vault_expenses`: 経費明細・勘定科目マスタ・監査履歴
-4. `vault_fixed_costs`: 定額固定費マスタ
-5. `vault_sales`: 見積・請求・入金消込明細・監査履歴・取引先マスタ
-6. `vault_payroll`: 給与・役員報酬明細・給与固定控除マスタ・住民税12ヶ月マスタ
-7. `vault_accounting`: 特例ダイレクト仕訳・年度別期首残高・確定済み年度ロック・ロック監査ログ
-8. `vault_year_end_tax`: 年末調整申告・計算結果明細
-9. `vault_tax_payment`: 納税スケジュール・申告確定・納付履歴
+データの肥大化や破損リスクを局所化するため、JSON永続化領域を機能単位で9つに分離する。クラウドドライブ共有フォルダ上でのファイル衝突・混線を防止するため、**すべての Vault ファイル名にテナント一意UUID（`{vaultKey}_{tenantId}.json`）を付与**して保存する。
+1. `vault_settings_{tenantId}.json`: テナント共通設定（`AppSettings`）・メンバーマスタ（`TenantMember`）・モジュール有効化状態・通知ルール
+2. `vault_attendance_{tenantId}.json`: 日次勤怠予実・GPS拠点マスタ・案件プリセット
+3. `vault_expenses_{tenantId}.json`: 経費明細・勘定科目マスタ・監査履歴
+4. `vault_fixed_costs_{tenantId}.json`: 定額固定費マスタ
+5. `vault_sales_{tenantId}.json`: 見積・請求・入金消込明細・監査履歴・取引先マスタ
+6. `vault_payroll_{tenantId}.json`: 給与・役員報酬明細・給与固定控除マスタ・住民税12ヶ月マスタ
+7. `vault_accounting_{tenantId}.json`: 特例ダイレクト仕訳・年度別期首残高・確定済み年度ロック・ロック監査ログ
+8. `vault_year_end_tax_{tenantId}.json`: 年末調整申告・計算結果明細
+9. `vault_tax_payment_{tenantId}.json`: 納税スケジュール・申告確定・納付履歴
 
-### 1.2 第2階層・第3階層の分離
+* **テナントID自動採番 ＆ レガシー移行**: 初回起動時に `tenantId` が未設定または `'default-tenant'` の場合、一意の UUID 形式ID（`tnt_xxxxxxxx-...`）を自動採番する。旧形式の固定ファイル名（`vault_settings.json` 等）や `default-tenant` ファイルが存在する場合は、初回読み込み時に `{vaultKey}_{tenantId}.json` へ自動移行する。
+
+### 1.2 第2階層・第3階層の分離 (`ReceiptStorageRepository` / `LocalDeviceSettingsStorage`)
 * **第2階層：バイナリ分離ストレージ (`ReceiptStorageRepository` / `lib/core/vault/receipt_storage_repository.dart`)**:
-  * 領収書画像、控除証明書画像/PDF、自社印影PNG等のバイナリデータはJSON Vault内にBase64直書きせず、アプリ専用ディレクトリ配下へ分離保存し、JSON側にはID文字列のみを保持する。
-* **第3階層：端末ローカル設定 (`LocalDeviceSettingsStorage`)**:
-  * Gemini APIキー、カラーテーマ（5パターン）、表示言語、端末側GPSバックグラウンド許可・OSローカル通知許可は、セキュリティ保護および複数端末間での混線防止のため**統合JSONバックアップおよびクラウド同期の対象外**とし、端末ローカルへ独立保存する。
+  * 領収書画像、控除証明書画像/PDF、自社印影PNG等のバイナリデータはJSON Vault内にBase64直書きせず、保存先ルート配下のテナント固有フォルダ（`receipt_blobs_tenant_{tenantId}/`）へ `.bin` ファイルとして分離保存し、JSON側にはID文字列のみを保持する。
+* **第3階層：端末ローカル設定 (`LocalDeviceSettingsStorage` / `soho_local_device_settings.json`)**:
+  * 保存先は常に**端末アプリ専用ドキュメント領域に固定**し、クラウドドライブ同期および統合JSONバックアップの対象外として独立保持する。
+  * 格納対象：Gemini APIキー、カラーテーマ（5パターン）、表示言語、端末側GPSバックグラウンド許可・OSローカル通知許可、クラウドドライブ同期有効フラグ（`isCloudDriveActive`）、選択済みクラウドドライブフォルダパス（`cloudDriveDirectoryPath`）、接続中 `tenantId`。
 
-### 1.3 統合JSONバックアップ ＆ 先祖返り防止リストア
+### 1.3 クラウドドライブ共有フォルダ同期 ＆ アプリ復帰時自動リロード
+* **保存先ディレクトリ解決 (`StorageDirectoryService`)**:
+  * `LocalDeviceSettingsStorage` でクラウドドライブ同期が有効化されている場合、第1階層（`soho_life_vaults/`）および第2階層（`receipt_blobs_tenant_{tenantId}/`）の保存先ルートをユーザーが指定したクラウド同期フォルダ（iCloud Drive / Google Drive / OneDrive 等）へ動的に切り替える。
+* **テナント識別マニフェスト (`soho_tenant_manifest.json`)**:
+  * クラウド同期フォルダ直下に `soho_tenant_manifest.json`（`tenantId`, `companyName`, `schemaVersion`, `updatedAt`）を配置し、2台目以降の端末が同じフォルダを選択した際に既存データ環境を自動検出・安全に紐付けできるようにする。
+* **フォアグラウンド復帰時の自動リロード (`SohoLifeApp` / `WidgetsBindingObserver`)**:
+  * クラウド同期有効時、別端末で更新された最新データを反映するため、アプリがバックグラウンドからフォアグラウンドへ復帰（`AppLifecycleState.resumed`）したタイミングで共通設定および全業務モジュールの Vault データを自動再読み込みする。
+
+### 1.4 統合JSONバックアップ ＆ 先祖返り防止リストア
 * **出力内容**: 第1階層（9領域Vault）＋ 第2階層（`ReceiptStorageRepository` 全バイナリのBase64同梱）＋ メタ情報（`exportedAt`, `schemaVersion`）を1ファイルで出力（第3階層は除外）。
 * **先祖返り防止ガード**: リストア時、バックアップの最新更新日時（`exportedAt` / 各レコード `updatedAt`）と端末側の最新更新日時（`lastUpdatedAt`）を比較し、**端末側より古いバックアップの場合は警告ダイアログを表示して通常復元をブロック**する（ユーザーが明示的に「強制上書き復元」を選択した場合のみ実行可能）。
-* 
-##### 1.4 各Vaultファイルのスキーマバージョニング ＆ 自動マイグレーション規約
+
+### 1.5 各Vaultファイルのスキーマバージョニング ＆ 自動マイグレーション規約
 将来の破壊的変更（キー名変更・データ型変更・構造分割統合など）に安全に対応するため、すべての JSON Vault ファイルに対して統一的なスキーマ世代管理を行う。
 
-*   **予約メタキー（`__schemaVersion`）の自動付与** :
-    *   `VaultStorage.writeVault()` 実行時、すべての Vault JSON ルート直下に予約キー `"__schemaVersion": 1`（整数値 `VaultStorage.currentVaultSchemaVersion`）を自動的に付与・上書きして保存する。
-    *   業務データキーとの衝突を防ぐため、ダブルアンダースコア（`__`）で始まるルートキーはシステム予約メタ領域とし、各リポジトリやゴミ箱走査（`purgeTrash` 等）で全キーを走査する際は `if (key.startsWith('__')) continue;` で必ずスキップする。
-*   **後方互換フォールバック ＆ 段階マイグレーション** :
-    *   `VaultStorage.readVault()` 実行時、`__schemaVersion` が未記載（`null`）の既存ファイルは初期世代（`1`）として扱う。
-    *   読み込んだ世代が `currentVaultSchemaVersion` より小さい場合（`version < current`）、対象 `vaultKey` に定義されたマイグレーション関数（`v1 -> v2 -> ...`）を順次適用し、変換後の最新JSONを自動的にファイルへ永続化してから呼び出し元へ返却する。
-    *   読み込んだ世代が `currentVaultSchemaVersion` より大きい場合（`version > current`：上位バージョンのアプリで作成されたデータを下位バージョンで開いた場合）、データ破損を防ぐため該当ファイルの自動上書きをブロックし安全に保護する。
+* **予約メタキー（`__schemaVersion`）の自動付与**:
+  * `VaultStorage.writeVaultForTenant()` 実行時、すべての Vault JSON ルート直下に予約キー `"__schemaVersion": 1`（整数値 `VaultStorage.currentVaultSchemaVersion`）を自動的に付与・上書きして保存する。
+  * 業務データキーとの衝突を防ぐため、ダブルアンダースコア（`__`）で始まるルートキーはシステム予約メタ領域とし、各リポジトリやゴミ箱走査（`purgeTrash` 等）で全キーを走査する際は `if (key.startsWith('__')) continue;` で必ずスキップする。
+* **後方互換フォールバック ＆ 段階マイグレーション**:
+  * `VaultStorage.readVaultForTenant()` 実行時、`__schemaVersion` が未記載（`null`）の既存ファイルは初期世代（`1`）として扱う。
+  * 読み込んだ世代が `currentVaultSchemaVersion` より小さい場合（`version < current`）、対象 `vaultKey` に定義されたマイグレーション関数（`v1 -> v2 -> ...`）を順次適用し、変換後の最新JSONを自動的にファイルへ永続化してから呼び出し元へ返却する。
+  * 読み込んだ世代が `currentVaultSchemaVersion` より大きい場合（`version > current`：上位バージョンのアプリで作成されたデータを下位バージョンで開いた場合）、データ破損を防ぐため該当ファイルの自動上書きをブロックし安全に保護する。
 
 ---
 
