@@ -17,6 +17,8 @@ import 'package:soho_life/features/year_end_tax/year_end_tax_detail_page.dart';
 import 'package:soho_life/features/year_end_tax/year_end_tax_model.dart';
 import 'package:soho_life/features/year_end_tax/year_end_tax_provider.dart';
 import 'package:soho_life/features/year_end_tax/year_end_tax_repository.dart';
+import 'package:soho_life/core/vault/local_device_settings_storage.dart';
+import 'package:soho_life/core/vault/storage_directory_provider.dart';
 
 class _MemoryVaultStorage extends VaultStorage {
   final Map<String, Map<String, dynamic>> _store = {};
@@ -31,14 +33,48 @@ class _MemoryVaultStorage extends VaultStorage {
   }
 }
 
-class _TestSettingsNotifier extends SettingsNotifier {
-  _TestSettingsNotifier(AppSettings initial)
-    : super(_MemoryVaultStorage(), ReceiptStorageRepository()) {
-    state = initial;
-  }
+class _MemoryDeviceStorage extends LocalDeviceSettingsStorage {
+  LocalDeviceConfig _config = const LocalDeviceConfig();
 
   @override
-  Future<void> loadSettings() async {}
+  Future<LocalDeviceConfig> load() async => _config;
+
+  @override
+  Future<void> save(LocalDeviceConfig config) async {
+    _config = config;
+  }
+}
+
+class _TestDeviceConfigNotifier extends LocalDeviceConfigNotifier {
+  _TestDeviceConfigNotifier(super.storage) {
+    state = const LocalDeviceConfig();
+  }
+}
+
+class _TestSettingsNotifier extends SettingsNotifier {
+  factory _TestSettingsNotifier(AppSettings initial) {
+    final deviceStorage = _MemoryDeviceStorage();
+    return _TestSettingsNotifier._(
+      initial,
+      deviceStorage,
+      StorageDirectoryService(deviceStorage),
+      _TestDeviceConfigNotifier(deviceStorage),
+    );
+  }
+
+  _TestSettingsNotifier._(
+    AppSettings initial,
+    _MemoryDeviceStorage deviceStorage,
+    StorageDirectoryService dirService,
+    LocalDeviceConfigNotifier configNotifier,
+  ) : super(
+        _MemoryVaultStorage(),
+        ReceiptStorageRepository(),
+        dirService,
+        configNotifier,
+      ) {
+    state = initial;
+  }
 }
 
 class _TestAccountingSettingsNotifier extends AccountingSettingsNotifier {

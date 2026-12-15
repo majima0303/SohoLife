@@ -5,7 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:soho_life/core/constants/module_type.dart';
 import 'package:soho_life/core/models/base_record.dart';
 import 'package:soho_life/core/theme/app_colors.dart';
+import 'package:soho_life/core/vault/local_device_settings_storage.dart';
 import 'package:soho_life/core/vault/receipt_storage_repository.dart';
+import 'package:soho_life/core/vault/storage_directory_provider.dart';
 import 'package:soho_life/core/vault/vault_storage.dart';
 import 'package:soho_life/features/accounting/accounting_model.dart';
 import 'package:soho_life/features/accounting/accounting_provider.dart';
@@ -18,6 +20,39 @@ import 'package:soho_life/features/settings/settings_provider.dart';
 import 'package:soho_life/features/settings/tenant_member_model.dart';
 import 'package:soho_life/features/year_end_tax/year_end_tax_model.dart';
 import 'package:soho_life/features/year_end_tax/year_end_tax_provider.dart';
+
+/// テスト用インメモリ端末設定ストレージ
+class InMemoryLocalDeviceSettingsStorage extends LocalDeviceSettingsStorage {
+  LocalDeviceConfig _config = const LocalDeviceConfig();
+
+  Future<LocalDeviceConfig> load() async => _config;
+
+  Future<void> save(LocalDeviceConfig config) async {
+    _config = config;
+  }
+}
+
+class _TestDeviceConfigNotifier extends LocalDeviceConfigNotifier {
+  _TestDeviceConfigNotifier(super.storage) {
+    state = const LocalDeviceConfig();
+  }
+}
+
+class _SyncTestSettingsNotifier extends SettingsNotifier {
+  _SyncTestSettingsNotifier(
+    VaultStorage vault,
+    ReceiptStorageRepository receiptRepo,
+    LocalDeviceSettingsStorage deviceStorage,
+    AppSettings initial,
+  ) : super(
+        vault,
+        receiptRepo,
+        StorageDirectoryService(deviceStorage),
+        _TestDeviceConfigNotifier(deviceStorage),
+      ) {
+    state = initial;
+  }
+}
 
 /// テスト用インメモリ 9-Vault ストレージ（実機のファイルI/Oを完全バイパス）
 class InMemoryVaultStorage extends VaultStorage {
@@ -39,6 +74,25 @@ class InMemoryVaultStorage extends VaultStorage {
   Future<void> deleteVault(String vaultKey) async {
     _store.remove(vaultKey);
   }
+
+  @override
+  Future<Map<String, dynamic>?> readVaultForTenant({
+    required String baseVaultKey,
+    required String tenantId,
+  }) => readVault('${baseVaultKey}_$tenantId');
+
+  @override
+  Future<void> writeVaultForTenant({
+    required String baseVaultKey,
+    required String tenantId,
+    required Map<String, dynamic> data,
+  }) => writeVault('${baseVaultKey}_$tenantId', data);
+
+  @override
+  Future<void> deleteVaultForTenant({
+    required String baseVaultKey,
+    required String tenantId,
+  }) => deleteVault('${baseVaultKey}_$tenantId');
 
   @override
   Future<void> clearAllVaults({String? tenantId}) async {
@@ -85,18 +139,30 @@ void main() {
   }) async {
     final vault = InMemoryVaultStorage();
     final receiptRepo = InMemoryReceiptStorageRepository();
+    final deviceStorage = InMemoryLocalDeviceSettingsStorage();
 
-    await vault.writeVault(
-      VaultStorage.vaultSettings,
-      initialAppSettings.toJson(),
+    await vault.writeVaultForTenant(
+      baseVaultKey: VaultStorage.vaultSettings,
+      tenantId: initialAppSettings.tenantId,
+      data: initialAppSettings.toJson(),
     );
 
     final container = ProviderContainer(
       overrides: [
         vaultStorageProvider.overrideWithValue(vault),
         receiptStorageRepositoryProvider.overrideWithValue(receiptRepo),
+        localDeviceSettingsStorageProvider.overrideWithValue(deviceStorage),
+        settingsProvider.overrideWith(
+          (ref) => _SyncTestSettingsNotifier(
+            vault,
+            receiptRepo,
+            deviceStorage,
+            initialAppSettings,
+          ),
+        ),
       ],
     );
+
     addTearDown(container.dispose);
 
     // 1. 初期プロバイダの生成とマイクロタスク消化
@@ -115,13 +181,11 @@ void main() {
       }
     }
     if (initialPayrolls != null) {
-      await container
-          .read(payrollRepositoryProvider)
-          .saveAll(
-            settings: const PayrollSettings(),
-            masters: const {},
-            records: initialPayrolls,
-          );
+      await container.read(payrollRepositoryProvider).saveAll((
+        settings: const PayrollSettings(),
+        masters: const {},
+        records: initialPayrolls,
+      ));
       await container.read(payrollProvider.notifier).loadAll();
     }
     if (initialYearEndRecords != null) {
@@ -157,7 +221,7 @@ void main() {
         ];
     return AppSettings(
       companyName: '株式会社SOHOテスト',
-      tenantId: 'default-tenant',
+      tenantId: 'tnt-test-integration',
       businessMode: BusinessMode.corporate,
       themeMode: AppThemeMode.navy,
       fiscalEndMonth: 3,
