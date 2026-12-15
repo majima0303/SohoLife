@@ -130,6 +130,16 @@ class LocalDeviceSettingsStorage {
     }
     await _writeAll(data);
   }
+
+  /// 端末固有設定をすべて初期化（ファイル削除）
+  Future<void> clearAll() async {
+    try {
+      final file = await _getFile();
+      if (await file.exists()) {
+        await file.delete();
+      }
+    } catch (_) {}
+  }
 }
 
 /// 端末固有設定状態管理 Notifier
@@ -167,6 +177,12 @@ class LocalDeviceConfigNotifier extends StateNotifier<LocalDeviceConfig> {
       cloudDriveDirectoryPath:
           cloudDriveDirectoryPath?.trim() ?? state.cloudDriveDirectoryPath,
     );
+  }
+
+  /// 端末固有設定を工場出荷状態へリセット
+  Future<void> resetAll() async {
+    await _storage.clearAll();
+    state = const LocalDeviceConfig();
   }
 }
 

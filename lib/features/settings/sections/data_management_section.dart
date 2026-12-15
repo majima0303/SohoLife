@@ -387,6 +387,173 @@ class DataManagementSection extends ConsumerWidget {
     }
   }
 
+  /// ⚠️ 全データ初期化ダイアログ（端末固有設定の同時初期化オプション付き）
+  Future<({bool confirmed, bool resetDeviceSettings})> _showFactoryResetDialog(
+    BuildContext context,
+    AppThemePalette palette,
+  ) async {
+    bool resetDeviceSettings = false;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: palette.card,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: Row(
+            children: [
+              const Icon(
+                Icons.warning_amber_rounded,
+                color: AppColors.errorRed,
+                size: 24,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '全データの完全初期化',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: palette.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.errorRed.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: AppColors.errorRed.withValues(alpha: 0.4),
+                  ),
+                ),
+                child: const Text(
+                  '対象：全業務領域（9-Vault）＆ アプリ共通設定',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.errorRed,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                '勤怠・経費・販売・給与・会計・年末調整・納税およびすべての事業者設定データが完全に消去され、初期状態に戻ります。\nバックアップを取っていない場合、データの復元はできません。',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: palette.textSecondary,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 14),
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () {
+                  setDialogState(() {
+                    resetDeviceSettings = !resetDeviceSettings;
+                  });
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: palette.background,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: resetDeviceSettings
+                          ? AppColors.errorRed
+                          : palette.border,
+                      width: resetDeviceSettings ? 1.4 : 1.0,
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: Checkbox(
+                          value: resetDeviceSettings,
+                          activeColor: AppColors.errorRed,
+                          onChanged: (val) {
+                            setDialogState(() {
+                              resetDeviceSettings = val ?? false;
+                            });
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '端末固有の設定も同時に初期化する',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: palette.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '※通常はGemini APIキーやクラウド同期フォルダ設定が端末に保持されます。1から完全にやり直す場合のみチェックを入れてください。',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: palette.textSecondary,
+                                height: 1.4,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('キャンセル'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.errorRed,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text(
+                '全初期化する',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    return (
+      confirmed: confirmed ?? false,
+      resetDeviceSettings: resetDeviceSettings,
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
@@ -735,21 +902,27 @@ class DataManagementSection extends ConsumerWidget {
                     onPressed: !isAdmin
                         ? null
                         : () async {
-                            final confirmed =
-                                await SohoConfirmDeleteDialog.show(
-                                  context,
-                                  title: '全データの完全初期化',
-                                  itemName: '全領域 ＆ アプリ共通設定',
-                                  message: '勤怠・経費・販売・給与・会計・年末調整・納税およびすべての設定データが完全に消去され、初期状態に戻ります。\nバックアップを取っていない場合、データの復元はできません。本当に実行しますか？',
-                                  confirmLabel: '全初期化する',
-                                  confirmColor: AppColors.errorRed,
-                                );
-                            if (!confirmed) return;
+                            final result = await _showFactoryResetDialog(
+                              context,
+                              palette,
+                            );
+                            if (!result.confirmed) return;
+
                             await notifier.resetAllData();
+                            if (result.resetDeviceSettings) {
+                              await ref
+                                  .read(localDeviceConfigProvider.notifier)
+                                  .resetAll();
+                            }
+
                             if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('すべてのデータと設定を初期化しました'),
+                                SnackBar(
+                                  content: Text(
+                                    result.resetDeviceSettings
+                                        ? '業務データ・事業者設定および端末固有設定をすべて初期化しました'
+                                        : '業務データと事業者設定を初期化しました（端末固有設定は保持されています）',
+                                  ),
                                   backgroundColor: AppColors.errorRed,
                                 ),
                               );
