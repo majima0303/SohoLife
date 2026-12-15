@@ -288,7 +288,17 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
 
   /// 現在のフォーム入力値から SalesRecord を組み立てて保存する共通処理
   Future<SalesRecord?> _persistCurrentForm() async {
-    if (!_formKey.currentState!.validate()) return null;
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('必須項目（件名・宛名など）を入力してください'),
+            backgroundColor: AppColors.errorRed,
+          ),
+        );
+      }
+      return null;
+    }
     if (_items.isEmpty) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('明細行を1件以上入力してください')));
@@ -315,142 +325,157 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
       auditReason = res.reason;
     }
 
-    final settings = ref.read(salesSettingsProvider);
-    final subtotal = SalesCalculator.calculateSubtotalAmount(_items, _taxMode);
-    final tax = SalesCalculator.calculateTaxAmount(_items, _taxMode);
-
-    ClientPreset? matchedPreset;
     try {
-      matchedPreset = settings.clientPresets.firstWhere(
-        (c) => c.id == _selectedClientId,
+      final settings = ref.read(salesSettingsProvider);
+      final subtotal = SalesCalculator.calculateSubtotalAmount(
+        _items,
+        _taxMode,
       );
-    } catch (_) {}
+      final tax = SalesCalculator.calculateTaxAmount(_items, _taxMode);
 
-    final withholding = SalesCalculator.calculateWithholdingTax(
-      _items,
-      _taxMode,
-      isTaxIncludedBase: matchedPreset?.isWithholdingTaxIncludedBase ?? false,
-    );
-    final totalClaim = subtotal + tax - withholding;
-    final now = DateTime.now();
+      ClientPreset? matchedPreset;
+      for (final c in settings.clientPresets) {
+        if (c.id == _selectedClientId) {
+          matchedPreset = c;
+          break;
+        }
+      }
 
-    DateTime? finalInvoiceDate = _invoiceDate;
-    if (_selectedStatus == SalesStatus.billed && finalInvoiceDate == null) {
-      finalInvoiceDate = now;
+      final withholding = SalesCalculator.calculateWithholdingTax(
+        _items,
+        _taxMode,
+        isTaxIncludedBase: matchedPreset?.isWithholdingTaxIncludedBase ?? false,
+      );
+      final totalClaim = subtotal + tax - withholding;
+      final now = DateTime.now();
+
+      DateTime? finalInvoiceDate = _invoiceDate;
+      if (_selectedStatus == SalesStatus.billed && finalInvoiceDate == null) {
+        finalInvoiceDate = now;
+      }
+
+      final targetDate = finalInvoiceDate ?? _estimateDate ?? now;
+      final monthKey = DateFormat('yyyy-MM').format(targetDate);
+
+      String displayCode;
+      if (_currentEditRecord != null && !_isNewFromEstimate) {
+        displayCode = _currentEditRecord!.displayCode;
+      } else {
+        final isEst =
+            _selectedStatus == SalesStatus.estimated ||
+            _selectedStatus == SalesStatus.ordered;
+        final prefix = isEst
+            ? settings.autoPrefixEstimate
+            : settings.autoPrefixInvoice;
+        final dateStr = DateFormat('yyyyMMdd').format(targetDate);
+        final existingCodes = ref
+            .read(salesRecordListProvider)
+            .map((r) => r.displayCode);
+        final nextSeq = RecordHelper.getNextSequenceNumber(
+          existingDisplayCodes: existingCodes,
+          codeHead: '$prefix$dateStr-',
+        );
+        displayCode = RecordHelper.generateDailyDisplayCode(
+          prefix: prefix,
+          date: targetDate,
+          sequenceNumber: nextSeq,
+        );
+      }
+
+      final clientSnapshot = ClientSnapshot(
+        clientId: _selectedClientId,
+        clientName: _clientNameController.text.trim(),
+        departmentName: _departmentController.text.trim(),
+        contactPerson: _contactPersonController.text.trim(),
+        honorific: _honorificController.text.trim().isEmpty
+            ? '御中'
+            : _honorificController.text.trim(),
+        postalCode: _postalCodeController.text.trim(),
+        address: _addressController.text.trim(),
+        email: _emailController.text.trim(),
+      );
+
+      final appSettings = ref.read(settingsProvider);
+      final latestIssuerSnapshot = IssuerSnapshot(
+        companyName: appSettings.companyName,
+        postalCode: appSettings.postalCode,
+        address: appSettings.address,
+        phoneNumber: appSettings.phoneNumber,
+        invoiceNumber: appSettings.invoiceNumber,
+        bankAccountInfo: appSettings.bankAccountInfo,
+        companySealId: appSettings.companySealId,
+      );
+
+      final existing = _currentEditRecord;
+      final record = SalesRecord(
+        id: existing?.id ?? RecordHelper.generateRecordId('sal'),
+        displayCode: displayCode,
+        tenantId: appSettings.tenantId,
+        userId: existing?.userId ?? appSettings.userId,
+        clientId: _selectedClientId,
+        clientSnapshot: clientSnapshot,
+        title: _titleController.text.trim().isEmpty
+            ? '件名なし'
+            : _titleController.text.trim(),
+        items: _items,
+        taxMode: _taxMode,
+        sourceEstimateId: existing?.sourceEstimateId,
+        sourceEstimateDisplayCode: existing?.sourceEstimateDisplayCode,
+        subtotalAmount: subtotal,
+        taxAmount: tax,
+        withholdingTaxAmount: withholding,
+        totalClaimAmount: totalClaim,
+        billingMonth: monthKey,
+        contractStartDate: _contractStartDate,
+        contractEndDate: _contractEndDate,
+        estimateDate: _estimateDate,
+        invoiceDate: finalInvoiceDate,
+        expectedPayDate: finalInvoiceDate != null
+            ? BusinessDayHelper.adjustForward(
+                DateTime(finalInvoiceDate.year, finalInvoiceDate.month + 2, 0),
+              )
+            : null,
+        paymentHistory: existing?.paymentHistory,
+        actualPayDate: existing?.actualPayDate,
+        actualReceivedAmount: existing?.actualReceivedAmount ?? 0.0,
+        transferFee: existing?.transferFee ?? 0.0,
+        salesStatus: _selectedStatus,
+        cancelledAt: existing?.cancelledAt,
+        issuerSnapshot:
+            (existing != null &&
+                existing.salesStatus.hasAccountingEntry &&
+                existing.issuerSnapshot != null)
+            ? existing.issuerSnapshot
+            : latestIssuerSnapshot,
+        auditLogs: existing?.auditLogs,
+        memo: _memoController.text.trim().isEmpty
+            ? null
+            : _memoController.text.trim(),
+      );
+
+      await ref
+          .read(salesRecordListProvider.notifier)
+          .saveRecord(record, auditReason: auditReason);
+
+      final updatedList = ref.read(salesRecordListProvider);
+      final savedRecord = updatedList.firstWhere(
+        (r) => r.id == record.id,
+        orElse: () => record,
+      );
+      _currentEditRecord = savedRecord;
+      _isNewFromEstimate = false;
+      return savedRecord;
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('保存中にエラーが発生しました: $e'),
+            backgroundColor: AppColors.errorRed,
+          ),
+        );
+      }
+      return null;
     }
-
-    final targetDate = finalInvoiceDate ?? _estimateDate ?? now;
-    final monthKey = DateFormat('yyyy-MM').format(targetDate);
-
-    String displayCode;
-    if (_currentEditRecord != null) {
-      displayCode = _currentEditRecord!.displayCode;
-    } else {
-      final isEst =
-          _selectedStatus == SalesStatus.estimated ||
-          _selectedStatus == SalesStatus.ordered;
-      final prefix = isEst
-          ? settings.autoPrefixEstimate
-          : settings.autoPrefixInvoice;
-      final dateStr = DateFormat('yyyyMMdd').format(targetDate);
-      final existingCodes = ref
-          .read(salesRecordListProvider)
-          .map((r) => r.displayCode);
-      final nextSeq = RecordHelper.getNextSequenceNumber(
-        existingDisplayCodes: existingCodes,
-        codeHead: '$prefix$dateStr-',
-      );
-      displayCode = RecordHelper.generateDailyDisplayCode(
-        prefix: prefix,
-        date: targetDate,
-        sequenceNumber: nextSeq,
-      );
-    }
-
-    final clientSnapshot = ClientSnapshot(
-      clientId: _selectedClientId,
-      clientName: _clientNameController.text.trim(),
-      departmentName: _departmentController.text.trim(),
-      contactPerson: _contactPersonController.text.trim(),
-      honorific: _honorificController.text.trim().isEmpty
-          ? '御中'
-          : _honorificController.text.trim(),
-      postalCode: _postalCodeController.text.trim(),
-      address: _addressController.text.trim(),
-      email: _emailController.text.trim(),
-    );
-
-    final appSettings = ref.read(settingsProvider);
-    final latestIssuerSnapshot = IssuerSnapshot(
-      companyName: appSettings.companyName,
-      postalCode: appSettings.postalCode,
-      address: appSettings.address,
-      phoneNumber: appSettings.phoneNumber,
-      invoiceNumber: appSettings.invoiceNumber,
-      bankAccountInfo: appSettings.bankAccountInfo,
-      companySealId: appSettings.companySealId,
-    );
-
-    final existing = _currentEditRecord;
-    final record = SalesRecord(
-      id: existing?.id ?? RecordHelper.generateRecordId('sal'),
-      displayCode: displayCode,
-      tenantId: existing?.tenantId ?? appSettings.tenantId,
-      userId: existing?.userId ?? appSettings.userId,
-      clientId: _selectedClientId,
-      clientSnapshot: clientSnapshot,
-      title: _titleController.text.trim().isEmpty
-          ? '件名なし'
-          : _titleController.text.trim(),
-      items: _items,
-      taxMode: _taxMode,
-      sourceEstimateId: existing?.sourceEstimateId,
-      sourceEstimateDisplayCode: existing?.sourceEstimateDisplayCode,
-      subtotalAmount: subtotal,
-      taxAmount: tax,
-      withholdingTaxAmount: withholding,
-      totalClaimAmount: totalClaim,
-      billingMonth: monthKey,
-      contractStartDate: _contractStartDate,
-      contractEndDate: _contractEndDate,
-      estimateDate: _estimateDate,
-      invoiceDate: finalInvoiceDate,
-      expectedPayDate: finalInvoiceDate != null
-          ? BusinessDayHelper.adjustForward(
-              DateTime(finalInvoiceDate.year, finalInvoiceDate.month + 2, 0),
-            )
-          : null,
-      paymentHistory: existing?.paymentHistory,
-      actualPayDate: existing?.actualPayDate,
-      actualReceivedAmount: existing?.actualReceivedAmount ?? 0.0,
-      transferFee: existing?.transferFee ?? 0.0,
-      salesStatus: _selectedStatus,
-      cancelledAt: existing?.cancelledAt,
-      issuerSnapshot:
-          (existing != null &&
-              existing.salesStatus.hasAccountingEntry &&
-              existing.issuerSnapshot != null)
-          ? existing.issuerSnapshot
-          : latestIssuerSnapshot,
-      auditLogs: existing?.auditLogs,
-      memo: _memoController.text.trim().isEmpty
-          ? null
-          : _memoController.text.trim(),
-    );
-
-    await ref
-        .read(salesRecordListProvider.notifier)
-        .saveRecord(record, auditReason: auditReason);
-
-    // 保存後の最新状態をプロバイダ一覧から再取得して返却
-    final updatedList = ref.read(salesRecordListProvider);
-    final savedRecord = updatedList.firstWhere(
-      (r) => r.id == record.id,
-      orElse: () => record,
-    );
-    _currentEditRecord = savedRecord;
-    _isNewFromEstimate = false;
-    return savedRecord;
   }
 
   /// 保存処理（copyNext=true の場合は保存後に翌月シフト複製し、シートを閉じずに新データへ切替）

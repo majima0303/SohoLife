@@ -1,17 +1,23 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/vault/vault_storage.dart';
+import '../settings/settings_provider.dart';
 import 'tax_payment_model.dart';
 
-/// 🏛️ 納税モジュール永続化リポジトリ (`vault_tax_payment` 管理)
+/// 🏛️ 納税モジュール永続化リポジトリ (vault_tax_payment_{tenantId} 管理)
 class TaxPaymentRepository {
   final VaultStorage _vault;
+  final String _tenantId;
 
-  TaxPaymentRepository(this._vault);
+  TaxPaymentRepository(this._vault, {String tenantId = 'default-tenant'})
+    : _tenantId = tenantId;
 
   Future<({TaxPaymentSettings settings, List<TaxPaymentRecord> records})>
   loadAll() async {
-    final raw = await _vault.readVault(VaultStorage.vaultTaxPayment);
+    final raw = await _vault.readVaultForTenant(
+      baseVaultKey: VaultStorage.vaultTaxPayment,
+      tenantId: _tenantId,
+    );
     if (raw == null) {
       return (
         settings: const TaxPaymentSettings(),
@@ -19,22 +25,38 @@ class TaxPaymentRepository {
       );
     }
 
-    final settingsMap = raw['settings'];
-    final settings = settingsMap is Map
-        ? TaxPaymentSettings.fromJson(Map<String, dynamic>.from(settingsMap))
+    final settingsRaw = raw['settings'];
+    final settings = settingsRaw is Map
+        ? TaxPaymentSettings.fromJson(Map<String, dynamic>.from(settingsRaw))
         : const TaxPaymentSettings();
 
-    final rawList = raw['records'];
     final records = <TaxPaymentRecord>[];
-    if (rawList is List) {
-      for (final item in rawList) {
-        if (item is Map) {
-          records.add(
-            TaxPaymentRecord.fromJson(Map<String, dynamic>.from(item)),
+    final recordsRaw = raw['records'];
+    if (recordsRaw is Map) {
+      recordsRaw.forEach((_, value) {
+        if (value is Map) {
+          final rec = TaxPaymentRecord.fromJson(
+            Map<String, dynamic>.from(value),
           );
+          if (!rec.isDeleted) {
+            records.add(rec);
+          }
+        }
+      });
+    } else if (recordsRaw is List) {
+      for (final value in recordsRaw) {
+        if (value is Map) {
+          final rec = TaxPaymentRecord.fromJson(
+            Map<String, dynamic>.from(value),
+          );
+          if (!rec.isDeleted) {
+            records.add(rec);
+          }
         }
       }
     }
+
+    records.sort((a, b) => a.dueDate.compareTo(b.dueDate));
     return (settings: settings, records: records);
   }
 
@@ -42,15 +64,21 @@ class TaxPaymentRepository {
     required TaxPaymentSettings settings,
     required List<TaxPaymentRecord> records,
   }) async {
-    await _vault.writeVault(VaultStorage.vaultTaxPayment, {
-      'settings': settings.toJson(),
-      'records': records.map((r) => r.toJson()).toList(),
-      'lastUpdatedAt': DateTime.now().toIso8601String(),
-    });
+    final recordsMap = <String, dynamic>{};
+    for (final rec in records) {
+      recordsMap[rec.id] = rec.toJson();
+    }
+
+    await _vault.writeVaultForTenant(
+      baseVaultKey: VaultStorage.vaultTaxPayment,
+      tenantId: _tenantId,
+      data: {'settings': settings.toJson(), 'records': recordsMap},
+    );
   }
 }
 
 final taxPaymentRepositoryProvider = Provider<TaxPaymentRepository>((ref) {
   final vault = ref.watch(vaultStorageProvider);
-  return TaxPaymentRepository(vault);
+  final tenantId = ref.watch(settingsProvider.select((s) => s.tenantId));
+  return TaxPaymentRepository(vault, tenantId: tenantId);
 });

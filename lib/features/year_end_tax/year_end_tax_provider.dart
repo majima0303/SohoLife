@@ -191,12 +191,16 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
 
   /// ② 入力完了・提出（pendingApproval へ遷移し担当者へ通知）
   Future<void> submitForApproval(YearEndTaxRecord input) async {
-    final year = int.tryParse(input.yearKey) ?? DateTime.now().year;
-    if (_isYearClosed(year)) return;
+    final parsedYear =
+        int.tryParse(input.yearKey.replaceAll(RegExp(r'[^0-9]'), '')) ??
+        state.selectedYear;
+    if (_isYearClosed(parsedYear)) return;
 
     final appSettings = _ref.read(settingsProvider);
     final calculated = YearEndTaxCalculator.calculate(
       input.copyWith(
+        tenantId: appSettings.tenantId,
+        yearKey: parsedYear.toString(),
         updatedBy: appSettings.userId,
         workflowStatus: YearEndTaxStatus.pendingApproval,
         status: ApprovalStatus.pending,
@@ -206,11 +210,10 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
       ),
     );
     await _upsertRecord(calculated);
-    final payrolls = _getYearlyPayrolls(
-      int.parse(calculated.yearKey),
-      calculated.userId,
-    );
-    await _syncNotificationsForRecord(calculated, payrolls);
+    try {
+      final payrolls = _getYearlyPayrolls(parsedYear, calculated.userId);
+      await _syncNotificationsForRecord(calculated, payrolls);
+    } catch (_) {}
   }
 
   /// ③ 承認して完了 ＆ 12月または翌年1月給与の源泉徴収還付へ自動反映（管理者・経理権限のみ）
@@ -221,7 +224,9 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
     final appSettings = _ref.read(settingsProvider);
     if (!appSettings.canApproveAndManagePayroll) return;
 
-    final year = int.parse(input.yearKey);
+    final year =
+        int.tryParse(input.yearKey.replaceAll(RegExp(r'[^0-9]'), '')) ??
+        state.selectedYear;
     if (_isYearClosed(year)) return;
 
     final effectiveApproverId =
@@ -273,6 +278,8 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
     );
 
     final completed = calculated.copyWith(
+      tenantId: appSettings.tenantId,
+      yearKey: year.toString(),
       updatedBy: effectiveApproverId,
       workflowStatus: YearEndTaxStatus.completed,
       status: ApprovalStatus.approved,
@@ -284,7 +291,9 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
       version: calculated.version + 1,
     );
     await _upsertRecord(completed);
-    await _syncNotificationsForRecord(completed, const <PayrollRecord>[]);
+    try {
+      await _syncNotificationsForRecord(completed, const <PayrollRecord>[]);
+    } catch (_) {}
   }
 
   /// ④ 差し戻し（理由を添えて本人の入力中へ戻す・管理者・経理権限のみ）

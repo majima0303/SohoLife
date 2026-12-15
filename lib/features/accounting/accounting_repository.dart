@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/vault/vault_storage.dart';
+import '../settings/settings_provider.dart';
 import 'accounting_model.dart';
 
 /// 📒 会計・決算 Vault リポジトリ (AccountingRepository)
@@ -120,5 +121,8 @@ class AccountingRepository {
 /// リポジトリ Provider
 final accountingRepositoryProvider = Provider<AccountingRepository>((ref) {
   final vaultStorage = ref.watch(vaultStorageProvider);
-  return AccountingRepository(vaultStorage);
+  final tenantId = ref.watch(settingsProvider.select((s) => s.tenantId));
+  return AccountingRepository(
+    vaultStorage,
+  ); // ※ loadSettings等でtenantIdを渡す箇所も統一する場合は後続で拡張可
 });

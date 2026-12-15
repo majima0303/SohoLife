@@ -83,14 +83,17 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
 
   /// 販売レコードの追加・更新（過年度ロックガード ＆ 訂正理由 auditReason 対応）
   Future<void> saveRecord(SalesRecord record, {String? auditReason}) async {
-    if (_isClosedDate(_resolveRecordBaseDate(record))) return;
+    final baseDate = _resolveRecordBaseDate(record);
+    if (_isClosedDate(baseDate)) return;
 
+    final appSettings = _ref.read(settingsProvider);
     final isNew = !state.any((r) => r.id == record.id);
-    SalesRecord recordToSave = record;
+    SalesRecord recordToSave = record.copyWith(tenantId: appSettings.tenantId);
+
     if (!isNew) {
       final existing = state.firstWhere((r) => r.id == record.id);
       if (_isClosedDate(_resolveRecordBaseDate(existing))) return;
-      final operatorId = _ref.read(settingsProvider).userId;
+      final operatorId = appSettings.userId;
       if (existing.salesStatus.hasAccountingEntry) {
         final cleanSnapshot = existing.copyWith(auditLogs: const []).toJson();
         final auditLog = SalesAuditLog(
@@ -105,12 +108,29 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
         );
         final updatedAuditLogs = List<SalesAuditLog>.from(record.auditLogs)
           ..add(auditLog);
-        recordToSave = record.copyWith(auditLogs: updatedAuditLogs);
+        recordToSave = recordToSave.copyWith(auditLogs: updatedAuditLogs);
       }
     }
 
     await _repository.saveSalesRecord(recordToSave);
     await loadRecords();
+
+    // 保存したレコードが一覧に必ず表示されるよう対象年度・月範囲を自動調整
+    final savedFiscalYear = FiscalYearHelper.getCurrentFiscalYear(
+      now: baseDate,
+      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
+    );
+    if (_ref.read(selectedSalesFiscalYearProvider) != savedFiscalYear) {
+      _ref.read(selectedSalesFiscalYearProvider.notifier).state =
+          savedFiscalYear;
+    }
+    final range = _ref.read(selectedSalesMonthRangeProvider);
+    if (range.start != 0 || range.end != 11) {
+      _ref.read(selectedSalesMonthRangeProvider.notifier).state = (
+        start: 0,
+        end: 11,
+      );
+    }
   }
 
   /// 見積から単月請求書の作成 (1:N 紐づけ)

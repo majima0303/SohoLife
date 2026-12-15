@@ -1,20 +1,17 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/vault/vault_storage.dart';
+import '../settings/settings_provider.dart';
 import 'payroll_model.dart';
 
-/// 🗄️ 給与モジュール永続化リポジトリ (`PayrollRepository` / `vault_payroll`)
-///
-/// 9-Vault 独立領域 (`VaultStorage.vaultPayroll`) へ以下の3構造を統合保存する:
-/// - `settings`: PayrollSettings (支払日ルール・自動採番プレフィックス)
-/// - `masters`: Map<targetUserId, UserPayrollMaster> (ユーザー別給与・固定控除・住民税12ヶ月マスタ)
-/// - `records`: Map<recordId, PayrollRecord> (月次給与明細レコード)
+/// 👔 給与・役員報酬 永続化リポジトリ (`spec_core-v5.md` / テナント単位一意Vault対応)
 class PayrollRepository {
   final VaultStorage _vaultStorage;
+  final String _tenantId;
 
-  PayrollRepository(this._vaultStorage);
+  PayrollRepository(this._vaultStorage, {String tenantId = 'default-tenant'})
+    : _tenantId = tenantId;
 
-  /// Vault から給与データ一式（設定・マスタ・明細リスト）を読み込む
   Future<
     ({
       PayrollSettings settings,
@@ -24,7 +21,10 @@ class PayrollRepository {
   >
   loadAll() async {
     try {
-      final raw = await _vaultStorage.readVault(VaultStorage.vaultPayroll);
+      final raw = await _vaultStorage.readVaultForTenant(
+        baseVaultKey: VaultStorage.vaultPayroll,
+        tenantId: _tenantId,
+      );
       if (raw == null) {
         return (
           settings: const PayrollSettings(),
@@ -82,32 +82,44 @@ class PayrollRepository {
     }
   }
 
-  /// 給与データ一式を `vault_payroll` へ保存する
   Future<void> saveAll({
     required PayrollSettings settings,
     required Map<String, UserPayrollMaster> masters,
     required List<PayrollRecord> records,
   }) async {
-    final mastersJson = <String, dynamic>{};
-    masters.forEach((userId, master) {
-      mastersJson[userId] = master.toJson();
+    final existing =
+        await _vaultStorage.readVaultForTenant(
+          baseVaultKey: VaultStorage.vaultPayroll,
+          tenantId: _tenantId,
+        ) ??
+        <String, dynamic>{};
+
+    final mastersMap = <String, dynamic>{};
+    masters.forEach((key, master) {
+      mastersMap[master.id] = master.toJson();
     });
 
-    final recordsJson = <String, dynamic>{};
+    final recordsMap = existing['records'] is Map
+        ? Map<String, dynamic>.from(existing['records'] as Map)
+        : <String, dynamic>{};
     for (final rec in records) {
-      recordsJson[rec.id] = rec.toJson();
+      recordsMap[rec.id] = rec.toJson();
     }
 
-    await _vaultStorage.writeVault(VaultStorage.vaultPayroll, {
-      'settings': settings.toJson(),
-      'masters': mastersJson,
-      'records': recordsJson,
-      'updatedAt': DateTime.now().toIso8601String(),
-    });
+    await _vaultStorage.writeVaultForTenant(
+      baseVaultKey: VaultStorage.vaultPayroll,
+      tenantId: _tenantId,
+      data: {
+        'settings': settings.toJson(),
+        'masters': mastersMap,
+        'records': recordsMap,
+      },
+    );
   }
 }
 
 final payrollRepositoryProvider = Provider<PayrollRepository>((ref) {
   final vault = ref.watch(vaultStorageProvider);
-  return PayrollRepository(vault);
+  final tenantId = ref.watch(settingsProvider.select((s) => s.tenantId));
+  return PayrollRepository(vault, tenantId: tenantId);
 });

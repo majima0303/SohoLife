@@ -90,34 +90,54 @@ class TaxPaymentNotifier extends StateNotifier<TaxPaymentState> {
   /// 指定年度のスケジュールを生成・最新会計・給与・年調データと同期
   Future<void> syncYearSchedules(int fiscalYear) async {
     if (!_isLoaded) return;
-    final calc = _ref.read(taxCalculationServiceProvider);
-    final isCorporate = _ref.read(isCorporateBusinessModeProvider);
-    final endMonth = _ref.read(settingsProvider).effectiveFiscalEndMonth;
-    final statements = _ref.read(
-      preTaxFinancialStatementsByYearProvider(fiscalYear),
-    );
-    final accSettings = _ref.read(accountingSettingsProvider);
-    final isEffectiveTaxable = _ref.read(effectiveIsTaxableBusinessProvider);
-    final payrolls = _ref.read(payrollProvider).records;
-    final yearEndTaxes = _ref.read(yearEndTaxProvider).records;
+    try {
+      final calc = _ref.read(taxCalculationServiceProvider);
+      final isCorporate = _ref.read(isCorporateBusinessModeProvider);
+      final endMonth = _ref.read(settingsProvider).effectiveFiscalEndMonth;
+      final statements = _ref.read(
+        preTaxFinancialStatementsByYearProvider(fiscalYear),
+      );
+      final accSettings = _ref.read(accountingSettingsProvider);
+      final isEffectiveTaxable = _ref.read(effectiveIsTaxableBusinessProvider);
+      final payrolls = _ref.read(payrollProvider).records;
+      final yearEndTaxes = _ref.read(yearEndTaxProvider).records;
 
-    final synced = calc.generateOrSyncSchedulesForYear(
-      fiscalYear: fiscalYear,
-      isCorporate: isCorporate,
-      fiscalEndMonth: endMonth,
-      settings: state.settings,
-      existingRecords: state.records,
-      statements: statements,
-      taxableType: accSettings.taxableType,
-      isEffectiveTaxable: isEffectiveTaxable,
-      payrollRecords: payrolls,
-      yearEndTaxRecords: yearEndTaxes,
-    );
+      final synced = calc.generateOrSyncSchedulesForYear(
+        fiscalYear: fiscalYear,
+        isCorporate: isCorporate,
+        fiscalEndMonth: endMonth,
+        settings: state.settings,
+        existingRecords: state.records,
+        statements: statements,
+        taxableType: accSettings.taxableType,
+        isEffectiveTaxable: isEffectiveTaxable,
+        payrollRecords: payrolls,
+        yearEndTaxRecords: yearEndTaxes,
+      );
 
-    final others = state.records
-        .where((r) => r.isDeleted || r.targetFiscalYear != fiscalYear)
-        .toList();
-    await _persist(state.copyWith(records: [...others, ...synced]));
+      final others = state.records
+          .where((r) => r.isDeleted || r.targetFiscalYear != fiscalYear)
+          .toList();
+      await _persist(state.copyWith(records: [...others, ...synced]));
+    } catch (_) {}
+  }
+
+  /// 申告書確定税額・納付完了登録（過年度ロック時は拒否）
+  Future<bool> saveTaxRecord(TaxPaymentRecord updated) async {
+    if (_isLocked(updated)) return false;
+    final idx = state.records.indexWhere((r) => r.id == updated.id);
+    if (idx != -1 && _isLocked(state.records[idx])) return false;
+
+    final nextRecords = List<TaxPaymentRecord>.from(state.records);
+    final savedRecord = updated.copyWith(updatedAt: DateTime.now());
+    if (idx == -1) {
+      nextRecords.add(savedRecord);
+    } else {
+      nextRecords[idx] = savedRecord;
+    }
+    await _persist(state.copyWith(records: nextRecords));
+    await syncYearSchedules(updated.targetFiscalYear);
+    return true;
   }
 
   /// 「該当なし」スイッチ切替（過年度ロック時は拒否）
@@ -133,20 +153,6 @@ class TaxPaymentNotifier extends StateNotifier<TaxPaymentState> {
       updatedAt: DateTime.now(),
     );
     await _persist(state.copyWith(records: nextRecords));
-    return true;
-  }
-
-  /// 申告書確定税額・納付完了登録（過年度ロック時は拒否）
-  Future<bool> saveTaxRecord(TaxPaymentRecord updated) async {
-    if (_isLocked(updated)) return false;
-    final idx = state.records.indexWhere((r) => r.id == updated.id);
-    if (idx == -1) return false;
-    if (_isLocked(state.records[idx])) return false;
-
-    final nextRecords = List<TaxPaymentRecord>.from(state.records);
-    nextRecords[idx] = updated.copyWith(updatedAt: DateTime.now());
-    await _persist(state.copyWith(records: nextRecords));
-    await syncYearSchedules(updated.targetFiscalYear);
     return true;
   }
 

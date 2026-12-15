@@ -3,39 +3,66 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/vault/vault_storage.dart';
+import '../settings/settings_provider.dart';
 import 'sales_model.dart';
 
-import 'package:flutter/foundation.dart';
-
-/// 💰 販売・売上管理 Vault リポジトリ (SalesRepository)
+/// 💰 販売・売上管理 Vault リポジトリ (SalesRepository / テナント単位一意Vault対応)
 class SalesRepository {
   final VaultStorage _vaultStorage;
+  final String _tenantId;
 
-  SalesRepository(this._vaultStorage);
+  SalesRepository(this._vaultStorage, {String tenantId = 'default-tenant'})
+    : _tenantId = tenantId;
 
-  String _getSalesVaultKey(String tenantId) => 'vault_sales_$tenantId';
-
-  Future<Map<String, dynamic>> _loadRawSalesVault({
-    String tenantId = 'default-tenant',
-  }) async {
-    final data = await _vaultStorage.readVault(_getSalesVaultKey(tenantId));
-    if (data == null) {
-      return {'records': <String, dynamic>{}, 'settings': <String, dynamic>{}};
-    }
-    return Map<String, dynamic>.from(data);
+  Future<Map<String, dynamic>> _loadRawSalesVault({String? tenantId}) async {
+    final targetTenant = (tenantId != null && tenantId.isNotEmpty)
+        ? tenantId
+        : _tenantId;
+    final data = await _vaultStorage.readVaultForTenant(
+      baseVaultKey: VaultStorage.vaultSales,
+      tenantId: targetTenant,
+    );
+    return data ?? <String, dynamic>{};
   }
 
   Future<void> _saveRawSalesVault(
-    Map<String, dynamic> data, {
-    String tenantId = 'default-tenant',
+    Map<String, dynamic> rawData, {
+    String? tenantId,
   }) async {
-    await _vaultStorage.writeVault(_getSalesVaultKey(tenantId), data);
+    final targetTenant = (tenantId != null && tenantId.isNotEmpty)
+        ? tenantId
+        : _tenantId;
+    await _vaultStorage.writeVaultForTenant(
+      baseVaultKey: VaultStorage.vaultSales,
+      tenantId: targetTenant,
+      data: rawData,
+    );
+  }
+
+  /// 販売モジュール設定読み込み
+  Future<SalesSettings> loadSalesSettings({String? tenantId}) async {
+    final raw = await _loadRawSalesVault(tenantId: tenantId);
+    final settingsJson = raw['settings'];
+    if (settingsJson is Map) {
+      return SalesSettings.fromJson(
+        Map<String, dynamic>.from(jsonDecode(jsonEncode(settingsJson)) as Map),
+      );
+    }
+    return SalesSettings();
+  }
+
+  /// 販売モジュール設定保存
+  Future<void> saveSalesSettings(
+    SalesSettings settings, {
+    String? tenantId,
+  }) async {
+    final raw = await _loadRawSalesVault(tenantId: tenantId);
+    raw['settings'] = settings.toJson();
+    await _saveRawSalesVault(raw, tenantId: tenantId);
   }
 
   /// 全販売レコード読み込み (削除済み除外)
-  Future<List<SalesRecord>> loadSalesRecords({
-    String tenantId = 'default-tenant',
-  }) async {
+  Future<List<SalesRecord>> loadSalesRecords({String? tenantId}) async {
     final raw = await _loadRawSalesVault(tenantId: tenantId);
     final recordsMap = raw['records'] as Map? ?? {};
     final list = <SalesRecord>[];
@@ -61,86 +88,43 @@ class SalesRepository {
     return list;
   }
 
-  /// 販売レコードマップの読み込み
-  Future<Map<String, SalesRecord>> loadSalesRecordsMap({
-    String tenantId = 'default-tenant',
-  }) async {
+  /// 販売レコード作成・更新 (upsert)
+  Future<void> saveSalesRecord(SalesRecord record, {String? tenantId}) async {
+    final targetTenant = (tenantId != null && tenantId.isNotEmpty)
+        ? tenantId
+        : _tenantId;
+    final raw = await _loadRawSalesVault(tenantId: targetTenant);
+    final recordsMap = raw['records'] is Map
+        ? Map<String, dynamic>.from(raw['records'] as Map)
+        : <String, dynamic>{};
+
+    recordsMap[record.id] = record.toJson();
+    raw['records'] = recordsMap;
+    await _saveRawSalesVault(raw, tenantId: targetTenant);
+  }
+
+  /// 販売レコード論理削除 (soft delete)
+  Future<void> deleteSalesRecord(String id, {String? tenantId}) async {
     final raw = await _loadRawSalesVault(tenantId: tenantId);
-    final recordsMap = raw['records'] as Map? ?? {};
-    final result = <String, SalesRecord>{};
+    final recordsMap = raw['records'] is Map
+        ? Map<String, dynamic>.from(raw['records'] as Map)
+        : <String, dynamic>{};
 
-    for (final entry in recordsMap.entries) {
-      try {
-        final normalized = Map<String, dynamic>.from(
-          jsonDecode(jsonEncode(entry.value)) as Map,
-        );
-        final rec = SalesRecord.fromJson(normalized);
-        result[rec.id] = rec;
-      } catch (_) {}
+    if (recordsMap.containsKey(id) && recordsMap[id] is Map) {
+      final normalized = Map<String, dynamic>.from(
+        jsonDecode(jsonEncode(recordsMap[id])) as Map,
+      );
+      final rec = SalesRecord.fromJson(normalized)
+          .copyWith(isDeleted: true, updatedAt: DateTime.now());
+      recordsMap[id] = rec.toJson();
+      raw['records'] = recordsMap;
+      await _saveRawSalesVault(raw, tenantId: tenantId);
     }
-    return result;
-  }
-
-  /// 販売レコードマップ全体の保存
-  Future<void> saveSalesRecordsMap(
-    Map<String, SalesRecord> map, {
-    String tenantId = 'default-tenant',
-  }) async {
-    final raw = await _loadRawSalesVault(tenantId: tenantId);
-    final recordsJson = <String, dynamic>{};
-    for (final entry in map.entries) {
-      recordsJson[entry.key] = entry.value.toJson();
-    }
-    raw['records'] = recordsJson;
-    await _saveRawSalesVault(raw, tenantId: tenantId);
-  }
-
-  /// 単一販売レコードの追加・更新 (upsert)
-  Future<void> saveSalesRecord(SalesRecord record) async {
-    final map = await loadSalesRecordsMap(tenantId: record.tenantId);
-    map[record.id] = record;
-    await saveSalesRecordsMap(map, tenantId: record.tenantId);
-  }
-
-  /// 販売レコードの論理削除 (softDelete)
-  Future<void> deleteSalesRecord(
-    String id, {
-    String tenantId = 'default-tenant',
-  }) async {
-    final map = await loadSalesRecordsMap(tenantId: tenantId);
-    final record = map[id];
-    if (record != null) {
-      map[id] = record.copyWith(isDeleted: true, updatedAt: DateTime.now());
-      await saveSalesRecordsMap(map, tenantId: tenantId);
-    }
-  }
-
-  /// 販売設定の読み込み
-  Future<SalesSettings> loadSalesSettings({
-    String tenantId = 'default-tenant',
-  }) async {
-    final raw = await _loadRawSalesVault(tenantId: tenantId);
-    final settingsMap = raw['settings'] as Map? ?? {};
-    if (settingsMap.isEmpty) {
-      return SalesSettings(tenantId: tenantId);
-    }
-    try {
-      return SalesSettings.fromJson(Map<String, dynamic>.from(settingsMap));
-    } catch (_) {
-      return SalesSettings(tenantId: tenantId);
-    }
-  }
-
-  /// 販売設定の保存
-  Future<void> saveSalesSettings(SalesSettings settings) async {
-    final raw = await _loadRawSalesVault(tenantId: settings.tenantId);
-    raw['settings'] = settings.toJson();
-    await _saveRawSalesVault(raw, tenantId: settings.tenantId);
   }
 }
 
-/// リポジトリ Provider
 final salesRepositoryProvider = Provider<SalesRepository>((ref) {
   final vaultStorage = ref.watch(vaultStorageProvider);
-  return SalesRepository(vaultStorage);
+  final tenantId = ref.watch(settingsProvider.select((s) => s.tenantId));
+  return SalesRepository(vaultStorage, tenantId: tenantId);
 });
