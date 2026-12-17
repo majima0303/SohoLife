@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../settings_provider.dart';
 
@@ -19,6 +20,7 @@ class IssuerSealSection extends ConsumerStatefulWidget {
 class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
   final ImagePicker _picker = ImagePicker();
   bool _isExpanded = true;
+
   AppThemePalette _currentPalette() {
     final settings = ref.read(settingsProvider);
     return AppThemePalette.of(
@@ -45,7 +47,7 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('自社印影を登録しました（帳票PDF出力に反映されます）'),
+            content: const Text('自社印影を登録しました（帳票PDF出力に反映されます）'),
             backgroundColor: palette.success,
           ),
         );
@@ -79,7 +81,7 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('自社印影を削除しました'),
+          content: const Text('自社印影を削除しました'),
           backgroundColor: palette.warning,
         ),
       );
@@ -87,14 +89,18 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
   }
 
   InputDecoration _buildInputDecoration(
-    AppThemePalette palette, {
+    AppThemePalette palette,
+    SohoTypography typo, {
     required String hintText,
     String? errorText,
   }) {
     return InputDecoration(
       hintText: hintText,
-      hintStyle: TextStyle(color: palette.textSecondary.withValues(alpha: 0.7)),
+      hintStyle: typo.bodyMedium.copyWith(
+        color: palette.textSecondary.withValues(alpha: 0.7),
+      ),
       errorText: errorText,
+      errorStyle: typo.caption.copyWith(color: palette.critical),
       filled: true,
       fillColor: palette.background,
       contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -122,14 +128,20 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
       s.themeMode,
       colorTheme: s.colorTheme,
     );
+    final typo = SohoTypography(palette: palette, scale: s.fontScale);
 
     final hasSeal = s.companySealId != null && s.companySealId!.isNotEmpty;
 
-    final labelStyle = TextStyle(
-      fontSize: 11,
+    final labelStyle = typo.caption.copyWith(
       fontWeight: FontWeight.w600,
       fontFamily: 'Monospace',
       color: palette.textSecondary,
+    );
+
+    final inputTextStyle = typo.bodyMedium.copyWith(
+      fontFamily: 'Monospace',
+      color: palette.textPrimary,
+      fontWeight: FontWeight.w600,
     );
 
     return Card(
@@ -159,10 +171,9 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
                   Expanded(
                     child: Text(
                       '帳票発行者情報・自社印影設定',
-                      style: TextStyle(
+                      style: typo.titleMedium.copyWith(
                         fontFamily: 'Monospace',
                         fontWeight: FontWeight.bold,
-                        fontSize: 12,
                         color: palette.textPrimary,
                       ),
                     ),
@@ -186,9 +197,8 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
                     ),
                     child: Text(
                       hasSeal ? '印影登録済' : '印影未登録',
-                      style: TextStyle(
+                      style: typo.badge.copyWith(
                         fontFamily: 'Monospace',
-                        fontSize: 10,
                         fontWeight: FontWeight.bold,
                         color: hasSeal
                             ? palette.success
@@ -217,14 +227,10 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
                   const SizedBox(height: 4),
                   TextFormField(
                     initialValue: s.invoiceNumber,
-                    style: TextStyle(
-                      fontFamily: 'Monospace',
-                      fontSize: 13,
-                      color: palette.textPrimary,
-                      fontWeight: FontWeight.w600,
-                    ),
+                    style: inputTextStyle,
                     decoration: _buildInputDecoration(
                       palette,
+                      typo,
                       hintText: 'T1234567890123',
                       errorText: s.isValidInvoiceNumber
                           ? null
@@ -245,14 +251,10 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
                             const SizedBox(height: 4),
                             TextFormField(
                               initialValue: s.postalCode,
-                              style: TextStyle(
-                                fontFamily: 'Monospace',
-                                fontSize: 13,
-                                color: palette.textPrimary,
-                                fontWeight: FontWeight.w600,
-                              ),
+                              style: inputTextStyle,
                               decoration: _buildInputDecoration(
                                 palette,
+                                typo,
                                 hintText: '100-0001',
                               ),
                               onChanged: (val) =>
@@ -271,14 +273,10 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
                             const SizedBox(height: 4),
                             TextFormField(
                               initialValue: s.phoneNumber,
-                              style: TextStyle(
-                                fontFamily: 'Monospace',
-                                fontSize: 13,
-                                color: palette.textPrimary,
-                                fontWeight: FontWeight.w600,
-                              ),
+                              style: inputTextStyle,
                               decoration: _buildInputDecoration(
                                 palette,
+                                typo,
                                 hintText: '03-0000-0000',
                               ),
                               onChanged: (val) => notifier.updateIssuerDetails(
@@ -295,13 +293,13 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
                   const SizedBox(height: 4),
                   TextFormField(
                     initialValue: s.address,
-                    style: TextStyle(
-                      fontSize: 13,
+                    style: typo.bodyMedium.copyWith(
                       color: palette.textPrimary,
                       fontWeight: FontWeight.w600,
                     ),
                     decoration: _buildInputDecoration(
                       palette,
+                      typo,
                       hintText: '東京都千代田区千代田1-1',
                     ),
                     onChanged: (val) =>
@@ -313,14 +311,14 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
                   TextFormField(
                     initialValue: s.bankAccountInfo,
                     maxLines: 2,
-                    style: TextStyle(
+                    style: typo.bodySmall.copyWith(
                       fontFamily: 'Monospace',
-                      fontSize: 12,
                       color: palette.textPrimary,
                       fontWeight: FontWeight.w600,
                     ),
                     decoration: _buildInputDecoration(
                       palette,
+                      typo,
                       hintText: '〇〇銀行 〇〇支店 普通 1234567 カ）ソーホーライフ',
                     ),
                     onChanged: (val) =>
@@ -344,12 +342,11 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
                           builder: (context, snapshot) {
                             final bytes = snapshot.data;
                             if (bytes == null) {
-                              return const Center(
+                              return Center(
                                 child: Text(
                                   '未登録',
-                                  style: TextStyle(
+                                  style: typo.badge.copyWith(
                                     color: Colors.black54,
-                                    fontSize: 10,
                                     fontFamily: 'Monospace',
                                   ),
                                 ),
@@ -372,7 +369,9 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
                               icon: const Icon(Icons.upload_file, size: 16),
                               label: Text(
                                 hasSeal ? '印影を変更' : '印影画像を選択',
-                                style: const TextStyle(fontSize: 12),
+                                style: typo.bodySmall.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                               onPressed: () => _pickAndSaveSealImage(notifier),
                             ),
@@ -385,8 +384,8 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
                                 ),
                                 label: Text(
                                   '削除',
-                                  style: TextStyle(
-                                    fontSize: 12,
+                                  style: typo.bodySmall.copyWith(
+                                    fontWeight: FontWeight.bold,
                                     color: palette.warning,
                                   ),
                                 ),

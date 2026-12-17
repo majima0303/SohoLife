@@ -1,7 +1,5 @@
 // ==========================================
-
-// ==========================================
-
+// FILE: lib/main.dart
 // ==========================================
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -54,12 +52,17 @@ class SohoLifeApp extends ConsumerWidget {
       darkTheme: resolvedTheme,
       themeMode: ThemeMode.system,
 
-      // 📐 OSアクセシビリティ文字サイズのクランプガード（0.85〜1.30倍に制限してUI破綻を防止）
+      // 📐 OSアクセシビリティクランプ ＋ アプリ内文字サイズ倍率（標準 / 大きめ / 特大）の統合適用
       builder: (BuildContext context, Widget? child) {
         final mediaQuery = MediaQuery.of(context);
+        final osScale = ResponsiveHelper.clampTextScaler(context).scale(1.0);
+        final combinedScale = (osScale * settings.fontScale.factor).clamp(
+          0.85,
+          1.45,
+        );
         return MediaQuery(
           data: mediaQuery.copyWith(
-            textScaler: ResponsiveHelper.clampTextScaler(context),
+            textScaler: TextScaler.linear(combinedScale),
           ),
           child: child ?? const SizedBox.shrink(),
         );
@@ -81,5 +84,3 @@ class SohoLifeApp extends ConsumerWidget {
     );
   }
 }
-
-// ==========================================

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../core/vault/deployment_mode_provider.dart';
 import '../../../core/vault/local_device_settings_storage.dart';
 import '../settings_provider.dart';
@@ -18,6 +19,7 @@ class DeploymentModeSection extends ConsumerWidget {
       settings.themeMode,
       colorTheme: settings.colorTheme,
     );
+    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
     final deployment = ref.watch(deploymentStateProvider);
     final configNotifier = ref.read(localDeviceConfigProvider.notifier);
 
@@ -35,15 +37,17 @@ class DeploymentModeSection extends ConsumerWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  '🧭 運用スタイル・データ保存先',
-                  style: TextStyle(
-                    color: palette.primary,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                    fontFamily: 'Monospace',
+                Expanded(
+                  child: Text(
+                    '🧭 運用スタイル・データ保存先',
+                    style: typo.titleMedium.copyWith(
+                      color: palette.primary,
+                      fontWeight: FontWeight.bold,
+                      fontFamily: 'Monospace',
+                    ),
                   ),
                 ),
+                const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
@@ -56,9 +60,8 @@ class DeploymentModeSection extends ConsumerWidget {
                   ),
                   child: Text(
                     deployment.pattern.badgeLabel,
-                    style: TextStyle(
+                    style: typo.badge.copyWith(
                       color: palette.primary,
-                      fontSize: 10,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -68,7 +71,7 @@ class DeploymentModeSection extends ConsumerWidget {
             const SizedBox(height: 6),
             Text(
               '利用人数や端末台数に合わせて保存先を切り替えられます（業務データはそのまま引き継がれます）。',
-              style: TextStyle(fontSize: 11, color: palette.textSecondary),
+              style: typo.caption.copyWith(color: palette.textSecondary),
             ),
             const SizedBox(height: 12),
             ...StorageLocationMode.values.map((mode) {
@@ -103,9 +106,8 @@ class DeploymentModeSection extends ConsumerWidget {
                       Flexible(
                         child: Text(
                           mode.label,
-                          style: TextStyle(
+                          style: typo.bodyMedium.copyWith(
                             color: palette.textPrimary,
-                            fontSize: 12,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -127,8 +129,7 @@ class DeploymentModeSection extends ConsumerWidget {
                           ),
                           child: Text(
                             isLocked ? 'Pro限定' : 'Pro有効',
-                            style: TextStyle(
-                              fontSize: 9.5,
+                            style: typo.badge.copyWith(
                               fontWeight: FontWeight.bold,
                               color: isLocked
                                   ? palette.textSecondary
@@ -141,10 +142,7 @@ class DeploymentModeSection extends ConsumerWidget {
                   ),
                   subtitle: Text(
                     mode.description,
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      color: palette.textSecondary,
-                    ),
+                    style: typo.caption.copyWith(color: palette.textSecondary),
                   ),
                   onTap: () async {
                     if (isLocked) {
@@ -152,6 +150,9 @@ class DeploymentModeSection extends ConsumerWidget {
                         SnackBar(
                           content: Text(
                             'クラウドDB自動同期は Pro プランで利用可能です（下の開発用トグルで試せます）',
+                            style: typo.bodySmall.copyWith(
+                              color: palette.onPrimary,
+                            ),
                           ),
                           backgroundColor: palette.primary,
                         ),
@@ -167,25 +168,25 @@ class DeploymentModeSection extends ConsumerWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '🛠️【開発検証用】契約プラン状態',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.bold,
-                        color: palette.textPrimary,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '🛠️【開発検証用】契約プラン状態',
+                        style: typo.bodySmall.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: palette.textPrimary,
+                        ),
                       ),
-                    ),
-                    Text(
-                      '現在: ${deployment.subscriptionPlan.label}',
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        color: palette.textSecondary,
+                      Text(
+                        '現在: ${deployment.subscriptionPlan.label}',
+                        style: typo.caption.copyWith(
+                          color: palette.textSecondary,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
                 Switch.adaptive(
                   value: deployment.subscriptionPlan.isPro,
