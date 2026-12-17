@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/models/base_record.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
@@ -268,9 +269,8 @@ final isCorporateBusinessModeProvider = Provider<bool>((ref) {
 final fiscalYearLedgerEntriesProvider = Provider<List<LedgerEntry>>((ref) {
   final service = ref.watch(ledgerSynthesisServiceProvider);
   final fiscalYear = ref.watch(selectedAccountingFiscalYearProvider);
-  final endMonth = ref.watch(
-    settingsProvider.select((s) => s.effectiveFiscalEndMonth),
-  );
+  final appSettings = ref.watch(settingsProvider);
+  final endMonth = appSettings.effectiveFiscalEndMonth;
   final bounds = FiscalYearHelper.getRangeBounds(
     fiscalYear: fiscalYear,
     fiscalEndMonth: endMonth,
@@ -285,6 +285,10 @@ final fiscalYearLedgerEntriesProvider = Provider<List<LedgerEntry>>((ref) {
   final manuals = ref.watch(manualJournalListProvider);
   final isTaxExcluded = ref.watch(effectiveIsTaxExcludedProvider);
   final isCorporate = ref.watch(isCorporateBusinessModeProvider);
+  final officerIds = appSettings.members
+      .where((m) => m.role == UserRole.admin)
+      .map((m) => m.userId)
+      .toSet();
 
   return service.synthesizeEntries(
     salesRecords: sales,
@@ -294,6 +298,7 @@ final fiscalYearLedgerEntriesProvider = Provider<List<LedgerEntry>>((ref) {
     manualJournals: manuals,
     isTaxExcluded: isTaxExcluded,
     isCorporate: isCorporate,
+    officerUserIds: officerIds,
     periodStart: bounds.start,
     periodEnd: bounds.end,
   );
@@ -323,9 +328,8 @@ final fiscalYearFinancialStatementsProvider = Provider<FinancialStatements>((
 final preTaxFinancialStatementsByYearProvider =
     Provider.family<FinancialStatements, int>((ref, fiscalYear) {
       final service = ref.watch(ledgerSynthesisServiceProvider);
-      final endMonth = ref.watch(
-        settingsProvider.select((s) => s.effectiveFiscalEndMonth),
-      );
+      final appSettings = ref.watch(settingsProvider);
+      final endMonth = appSettings.effectiveFiscalEndMonth;
       final bounds = FiscalYearHelper.getRangeBounds(
         fiscalYear: fiscalYear,
         fiscalEndMonth: endMonth,
@@ -341,6 +345,10 @@ final preTaxFinancialStatementsByYearProvider =
       final isCorporate = ref.watch(isCorporateBusinessModeProvider);
       final accSettings = ref.watch(accountingSettingsProvider);
       final opening = accSettings.getOpeningBalanceForYear(fiscalYear);
+      final officerIds = appSettings.members
+          .where((m) => m.role == UserRole.admin)
+          .map((m) => m.userId)
+          .toSet();
 
       final preTaxEntries = service.synthesizeEntries(
         salesRecords: sales,
@@ -350,6 +358,7 @@ final preTaxFinancialStatementsByYearProvider =
         manualJournals: manuals,
         isTaxExcluded: isTaxExcluded,
         isCorporate: isCorporate,
+        officerUserIds: officerIds,
         periodStart: bounds.start,
         periodEnd: bounds.end,
       );

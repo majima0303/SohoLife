@@ -15,10 +15,11 @@ class LedgerSynthesisService {
     required List<SalesRecord> salesRecords,
     required List<ExpenseRecord> expenseRecords,
     required List<PayrollRecord> payrollRecords,
-    List<TaxPaymentRecord> taxRecords = const [],
+    List<TaxPaymentRecord> taxRecords = const <TaxPaymentRecord>[],
     required List<ManualJournalEntry> manualJournals,
     required bool isTaxExcluded,
     required bool isCorporate,
+    Set<String> officerUserIds = const <String>{},
     DateTime? periodStart,
     DateTime? periodEnd,
   }) {
@@ -81,7 +82,6 @@ class LedgerSynthesisService {
           ),
         );
       }
-
       // 【仕訳② 現金主義】着金履歴ごとに合成
       double cumulativeSettled = 0.0;
       for (final p in s.paymentHistory) {
@@ -184,7 +184,6 @@ class LedgerSynthesisService {
           );
         }
       }
-
       // 外貨（USD）着金時の為替差損益
       if (s.exchangeGainLoss != 0) {
         final fxDate = s.actualPayDate ?? invDate;
@@ -315,7 +314,6 @@ class LedgerSynthesisService {
         );
       }
     }
-
     // 2. 経費・定額固定費モジュール (`vault_expenses`) の仕訳合成（本登録確定 approved のみ）
     final ownerLiabilityAccount = isCorporate ? '役員借入金' : '事業主借';
     for (final e in expenseRecords) {
@@ -378,24 +376,31 @@ class LedgerSynthesisService {
       }
     }
 
-    // 3. 給与モジュール (`vault_payroll`) の仕訳合成（法人モードかつ支払完了 paid のみ）
-    final salaryExpenseAccount = isCorporate ? '役員報酬' : '給料手当';
+    // 3. 給与・賞与モジュール (`vault_payroll`) の仕訳合成（法人モードかつ支払完了 paid のみ）
     if (isCorporate) {
       for (final p in payrollRecords) {
         if (p.isDeleted) continue;
         if (p.payrollStatus != PayrollStatus.paid) continue;
+
+        final isOfficer =
+            officerUserIds.isEmpty || officerUserIds.contains(p.userId);
+        final expenseAccount = p.isBonus
+            ? (isOfficer ? '役員賞与' : '賞与手当')
+            : (isOfficer ? '役員報酬' : '給料手当');
+        final entryLabel = p.isBonus
+            ? '${p.effectiveTitle} (${p.monthKey}支給)'
+            : '${p.monthKey}分';
 
         if (p.grossPay > 0) {
           entries.add(
             LedgerEntry(
               id: '${p.id}-gross',
               date: p.scheduledPayDate,
-              debitAccount: salaryExpenseAccount,
+              debitAccount: expenseAccount,
               debitAmount: p.grossPay,
               creditAccount: '普通預金',
               creditAmount: p.grossPay,
-              description:
-                  '${p.monthKey}分 $salaryExpenseAccount (${p.displayCode})',
+              description: '$entryLabel $expenseAccount (${p.displayCode})',
               taxCategory: '対象外',
               sourceModule: 'payroll',
             ),
@@ -411,14 +416,15 @@ class LedgerSynthesisService {
               debitAmount: p.totalDeductions,
               creditAccount: '預り金',
               creditAmount: p.totalDeductions,
-              description: '${p.monthKey}分 給与天引預り金(社保/税) (${p.displayCode})',
+              description:
+                  '$entryLabel ${p.isBonus ? "賞与" : "給与"}天引預り金(社保/税) (${p.displayCode})',
               taxCategory: '対象外',
               sourceModule: 'payroll',
             ),
           );
         }
 
-        if (p.reimbursedExpenseTotal > 0) {
+        if (!p.isBonus && p.reimbursedExpenseTotal > 0) {
           entries.add(
             LedgerEntry(
               id: '${p.id}-reimburse',
@@ -443,7 +449,7 @@ class LedgerSynthesisService {
               debitAmount: p.yearEndTaxAdjustment,
               creditAccount: '普通預金',
               creditAmount: p.yearEndTaxAdjustment,
-              description: '${p.monthKey}分 年末調整還付金支給 (${p.displayCode})',
+              description: '$entryLabel 年末調整還付金支給 (${p.displayCode})',
               taxCategory: '対象外',
               sourceModule: 'payroll',
             ),
@@ -458,7 +464,7 @@ class LedgerSynthesisService {
               debitAmount: collectAmt,
               creditAccount: '預り金',
               creditAmount: collectAmt,
-              description: '${p.monthKey}分 年末調整追加徴収 (${p.displayCode})',
+              description: '$entryLabel 年末調整追加徴収 (${p.displayCode})',
               taxCategory: '対象外',
               sourceModule: 'payroll',
             ),
@@ -466,7 +472,6 @@ class LedgerSynthesisService {
         }
       }
     }
-
     // 4. 納税モジュール (`vault_tax_payment`) の2段階複式簿記仕訳合成
     for (final t in taxRecords) {
       if (t.isDeleted || !t.isApplicable) continue;
@@ -579,7 +584,6 @@ class LedgerSynthesisService {
         );
       }
     }
-
     // 5. 特例ダイレクト仕訳 (`ManualJournalEntry`) の合成
     for (final m in manualJournals) {
       if (m.isDeleted) continue;
@@ -793,6 +797,8 @@ class LedgerSynthesisService {
           break;
         case '役員報酬':
         case '給料手当':
+        case '役員賞与':
+        case '賞与手当':
           payrollTotal += delta;
           break;
         case '受取利息':

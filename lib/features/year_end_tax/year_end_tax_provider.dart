@@ -95,7 +95,7 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
     syncCurrentYearWithPayroll();
   }
 
-  /// 該当年の給与実績（vault_payroll）と設定（AppSettings）を自動集計・再計算
+  /// 該当年の給与・賞与実績（vault_payroll）と設定（AppSettings）を自動集計・再計算
   /// - 自動ロード/閲覧時（isUserTriggered == false）は `updatedAt` を進めない
   /// - ユーザーが手動同期ボタンを押した時（isUserTriggered == true）のみ `updatedAt = DateTime.now()` を更新
   Future<void> syncCurrentYearWithPayroll({
@@ -361,8 +361,7 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
     return null;
   }
 
-  /// 【集計バグ修正】対象ユーザーID（p.userId == userId）と一致する給与明細のみ抽出
-  /// 【集計バグ修正】対象ユーザーID（p.userId == userId）と一致する給与明細のみ抽出
+  /// 対象ユーザーIDと暦年（1〜12月）が一致するすべての給与・賞与明細を抽出
   List<PayrollRecord> _getYearlyPayrolls(
     int year,
     String userId, [
@@ -386,7 +385,10 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
     String userId,
   ) {
     for (final p in list) {
-      if (!p.isDeleted && p.userId == userId && p.monthKey == monthKey) {
+      if (!p.isDeleted &&
+          !p.isBonus &&
+          p.userId == userId &&
+          p.monthKey == monthKey) {
         return p;
       }
     }

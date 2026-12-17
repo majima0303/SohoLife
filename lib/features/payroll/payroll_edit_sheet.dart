@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/features/payroll/payroll_edit_sheet.dart (1/2)
-// ==========================================
 import 'dart:ui';
 
 import 'package:flutter/cupertino.dart';
@@ -27,7 +24,7 @@ import 'payroll_model.dart';
 import 'payroll_pdf_generator.dart';
 import 'payroll_provider.dart';
 
-/// 🛠️ 給与入力・確定専用ボトムシート (`PayrollEditSheet` - spec_payroll-v7.md 準拠)
+/// 🛠️ 給与・賞与入力・確定専用ボトムシート (`PayrollEditSheet` - spec_payroll-v7.md 準拠)
 class PayrollEditSheet extends ConsumerStatefulWidget {
   final String recordId;
   final List<int> closedFiscalYears;
@@ -36,7 +33,7 @@ class PayrollEditSheet extends ConsumerStatefulWidget {
   const PayrollEditSheet({
     super.key,
     required this.recordId,
-    this.closedFiscalYears = const [],
+    this.closedFiscalYears = const <int>[],
     this.fiscalEndMonth = 3,
   });
 
@@ -45,9 +42,17 @@ class PayrollEditSheet extends ConsumerStatefulWidget {
 }
 
 class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
+  static const List<String> _bonusPresets = <String>[
+    '夏季賞与',
+    '冬季賞与',
+    '決算賞与',
+    '特別賞与',
+  ];
+
   bool _initialized = false;
   bool _applyToFuturePlanned = false;
 
+  late final TextEditingController _bonusTitleCtrl;
   late final TextEditingController _baseSalaryCtrl;
   late final TextEditingController _overtimeCtrl;
   late final TextEditingController _allowancesCtrl;
@@ -64,6 +69,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
   @override
   void initState() {
     super.initState();
+    _bonusTitleCtrl = TextEditingController();
     _baseSalaryCtrl = TextEditingController();
     _overtimeCtrl = TextEditingController();
     _allowancesCtrl = TextEditingController();
@@ -80,6 +86,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
 
   void _initFromRecord(PayrollRecord rec) {
     if (_initialized) return;
+    _bonusTitleCtrl.text = rec.bonusTitle ?? '';
     _baseSalaryCtrl.text = CurrencyFormatter.format(rec.baseSalary);
     _overtimeCtrl.text = CurrencyFormatter.format(rec.overtimePay);
     _allowancesCtrl.text = CurrencyFormatter.format(rec.allowances);
@@ -97,6 +104,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
 
   @override
   void dispose() {
+    _bonusTitleCtrl.dispose();
     _baseSalaryCtrl.dispose();
     _overtimeCtrl.dispose();
     _allowancesCtrl.dispose();
@@ -115,21 +123,37 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
   void _recalculateIncomeTax(
     PayrollRecord rec,
     int dependentsCount,
-    bool useAutoIncomeTax,
-  ) {
+    bool useAutoIncomeTax, {
+    double? prevMonthAfterSocialIns,
+  }) {
     if (!useAutoIncomeTax) {
       setState(() {});
       return;
     }
-    final gross =
-        CurrencyFormatter.parse(_baseSalaryCtrl.text) +
-        CurrencyFormatter.parse(_overtimeCtrl.text) +
-        CurrencyFormatter.parse(_allowancesCtrl.text);
     final socialIns =
         CurrencyFormatter.parse(_healthCtrl.text) +
         CurrencyFormatter.parse(_nursingCtrl.text) +
         CurrencyFormatter.parse(_pensionCtrl.text) +
         CurrencyFormatter.parse(_employmentCtrl.text);
+
+    if (rec.isBonus) {
+      final bonusGross = CurrencyFormatter.parse(_baseSalaryCtrl.text);
+      final result = PayrollCalculator.calculateBonusWithholdingIncomeTax(
+        bonusGrossPay: bonusGross,
+        bonusSocialInsuranceTotal: socialIns,
+        prevMonthAfterSocialIns: prevMonthAfterSocialIns ?? 0.0,
+        dependentsCount: dependentsCount,
+      );
+      setState(() {
+        _incomeTaxCtrl.text = CurrencyFormatter.format(result.taxAmount);
+      });
+      return;
+    }
+
+    final gross =
+        CurrencyFormatter.parse(_baseSalaryCtrl.text) +
+        CurrencyFormatter.parse(_overtimeCtrl.text) +
+        CurrencyFormatter.parse(_allowancesCtrl.text);
     final autoTax = PayrollCalculator.calculateWithholdingIncomeTax(
       monthKey: rec.monthKey,
       grossPay: gross,
@@ -142,16 +166,24 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
   }
 
   PayrollRecord _buildDraftRecord(PayrollRecord original) {
+    final isBonus = original.isBonus;
     return original.copyWith(
+      bonusTitle: isBonus
+          ? (_bonusTitleCtrl.text.trim().isEmpty
+                ? '賞与'
+                : _bonusTitleCtrl.text.trim())
+          : original.bonusTitle,
       baseSalary: CurrencyFormatter.parse(_baseSalaryCtrl.text),
-      overtimePay: CurrencyFormatter.parse(_overtimeCtrl.text),
-      allowances: CurrencyFormatter.parse(_allowancesCtrl.text),
+      overtimePay: isBonus ? 0.0 : CurrencyFormatter.parse(_overtimeCtrl.text),
+      allowances: isBonus ? 0.0 : CurrencyFormatter.parse(_allowancesCtrl.text),
       healthInsurance: CurrencyFormatter.parse(_healthCtrl.text),
       nursingCareInsurance: CurrencyFormatter.parse(_nursingCtrl.text),
       welfarePension: CurrencyFormatter.parse(_pensionCtrl.text),
       employmentInsurance: CurrencyFormatter.parse(_employmentCtrl.text),
       incomeTax: CurrencyFormatter.parse(_incomeTaxCtrl.text),
-      residentTax: CurrencyFormatter.parse(_residentTaxCtrl.text),
+      residentTax: isBonus
+          ? 0.0
+          : CurrencyFormatter.parse(_residentTaxCtrl.text),
       otherDeductions: CurrencyFormatter.parse(_otherDeductionCtrl.text),
       yearEndTaxAdjustment: CurrencyFormatter.parse(_yearEndAdjCtrl.text),
       memo: _memoCtrl.text.trim(),
@@ -346,7 +378,9 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
       return const SizedBox.shrink();
     }
     final record = payrollState.records[recordIndex];
+    final isBonus = record.isBonus;
     _initFromRecord(record);
+
     int targetDependentsCount = record.dependentsCountSnapshot;
     for (final m in appSettings.members) {
       if (m.userId == record.userId) {
@@ -354,6 +388,15 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
         break;
       }
     }
+
+    final bonusTaxRef = isBonus
+        ? payrollState.resolveBonusTaxReference(
+            targetUserId: record.userId,
+            scheduledPayDate: record.scheduledPayDate,
+            tenantId: appSettings.tenantId,
+          )
+        : null;
+
     final List<int> effectiveClosedYears = widget.closedFiscalYears.isNotEmpty
         ? widget.closedFiscalYears
         : accSettings.closedFiscalYears;
@@ -371,16 +414,30 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
         !isClosedYear &&
         record.payrollStatus == PayrollStatus.planned;
     final draft = _buildDraftRecord(record);
-    final isExpenseEnabled = appSettings.isModuleEnabled(ModuleType.expense);
+
+    final bonusTaxEstimate = isBonus
+        ? PayrollCalculator.calculateBonusWithholdingIncomeTax(
+            bonusGrossPay: draft.grossPay,
+            bonusSocialInsuranceTotal: draft.totalSocialInsurance,
+            prevMonthAfterSocialIns: bonusTaxRef?.prevNetSalary ?? 0.0,
+            dependentsCount: targetDependentsCount,
+          )
+        : null;
+
+    final isExpenseEnabled =
+        !isBonus && appSettings.isModuleEnabled(ModuleType.expense);
     final expensesMap = isExpenseEnabled
         ? ref.watch(expenseProvider)
         : const <String, ExpenseRecord>{};
-    final linkedExpenses = expensesMap.values
-        .where((e) => !e.isDeleted && e.linkedSalaryId == record.id)
-        .toList();
+    final linkedExpenses = isBonus
+        ? const <ExpenseRecord>[]
+        : expensesMap.values
+              .where((e) => !e.isDeleted && e.linkedSalaryId == record.id)
+              .toList();
     final pendingLinkedExpenses = linkedExpenses
         .where((e) => e.status == ApprovalStatus.pending)
         .toList();
+
     final summaryAndEarningsColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -407,7 +464,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
               _keyValueRow(
                 typo: typo,
                 palette: palette,
-                label: '差引手取支給額（リアルタイム試算）',
+                label: isBonus ? '賞与 差引手取支給額（リアルタイム試算）' : '差引手取支給額（リアルタイム試算）',
                 amount: draft.netPay,
                 isEmphasized: true,
                 valueColor: draft.netPay < 0
@@ -417,8 +474,65 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
             ],
           ),
         ),
+        if (isBonus) ...[
+          const SizedBox(height: 14),
+          _sectionHeader(typo: typo, palette: palette, title: '賞与種別・名称'),
+          _groupedCard(
+            palette: palette,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: _bonusTitleCtrl,
+                  enabled: isEditable,
+                  style: typo.bodyMedium.copyWith(fontWeight: FontWeight.bold),
+                  decoration: InputDecoration(
+                    labelText: '賞与名称（明細書印字タイトル）',
+                    labelStyle: typo.bodySmall.copyWith(
+                      color: palette.textSecondary,
+                    ),
+                    isDense: true,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+                if (isEditable) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: _bonusPresets.map((preset) {
+                      return ActionChip(
+                        backgroundColor: palette.background,
+                        side: BorderSide(color: palette.border),
+                        label: Text(
+                          preset,
+                          style: typo.caption.copyWith(
+                            color: palette.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            _bonusTitleCtrl.text = preset;
+                          });
+                        },
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 14),
-        _sectionHeader(typo: typo, palette: palette, title: '支給の部'),
+        _sectionHeader(
+          typo: typo,
+          palette: palette,
+          title: isBonus ? '賞与支給の部' : '支給の部',
+        ),
         _groupedCard(
           palette: palette,
           child: Column(
@@ -426,44 +540,47 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
               _amountRow(
                 palette: palette,
                 typo: typo,
-                label: '基本給・役員報酬',
+                label: isBonus ? '賞与総支給額' : '基本給・役員報酬',
                 controller: _baseSalaryCtrl,
                 enabled: isEditable,
                 onChanged: () => _recalculateIncomeTax(
                   record,
                   targetDependentsCount,
                   payrollState.settings.useAutoIncomeTax,
+                  prevMonthAfterSocialIns: bonusTaxRef?.prevNetSalary,
                 ),
               ),
-              _amountRow(
-                palette: palette,
-                typo: typo,
-                label: '残業手当（金額直接入力）',
-                controller: _overtimeCtrl,
-                enabled: isEditable,
-                onChanged: () => _recalculateIncomeTax(
-                  record,
-                  targetDependentsCount,
-                  payrollState.settings.useAutoIncomeTax,
+              if (!isBonus) ...[
+                _amountRow(
+                  palette: palette,
+                  typo: typo,
+                  label: '残業手当（金額直接入力）',
+                  controller: _overtimeCtrl,
+                  enabled: isEditable,
+                  onChanged: () => _recalculateIncomeTax(
+                    record,
+                    targetDependentsCount,
+                    payrollState.settings.useAutoIncomeTax,
+                  ),
                 ),
-              ),
-              _amountRow(
-                palette: palette,
-                typo: typo,
-                label: '各種手当',
-                controller: _allowancesCtrl,
-                enabled: isEditable,
-                onChanged: () => _recalculateIncomeTax(
-                  record,
-                  targetDependentsCount,
-                  payrollState.settings.useAutoIncomeTax,
+                _amountRow(
+                  palette: palette,
+                  typo: typo,
+                  label: '各種手当',
+                  controller: _allowancesCtrl,
+                  enabled: isEditable,
+                  onChanged: () => _recalculateIncomeTax(
+                    record,
+                    targetDependentsCount,
+                    payrollState.settings.useAutoIncomeTax,
+                  ),
                 ),
-              ),
+              ],
               Divider(color: palette.border, height: 14),
               _keyValueRow(
                 typo: typo,
                 palette: palette,
-                label: '課税総支給額小計',
+                label: isBonus ? '賞与総支給額小計' : '課税総支給額小計',
                 amount: draft.grossPay,
                 isEmphasized: true,
               ),
@@ -471,19 +588,25 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
           ),
         ),
         const SizedBox(height: 14),
-        _sectionHeader(typo: typo, palette: palette, title: '精算・年末調整・備考'),
+        _sectionHeader(
+          typo: typo,
+          palette: palette,
+          title: isBonus ? '年末調整・備考' : '精算・年末調整・備考',
+        ),
         _groupedCard(
           palette: palette,
           child: Column(
             children: [
-              _keyValueRow(
-                typo: typo,
-                palette: palette,
-                label: '承認済立替経費精算（自動合算）',
-                amount: record.reimbursedExpenseTotal,
-                showPlusSign: true,
-              ),
-              const SizedBox(height: 4),
+              if (!isBonus) ...[
+                _keyValueRow(
+                  typo: typo,
+                  palette: palette,
+                  label: '承認済立替経費精算（自動合算）',
+                  amount: record.reimbursedExpenseTotal,
+                  showPlusSign: true,
+                ),
+                const SizedBox(height: 4),
+              ],
               _amountRow(
                 palette: palette,
                 typo: typo,
@@ -514,6 +637,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
         ),
       ],
     );
+
     final deductionsAndExpensesColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -527,6 +651,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                     record,
                     targetDependentsCount,
                     true,
+                    prevMonthAfterSocialIns: bonusTaxRef?.prevNetSalary,
                   ),
                   child: Text(
                     '[ 源泉税を再計算 ]',
@@ -552,6 +677,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                   record,
                   targetDependentsCount,
                   payrollState.settings.useAutoIncomeTax,
+                  prevMonthAfterSocialIns: bonusTaxRef?.prevNetSalary,
                 ),
               ),
               _amountRow(
@@ -564,6 +690,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                   record,
                   targetDependentsCount,
                   payrollState.settings.useAutoIncomeTax,
+                  prevMonthAfterSocialIns: bonusTaxRef?.prevNetSalary,
                 ),
               ),
               _amountRow(
@@ -576,6 +703,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                   record,
                   targetDependentsCount,
                   payrollState.settings.useAutoIncomeTax,
+                  prevMonthAfterSocialIns: bonusTaxRef?.prevNetSalary,
                 ),
               ),
               _amountRow(
@@ -588,24 +716,50 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                   record,
                   targetDependentsCount,
                   payrollState.settings.useAutoIncomeTax,
+                  prevMonthAfterSocialIns: bonusTaxRef?.prevNetSalary,
                 ),
               ),
               _amountRow(
                 palette: palette,
                 typo: typo,
-                label: '源泉所得税（自動算出/修正可）',
+                label: isBonus ? '賞与源泉所得税（自動算出/修正可）' : '源泉所得税（自動算出/修正可）',
                 controller: _incomeTaxCtrl,
                 enabled: isEditable,
                 onChanged: () => setState(() {}),
               ),
-              _amountRow(
-                palette: palette,
-                typo: typo,
-                label: '住民税',
-                controller: _residentTaxCtrl,
-                enabled: isEditable,
-                onChanged: () => setState(() {}),
-              ),
+              if (isBonus && bonusTaxRef != null && bonusTaxEstimate != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2, bottom: 6),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: palette.background.withValues(alpha: 0.7),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: palette.border),
+                    ),
+                    child: Text(
+                      '算出根拠: ${bonusTaxRef.sourceLabel}\n'
+                      '基準給与(社保控除後): ${CurrencyFormatter.format(bonusTaxRef.prevNetSalary)} ／ 扶養: $targetDependentsCount人 ／ 適用税率: ${(bonusTaxEstimate.taxRate * 100).toStringAsFixed(3)}%',
+                      style: typo.caption.copyWith(
+                        color: palette.textSecondary,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                ),
+              if (!isBonus)
+                _amountRow(
+                  palette: palette,
+                  typo: typo,
+                  label: '住民税',
+                  controller: _residentTaxCtrl,
+                  enabled: isEditable,
+                  onChanged: () => setState(() {}),
+                ),
               _amountRow(
                 palette: palette,
                 typo: typo,
@@ -626,7 +780,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
             ],
           ),
         ),
-        if (linkedExpenses.isNotEmpty) ...[
+        if (!isBonus && linkedExpenses.isNotEmpty) ...[
           const SizedBox(height: 14),
           _sectionHeader(
             typo: typo,
@@ -706,7 +860,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                             onPressed: () async {
                               await notifier.approveLinkedExpenses(
                                 payrollRecordId: record.id,
-                                expenseIds: [exp.id],
+                                expenseIds: <String>[exp.id],
                               );
                             },
                           ),
@@ -740,7 +894,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
             ),
           ),
         ],
-        if (isEditable) ...[
+        if (isEditable && !isBonus) ...[
           const SizedBox(height: 14),
           _groupedCard(
             palette: palette,
@@ -758,7 +912,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                         ),
                       ),
                       Text(
-                        '基本給・手当・社保・税額を翌月以降の計画月へ反映（残業・立替経費は除外）',
+                        '基本給・手当・社保・税額を翌月以降の計画月へ反映（残業・立替経費・賞与は除外）',
                         style: typo.caption.copyWith(
                           color: palette.textSecondary,
                         ),
@@ -777,9 +931,14 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
         ],
       ],
     );
-    // ==========================================
-    // FILE: lib/features/payroll/payroll_edit_sheet.dart (2/2)
-    // ==========================================
+    final sheetTitle = isBonus
+        ? (canEditRole
+              ? '${record.effectiveTitle} 入力・確定'
+              : '${record.effectiveTitle} 明細詳細')
+        : (canEditRole
+              ? '${record.monthKey.replaceAll('-', '年')}月分 給与入力・確定'
+              : '${record.monthKey.replaceAll('-', '年')}月分 給与明細詳細');
+
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
       child: BackdropFilter(
@@ -812,16 +971,14 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                   children: [
                     Expanded(
                       child: Text(
-                        canEditRole
-                            ? '${record.monthKey.replaceAll('-', '年')}月分 給与入力・確定'
-                            : '${record.monthKey.replaceAll('-', '年')}月分 給与明細詳細',
+                        sheetTitle,
                         style: typo.titleMedium.copyWith(
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                     ),
                     IconButton(
-                      tooltip: '給与支払明細書 PDF 出力',
+                      tooltip: isBonus ? '賞与支払明細書 PDF 出力' : '給与支払明細書 PDF 出力',
                       icon: Icon(
                         Icons.picture_as_pdf_outlined,
                         color: palette.primary,
@@ -838,9 +995,12 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                         await Navigator.of(context).push(
                           CupertinoPageRoute<void>(
                             builder: (_) => SohoDocumentPreviewPage(
-                              title:
-                                  '${targetRecord.monthKey.replaceAll('-', '年')}月分 給与支払明細書',
-                              fileName: 'payslip_${targetRecord.monthKey}.pdf',
+                              title: isBonus
+                                  ? '${targetRecord.effectiveTitle} 支払明細書'
+                                  : '${targetRecord.monthKey.replaceAll('-', '年')}月分 給与支払明細書',
+                              fileName: isBonus
+                                  ? 'bonus_${targetRecord.displayCode}.pdf'
+                                  : 'payslip_${targetRecord.monthKey}.pdf',
                               buildPdf: () async => pdfBytes,
                             ),
                           ),
@@ -848,59 +1008,60 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                       },
                     ),
                     if (isEditable) ...[
-                      TextButton.icon(
-                        onPressed: () {
-                          final master = payrollState.getMasterOrDefault(
-                            record.userId,
-                            appSettings.tenantId,
-                          );
-                          setState(() {
-                            _baseSalaryCtrl.text = CurrencyFormatter.format(
-                              master.defaultBaseSalary,
+                      if (!isBonus)
+                        TextButton.icon(
+                          onPressed: () {
+                            final master = payrollState.getMasterOrDefault(
+                              record.userId,
+                              appSettings.tenantId,
                             );
-                            _allowancesCtrl.text = CurrencyFormatter.format(
-                              master.defaultAllowances,
-                            );
-                            _healthCtrl.text = CurrencyFormatter.format(
-                              master.healthInsurance,
-                            );
-                            _nursingCtrl.text = CurrencyFormatter.format(
-                              master.nursingCareInsurance,
-                            );
-                            _pensionCtrl.text = CurrencyFormatter.format(
-                              master.welfarePension,
-                            );
-                            _employmentCtrl.text = CurrencyFormatter.format(
-                              master.employmentInsurance,
-                            );
-                            _residentTaxCtrl.text = CurrencyFormatter.format(
-                              master.getResidentTaxForYearMonth(
-                                record.monthKey,
-                              ),
-                            );
-                          });
-                          if (payrollState.settings.useAutoIncomeTax) {
-                            _recalculateIncomeTax(
-                              record,
-                              targetDependentsCount,
-                              true,
-                            );
-                          }
-                        },
-                        icon: Icon(
-                          Icons.refresh_rounded,
-                          size: 16,
-                          color: palette.primary,
-                        ),
-                        label: Text(
-                          'マスタ読込',
-                          style: typo.bodySmall.copyWith(
+                            setState(() {
+                              _baseSalaryCtrl.text = CurrencyFormatter.format(
+                                master.defaultBaseSalary,
+                              );
+                              _allowancesCtrl.text = CurrencyFormatter.format(
+                                master.defaultAllowances,
+                              );
+                              _healthCtrl.text = CurrencyFormatter.format(
+                                master.healthInsurance,
+                              );
+                              _nursingCtrl.text = CurrencyFormatter.format(
+                                master.nursingCareInsurance,
+                              );
+                              _pensionCtrl.text = CurrencyFormatter.format(
+                                master.welfarePension,
+                              );
+                              _employmentCtrl.text = CurrencyFormatter.format(
+                                master.employmentInsurance,
+                              );
+                              _residentTaxCtrl.text = CurrencyFormatter.format(
+                                master.getResidentTaxForYearMonth(
+                                  record.monthKey,
+                                ),
+                              );
+                            });
+                            if (payrollState.settings.useAutoIncomeTax) {
+                              _recalculateIncomeTax(
+                                record,
+                                targetDependentsCount,
+                                true,
+                              );
+                            }
+                          },
+                          icon: Icon(
+                            Icons.refresh_rounded,
+                            size: 16,
                             color: palette.primary,
                           ),
+                          label: Text(
+                            'マスタ読込',
+                            style: typo.bodySmall.copyWith(
+                              color: palette.primary,
+                            ),
+                          ),
                         ),
-                      ),
                       IconButton(
-                        tooltip: 'この月の明細を削除',
+                        tooltip: isBonus ? 'この賞与明細を削除' : 'この月の明細を削除',
                         icon: Icon(
                           Icons.delete_outline_rounded,
                           color: palette.critical,
@@ -909,10 +1070,12 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                         onPressed: () async {
                           final confirmed = await SohoConfirmDeleteDialog.show(
                             context,
-                            title: '給与明細の削除',
+                            title: isBonus ? '賞与明細の削除' : '給与明細の削除',
                             itemName:
-                                '${record.monthKey.replaceAll('-', '年')}月分 給与明細 (${record.displayCode})',
-                            message: 'この月の給与明細を削除しますか？\n（紐づけ済みの立替経費は未精算に戻ります）',
+                                '${record.effectiveTitle} (${record.displayCode})',
+                            message: isBonus
+                                ? 'この賞与明細を削除しますか？'
+                                : 'この月の給与明細を削除しますか？\n（紐づけ済みの立替経費は未精算に戻ります）',
                           );
                           if (confirmed && context.mounted) {
                             await notifier.deleteRecord(record.id);
@@ -1049,7 +1212,8 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                 }
                 await notifier.saveRecord(
                   draft,
-                  applyToFuturePlannedMonths: _applyToFuturePlanned,
+                  applyToFuturePlannedMonths:
+                      !record.isBonus && _applyToFuturePlanned,
                 );
                 if (context.mounted) Navigator.pop(context);
               },
@@ -1091,7 +1255,8 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                 }
                 await notifier.saveRecord(
                   draft,
-                  applyToFuturePlannedMonths: _applyToFuturePlanned,
+                  applyToFuturePlannedMonths:
+                      !record.isBonus && _applyToFuturePlanned,
                 );
                 final err = await notifier.transitionStatus(
                   recordId: record.id,
@@ -1133,7 +1298,9 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
               ),
               icon: const Icon(Icons.check_circle_rounded, size: 18),
               label: Text(
-                '支払完了を確定する（立替経費一斉消込）',
+                record.isBonus
+                    ? '支払完了を確定する（会計仕訳・源泉徴収へ自動反映）'
+                    : '支払完了を確定する（立替経費一斉消込）',
                 style: typo.bodyMedium.copyWith(
                   color: Colors.white,
                   fontWeight: FontWeight.bold,

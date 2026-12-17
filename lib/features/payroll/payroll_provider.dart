@@ -50,8 +50,8 @@ class PayrollState {
   const PayrollState({
     this.isLoading = true,
     this.settings = const PayrollSettings(),
-    this.masters = const {},
-    this.records = const [],
+    this.masters = const <String, UserPayrollMaster>{},
+    this.records = const <PayrollRecord>[],
   });
 
   PayrollState copyWith({
@@ -68,14 +68,70 @@ class PayrollState {
     );
   }
 
-  /// 指定ユーザー・指定年月 (YYYY-MM) の給与明細を取得 (未作成時は null)
+  /// 指定ユーザー・指定年月 (YYYY-MM) の月次給与明細を取得 (未作成時は null)
   PayrollRecord? findRecord(String targetUserId, String monthKey) {
     for (final r in records) {
-      if (!r.isDeleted && r.userId == targetUserId && r.monthKey == monthKey) {
+      if (!r.isDeleted &&
+          !r.isBonus &&
+          r.userId == targetUserId &&
+          r.monthKey == monthKey) {
         return r;
       }
     }
     return null;
+  }
+
+  /// 指定ユーザー・指定年月 (YYYY-MM) の賞与明細一覧を取得
+  List<PayrollRecord> findBonusRecords(String targetUserId, String monthKey) {
+    return records
+        .where(
+          (r) =>
+              !r.isDeleted &&
+              r.isBonus &&
+              r.userId == targetUserId &&
+              r.monthKey == monthKey,
+        )
+        .toList()
+      ..sort((a, b) => a.scheduledPayDate.compareTo(b.scheduledPayDate));
+  }
+
+  /// 賞与源泉税計算用の「前月給与（社保控除後）」と参照根拠を解決する
+  ({double prevNetSalary, String sourceLabel}) resolveBonusTaxReference({
+    required String targetUserId,
+    required DateTime scheduledPayDate,
+    required String tenantId,
+  }) {
+    final prevDate = DateTime(
+      scheduledPayDate.year,
+      scheduledPayDate.month - 1,
+      1,
+    );
+    final prevMonthKey =
+        '${prevDate.year}-${prevDate.month.toString().padLeft(2, '0')}';
+    final prevRec = findRecord(targetUserId, prevMonthKey);
+
+    if (prevRec != null &&
+        (prevRec.payrollStatus == PayrollStatus.paid ||
+            prevRec.payrollStatus == PayrollStatus.reserved) &&
+        prevRec.grossPay > 0) {
+      final afterSocial = (prevRec.grossPay - prevRec.totalSocialInsurance)
+          .clamp(0.0, double.infinity);
+      return (
+        prevNetSalary: afterSocial,
+        sourceLabel: '前月給与実績（${prevMonthKey.replaceAll('-', '/')}）より自動算出',
+      );
+    }
+
+    final master = getMasterOrDefault(targetUserId, tenantId);
+    final masterGross = master.defaultBaseSalary + master.defaultAllowances;
+    final masterAfterSocial = (masterGross - master.totalSocialInsurance).clamp(
+      0.0,
+      double.infinity,
+    );
+    return (
+      prevNetSalary: masterAfterSocial,
+      sourceLabel: '前月給与実績なしのため給与マスタ基本給より自動算出（手動修正可）',
+    );
   }
 
   /// 指定ユーザーのマスタを取得 (未作成時はデフォルトインスタンスを返す)
@@ -171,6 +227,86 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     await _persist();
   }
 
+  /// 賞与（ボーナス）明細の新規作成（個別作成 or 全有効メンバー一括作成）
+  Future<List<PayrollRecord>> createBonusRecords({
+    required List<String> targetUserIds,
+    required String bonusTitle,
+    required DateTime rawPayDate,
+    double initialGrossAmount = 0.0,
+  }) async {
+    if (targetUserIds.isEmpty) return const <PayrollRecord>[];
+
+    final appSettings = _ref.read(settingsProvider);
+    final resolvedPayDate = state.settings.autoShiftWeekend
+        ? BusinessDayHelper.adjustBackward(rawPayDate)
+        : DateTime(rawPayDate.year, rawPayDate.month, rawPayDate.day);
+
+    if (_isClosedPayDate(resolvedPayDate)) return const <PayrollRecord>[];
+
+    final monthKey =
+        '${resolvedPayDate.year}-${resolvedPayDate.month.toString().padLeft(2, '0')}';
+    final ymCompact =
+        '${resolvedPayDate.year}${resolvedPayDate.month.toString().padLeft(2, '0')}';
+    final codeHead = '${state.settings.bonusPrefix}$ymCompact-';
+
+    final updatedRecords = List<PayrollRecord>.from(state.records);
+    final createdList = <PayrollRecord>[];
+
+    for (final uid in targetUserIds) {
+      final profile = _resolveTargetProfile(uid);
+      final existingCodes = updatedRecords.map((r) => r.displayCode);
+      final nextSeq = RecordHelper.getNextSequenceNumber(
+        existingDisplayCodes: existingCodes,
+        codeHead: codeHead,
+      );
+      final displayCode = '$codeHead${nextSeq.toString().padLeft(4, '0')}';
+
+      double autoTax = 0.0;
+      if (initialGrossAmount > 0 && state.settings.useAutoIncomeTax) {
+        final refInfo = state.resolveBonusTaxReference(
+          targetUserId: uid,
+          scheduledPayDate: resolvedPayDate,
+          tenantId: appSettings.tenantId,
+        );
+        autoTax = PayrollCalculator.calculateBonusWithholdingIncomeTax(
+          bonusGrossPay: initialGrossAmount,
+          bonusSocialInsuranceTotal: 0.0,
+          prevMonthAfterSocialIns: refInfo.prevNetSalary,
+          dependentsCount: profile.dependentsCount,
+        ).taxAmount;
+      }
+
+      final bonusRec = PayrollRecord(
+        id: RecordHelper.generateRecordId('bon'),
+        displayCode: displayCode,
+        tenantId: appSettings.tenantId,
+        userId: uid,
+        createdBy: appSettings.userId,
+        updatedBy: appSettings.userId,
+        recordType: PayrollRecordType.bonus,
+        bonusTitle: bonusTitle.trim().isEmpty ? '賞与' : bonusTitle.trim(),
+        employeeName: profile.employeeName,
+        dependentsCountSnapshot: profile.dependentsCount,
+        monthKey: monthKey,
+        baseSalary: initialGrossAmount,
+        incomeTax: autoTax,
+        scheduledPayDate: resolvedPayDate,
+      );
+
+      updatedRecords.add(bonusRec);
+      createdList.add(bonusRec);
+    }
+
+    if (createdList.isNotEmpty) {
+      updatedRecords.sort(
+        (a, b) => a.scheduledPayDate.compareTo(b.scheduledPayDate),
+      );
+      state = state.copyWith(records: updatedRecords);
+      await _persist();
+    }
+    return createdList;
+  }
+
   /// 指定年度の12ヶ月分の給与明細枠 (`planned`) をマスタから一括生成する
   /// ※すでにレコードが存在する月は上書きせず保護する
   Future<int> generateFiscalYearRecords({
@@ -241,7 +377,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     return created;
   }
 
-  /// 給与明細の保存・更新（任意で未来の未支払月 `planned` への固定項目一括反映も実行）
+  /// 給与・賞与明細の保存・更新（月次給与のみ任意で未来の未支払月 `planned` への固定項目一括反映も実行）
   Future<void> saveRecord(
     PayrollRecord record, {
     bool applyToFuturePlannedMonths = false,
@@ -250,6 +386,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
 
     final appSettings = _ref.read(settingsProvider);
     final profile = _resolveTargetProfile(record.userId);
+    final canCascade = applyToFuturePlannedMonths && !record.isBonus;
 
     final updatedRecords = state.records.map((r) {
       if (r.id == record.id) {
@@ -259,13 +396,14 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
           dependentsCountSnapshot: profile.dependentsCount,
         );
       }
-      if (applyToFuturePlannedMonths &&
+      if (canCascade &&
           !r.isDeleted &&
+          !r.isBonus &&
           r.userId == record.userId &&
           r.monthKey.compareTo(record.monthKey) > 0 &&
           r.payrollStatus == PayrollStatus.planned &&
           !_isClosedPayDate(r.scheduledPayDate)) {
-        // 未来の planned 月には固定項目のみ反映（残業代・立替経費・年調は保護）
+        // 未来の planned 月には固定項目のみ反映（残業代・立替経費・年調・賞与は保護）
         return r.copyWith(
           updatedBy: appSettings.userId,
           employeeName: profile.employeeName,
@@ -293,11 +431,11 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
   Future<String?> transitionStatus({
     required String recordId,
     required PayrollStatus nextStatus,
-    List<int> closedFiscalYears = const [],
+    List<int> closedFiscalYears = const <int>[],
     int fiscalEndMonth = 3,
   }) async {
     final index = state.records.indexWhere((r) => r.id == recordId);
-    if (index == -1) return '対象の給与明細が見つかりません';
+    if (index == -1) return '対象の明細が見つかりません';
     final target = state.records[index];
     final appSettings = _ref.read(settingsProvider);
     final accSettings = _ref.read(accountingSettingsProvider);
@@ -305,6 +443,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
         ? closedFiscalYears
         : accSettings.closedFiscalYears;
     final effectiveFiscalEnd = appSettings.effectiveFiscalEndMonth;
+
     // 1. 過年度ロックガード
     if (BusinessDayHelper.isClosedFiscalYear(
       targetDate: target.scheduledPayDate,
@@ -313,13 +452,14 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     )) {
       return '年度末繰越済みの確定年度のため変更できません';
     }
+
     // 2. planned -> reserved 遷移時の安全ガード
     if (target.payrollStatus == PayrollStatus.planned &&
         nextStatus == PayrollStatus.reserved) {
       if (target.netPay < 0) {
         return '差引手取支給額がマイナスになっているため振込予約へ進めません';
       }
-      if (appSettings.isModuleEnabled(ModuleType.expense)) {
+      if (!target.isBonus && appSettings.isModuleEnabled(ModuleType.expense)) {
         final expenses = _ref.read(expenseProvider);
         final hasPendingExpense = expenses.values.any(
           (e) =>
@@ -332,27 +472,30 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
         }
       }
     }
-    // 3. paid（支払完了）確定時 -> 紐づく立替経費を一斉消込 (settled)
+
+    // 3. paid（支払完了）確定時 -> 月次給与に紐づく立替経費を一斉消込 (settled)
     String? newSettlementId = target.settlementId;
     bool clearSettlementId = false;
     if (nextStatus == PayrollStatus.paid &&
         target.payrollStatus != PayrollStatus.paid) {
-      newSettlementId = RecordHelper.generateRecordId('stl');
-      if (appSettings.isModuleEnabled(ModuleType.expense)) {
-        await _ref
-            .read(expenseProvider.notifier)
-            .completePayrollExpenseSettlement(
-              payrollId: target.id,
-              settlementId: newSettlementId,
-              paidDate: target.scheduledPayDate,
-              operatorUserId: appSettings.userId,
-            );
+      if (!target.isBonus) {
+        newSettlementId = RecordHelper.generateRecordId('stl');
+        if (appSettings.isModuleEnabled(ModuleType.expense)) {
+          await _ref
+              .read(expenseProvider.notifier)
+              .completePayrollExpenseSettlement(
+                payrollId: target.id,
+                settlementId: newSettlementId,
+                paidDate: target.scheduledPayDate,
+                operatorUserId: appSettings.userId,
+              );
+        }
       }
     } else if (target.payrollStatus == PayrollStatus.paid &&
         nextStatus == PayrollStatus.planned) {
       // 4. 当期内の管理者確定解除（ロールバック）-> 経費の消込を一括解除
       clearSettlementId = true;
-      if (appSettings.isModuleEnabled(ModuleType.expense)) {
+      if (!target.isBonus && appSettings.isModuleEnabled(ModuleType.expense)) {
         await _ref
             .read(expenseProvider.notifier)
             .revertPayrollExpenseSettlement(
@@ -361,6 +504,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
             );
       }
     }
+
     final updated = target.copyWith(
       updatedBy: appSettings.userId,
       payrollStatus: nextStatus,
@@ -374,8 +518,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     return null;
   }
 
-  /// 経費モジュールとの双方向紐づけ実行（ケース2・ケース3共通）
-  /// ※1人法人時は即承認（approved）＆合算反映、マルチユーザー時は申請中（pending）
+  /// 経費モジュールとの双方向紐づけ実行（ケース2・ケース3共通・月次給与専用）
   Future<void> linkExpensesToMonth({
     required String targetUserId,
     required String monthKey,
@@ -387,6 +530,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
       targetUserId: targetUserId,
       monthKey: monthKey,
     );
+    if (record.isBonus) return;
     if (_isClosedPayDate(record.scheduledPayDate)) return;
     if (record.payrollStatus != PayrollStatus.planned) return;
     final appSettings = _ref.read(settingsProvider);
@@ -410,7 +554,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
   }
 
   /// 紐づき立替経費の解除（またはマルチユーザー時の個別差し戻し）
-  Future unlinkExpenseFromMonth({
+  Future<void> unlinkExpenseFromMonth({
     required String payrollRecordId,
     required String expenseId,
     bool isRejected = false,
@@ -442,6 +586,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     final index = state.records.indexWhere((r) => r.id == payrollRecordId);
     if (index == -1) return;
     final record = state.records[index];
+    if (record.isBonus) return;
     if (_isClosedPayDate(record.scheduledPayDate)) return;
     if (record.payrollStatus != PayrollStatus.planned) return;
     final appSettings = _ref.read(settingsProvider);
@@ -459,10 +604,11 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
   }
 
   /// 当該給与明細に紐づく経費のうち「承認済 (approved)」のみを再集計し、reimbursedExpenseTotal へ正式反映する
-  Future syncLinkedExpenses(String payrollRecordId) async {
+  Future<void> syncLinkedExpenses(String payrollRecordId) async {
     final index = state.records.indexWhere((r) => r.id == payrollRecordId);
     if (index == -1) return;
     final target = state.records[index];
+    if (target.isBonus) return;
     if (_isClosedPayDate(target.scheduledPayDate)) return;
     final appSettings = _ref.read(settingsProvider);
     if (!appSettings.isModuleEnabled(ModuleType.expense)) return;
@@ -488,14 +634,14 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
   }
 
   /// 計画中（planned）明細の論理削除（SohoConfirmDeleteDialog 承認後に呼び出し）
-  Future deleteRecord(String payrollRecordId) async {
+  Future<bool> deleteRecord(String payrollRecordId) async {
     final index = state.records.indexWhere((r) => r.id == payrollRecordId);
     if (index == -1) return false;
     final target = state.records[index];
     if (_isClosedPayDate(target.scheduledPayDate)) return false;
     if (target.payrollStatus != PayrollStatus.planned) return false;
     final appSettings = _ref.read(settingsProvider);
-    if (appSettings.isModuleEnabled(ModuleType.expense)) {
+    if (!target.isBonus && appSettings.isModuleEnabled(ModuleType.expense)) {
       for (final expId in target.settledExpenseIds) {
         await _ref
             .read(expenseProvider.notifier)
@@ -510,7 +656,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     final deleted = target.copyWith(
       updatedBy: appSettings.userId,
       isDeleted: true,
-      settledExpenseIds: const [],
+      settledExpenseIds: const <String>[],
       reimbursedExpenseTotal: 0.0,
     );
     final updatedRecords = List<PayrollRecord>.from(state.records)
@@ -568,7 +714,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
   }
 
   /// 年末調整モジュールからの源泉徴収過不足額（+還付 / -徴収）を自動反映する
-  Future applyYearEndTaxAdjustment({
+  Future<void> applyYearEndTaxAdjustment({
     required String targetUserId,
     required String monthKey,
     required double adjustmentDelta,
@@ -587,7 +733,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     await saveRecord(updated);
   }
 
-  /// OSローカル通知（ID: 3001 立替経費精算期限 ＆ ID: 3003 支給日超過アラート）の自動同期
+  /// OSローカル通知（ID: 3001 立替経費精算期限 ＆ ID: 3003 支給日超過アラート※月次・賞与共通）の自動同期
   Future<void> syncReminderNotification() async {
     try {
       final appSettings = _ref.read(settingsProvider);
@@ -606,7 +752,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
       final now = DateTime.now();
       final today = DateTime(now.year, now.month, now.day);
 
-      // ── 1. Notification ID: 3003（管理者・経理担当者のみ：支給予定日超過アラート） ──
+      // ── 1. Notification ID: 3003（管理者・経理担当者のみ：支給予定日超過アラート ※月次・賞与対象） ──
       final rule3003 = appSettings.getNotificationRule('3003');
       if (!canManagePayroll || !rule3003.isEnabled) {
         await notificationService.cancelNotification(3003);
@@ -630,7 +776,6 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
         if (unpaidRecords.isEmpty) {
           await notificationService.cancelNotification(3003);
         } else {
-          // 最も支給予定日が早い未支給レコードを基準に翌朝 09:00 をセット
           final earliest = unpaidRecords.first;
           final payDay = DateTime(
             earliest.scheduledPayDate.year,
@@ -655,9 +800,9 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
 
           await notificationService.scheduleNotification(
             id: 3003,
-            title: '【給与未払アラート】支給予定日を超過しています',
+            title: '【給与・賞与未払アラート】支給予定日を超過しています',
             body: overdueCount > 0
-                ? '支給予定日を過ぎても支払完了になっていない給与明細が $overdueCount件 あります。確認してください。'
+                ? '支給予定日を過ぎても支払完了になっていない給与・賞与明細が $overdueCount件 あります。確認してください。'
                 : '支給予定日までに支払完了登録が行われない場合、翌朝に通知されます。',
             scheduledDate: overdueNotifyTime,
           );

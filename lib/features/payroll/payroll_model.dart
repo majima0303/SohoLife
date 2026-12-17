@@ -12,6 +12,23 @@ class PayrollDefaultPresets {
   static const double employmentInsurance = 0.0;
 }
 
+/// 🧾 給与明細レコード区分（月次給与 vs 賞与）
+enum PayrollRecordType {
+  monthly('monthly', '月次給与'),
+  bonus('bonus', '賞与');
+
+  final String code;
+  final String label;
+  const PayrollRecordType(this.code, this.label);
+
+  static PayrollRecordType fromCode(String? code) {
+    return PayrollRecordType.values.firstWhere(
+      (e) => e.code == code,
+      orElse: () => PayrollRecordType.monthly,
+    );
+  }
+}
+
 /// 🗓️ 支給月区分（当月払い vs 翌月払い）
 enum PayrollPayMonthType {
   currentMonth('currentMonth', '当月払い'),
@@ -50,6 +67,7 @@ enum PayrollStatus {
 /// ⚙️ 会社単位の給与共通設定 (`PayrollSettings`)
 class PayrollSettings {
   final String autoPrefix; // 伝票番号プレフィックス (初期値: 'PAY-')
+  final String bonusPrefix; // 賞与伝票プレフィックス (初期値: 'BON-')
   final PayrollPayMonthType payMonthType; // 当月払い / 翌月払い
   final int payDay; // 毎月支給日 (10, 25, 31=末日)
   final bool autoShiftWeekend; // 土日祝の前倒し自動補正フラグ
@@ -57,6 +75,7 @@ class PayrollSettings {
 
   const PayrollSettings({
     this.autoPrefix = 'PAY-',
+    this.bonusPrefix = 'BON-',
     this.payMonthType = PayrollPayMonthType.currentMonth,
     this.payDay = 25,
     this.autoShiftWeekend = true,
@@ -65,6 +84,7 @@ class PayrollSettings {
 
   PayrollSettings copyWith({
     String? autoPrefix,
+    String? bonusPrefix,
     PayrollPayMonthType? payMonthType,
     int? payDay,
     bool? autoShiftWeekend,
@@ -72,6 +92,7 @@ class PayrollSettings {
   }) {
     return PayrollSettings(
       autoPrefix: autoPrefix ?? this.autoPrefix,
+      bonusPrefix: bonusPrefix ?? this.bonusPrefix,
       payMonthType: payMonthType ?? this.payMonthType,
       payDay: payDay ?? this.payDay,
       autoShiftWeekend: autoShiftWeekend ?? this.autoShiftWeekend,
@@ -82,6 +103,7 @@ class PayrollSettings {
   Map<String, dynamic> toJson() {
     return {
       'autoPrefix': autoPrefix,
+      'bonusPrefix': bonusPrefix,
       'payMonthType': payMonthType.code,
       'payDay': payDay,
       'autoShiftWeekend': autoShiftWeekend,
@@ -92,6 +114,7 @@ class PayrollSettings {
   factory PayrollSettings.fromJson(Map<String, dynamic> json) {
     return PayrollSettings(
       autoPrefix: json['autoPrefix'] as String? ?? 'PAY-',
+      bonusPrefix: json['bonusPrefix'] as String? ?? 'BON-',
       payMonthType: PayrollPayMonthType.fromCode(
         json['payMonthType'] as String?,
       ),
@@ -316,7 +339,7 @@ class UserPayrollMaster implements BaseRecord {
   }
 }
 
-/// 👔 月次給与明細レコード (PayrollRecord - BaseRecord V3 準拠)
+/// 👔 月次給与・賞与明細レコード (PayrollRecord - BaseRecord V3 準拠)
 class PayrollRecord implements BaseRecord {
   @override
   final String id;
@@ -340,20 +363,22 @@ class PayrollRecord implements BaseRecord {
   final int version;
   @override
   final bool isDeleted;
+  final PayrollRecordType recordType; // monthly(月次給与) / bonus(賞与)
+  final String? bonusTitle; // 賞与名称（例: 夏季賞与 / 冬季賞与 / 決算賞与）
   final String employeeName;
   final int dependentsCountSnapshot;
   final String monthKey; // 'YYYY-MM'
-  final double baseSalary;
-  final double overtimePay;
-  final double allowances;
+  final double baseSalary; // 月次: 基本給・役員報酬 / 賞与: 賞与支給額
+  final double overtimePay; // 月次のみ（賞与時は0）
+  final double allowances; // 月次のみ（賞与時は0）
   final double healthInsurance;
   final double nursingCareInsurance;
   final double welfarePension;
   final double employmentInsurance;
   final double incomeTax;
-  final double residentTax;
+  final double residentTax; // 賞与時は常に 0.0 固定
   final double otherDeductions;
-  final double reimbursedExpenseTotal;
+  final double reimbursedExpenseTotal; // 賞与時は常に 0.0 固定
   final List settledExpenseIds;
   final double yearEndTaxAdjustment;
   final DateTime scheduledPayDate;
@@ -372,29 +397,50 @@ class PayrollRecord implements BaseRecord {
     DateTime? updatedAt,
     this.version = 1,
     this.isDeleted = false,
+    this.recordType = PayrollRecordType.monthly,
+    this.bonusTitle,
     this.employeeName = '',
     this.dependentsCountSnapshot = 0,
     required this.monthKey,
     this.baseSalary = 0.0,
-    this.overtimePay = 0.0,
-    this.allowances = 0.0,
+    double overtimePay = 0.0,
+    double allowances = 0.0,
     this.healthInsurance = 0.0,
     this.nursingCareInsurance = 0.0,
     this.welfarePension = 0.0,
     this.employmentInsurance = 0.0,
     this.incomeTax = 0.0,
-    this.residentTax = 0.0,
+    double residentTax = 0.0,
     this.otherDeductions = 0.0,
-    this.reimbursedExpenseTotal = 0.0,
+    double reimbursedExpenseTotal = 0.0,
     List? settledExpenseIds,
     this.yearEndTaxAdjustment = 0.0,
     required this.scheduledPayDate,
     this.payrollStatus = PayrollStatus.planned,
     this.settlementId,
     this.memo,
-  }) : createdAt = createdAt ?? DateTime.now(),
+  }) : overtimePay = recordType == PayrollRecordType.bonus ? 0.0 : overtimePay,
+       allowances = recordType == PayrollRecordType.bonus ? 0.0 : allowances,
+       residentTax = recordType == PayrollRecordType.bonus ? 0.0 : residentTax,
+       reimbursedExpenseTotal = recordType == PayrollRecordType.bonus
+           ? 0.0
+           : reimbursedExpenseTotal,
+       createdAt = createdAt ?? DateTime.now(),
        updatedAt = updatedAt ?? DateTime.now(),
-       settledExpenseIds = List.unmodifiable(settledExpenseIds ?? const []);
+       settledExpenseIds = List.unmodifiable(
+         recordType == PayrollRecordType.bonus
+             ? const []
+             : (settledExpenseIds ?? const []),
+       );
+  bool get isBonus => recordType == PayrollRecordType.bonus;
+  String get effectiveTitle {
+    if (!isBonus) {
+      return '${monthKey.replaceAll('-', '年')}月分 給与・役員報酬';
+    }
+    final title = (bonusTitle ?? '').trim();
+    return title.isNotEmpty ? title : '賞与（ボーナス）';
+  }
+
   double get grossPay => baseSalary + overtimePay + allowances;
   double get totalSocialInsurance =>
       healthInsurance +
@@ -415,8 +461,11 @@ class PayrollRecord implements BaseRecord {
     DateTime? updatedAt,
     int? version,
     bool? isDeleted,
+    PayrollRecordType? recordType,
+    String? bonusTitle,
     String? employeeName,
     int? dependentsCountSnapshot,
+    String? monthKey,
     double? baseSalary,
     double? overtimePay,
     double? allowances,
@@ -436,6 +485,7 @@ class PayrollRecord implements BaseRecord {
     bool clearSettlementId = false,
     String? memo,
   }) {
+    final nextType = recordType ?? this.recordType;
     return PayrollRecord(
       id: id,
       displayCode: displayCode ?? this.displayCode,
@@ -448,23 +498,34 @@ class PayrollRecord implements BaseRecord {
       updatedAt: updatedAt ?? DateTime.now(),
       version: version ?? (this.version + 1),
       isDeleted: isDeleted ?? this.isDeleted,
+      recordType: nextType,
+      bonusTitle: bonusTitle ?? this.bonusTitle,
       employeeName: employeeName ?? this.employeeName,
       dependentsCountSnapshot:
           dependentsCountSnapshot ?? this.dependentsCountSnapshot,
-      monthKey: monthKey,
+      monthKey: monthKey ?? this.monthKey,
       baseSalary: baseSalary ?? this.baseSalary,
-      overtimePay: overtimePay ?? this.overtimePay,
-      allowances: allowances ?? this.allowances,
+      overtimePay: nextType == PayrollRecordType.bonus
+          ? 0.0
+          : (overtimePay ?? this.overtimePay),
+      allowances: nextType == PayrollRecordType.bonus
+          ? 0.0
+          : (allowances ?? this.allowances),
       healthInsurance: healthInsurance ?? this.healthInsurance,
       nursingCareInsurance: nursingCareInsurance ?? this.nursingCareInsurance,
       welfarePension: welfarePension ?? this.welfarePension,
       employmentInsurance: employmentInsurance ?? this.employmentInsurance,
       incomeTax: incomeTax ?? this.incomeTax,
-      residentTax: residentTax ?? this.residentTax,
+      residentTax: nextType == PayrollRecordType.bonus
+          ? 0.0
+          : (residentTax ?? this.residentTax),
       otherDeductions: otherDeductions ?? this.otherDeductions,
-      reimbursedExpenseTotal:
-          reimbursedExpenseTotal ?? this.reimbursedExpenseTotal,
-      settledExpenseIds: settledExpenseIds ?? this.settledExpenseIds,
+      reimbursedExpenseTotal: nextType == PayrollRecordType.bonus
+          ? 0.0
+          : (reimbursedExpenseTotal ?? this.reimbursedExpenseTotal),
+      settledExpenseIds: nextType == PayrollRecordType.bonus
+          ? const []
+          : (settledExpenseIds ?? this.settledExpenseIds),
       yearEndTaxAdjustment: yearEndTaxAdjustment ?? this.yearEndTaxAdjustment,
       scheduledPayDate: scheduledPayDate ?? this.scheduledPayDate,
       payrollStatus: payrollStatus ?? this.payrollStatus,
@@ -488,6 +549,8 @@ class PayrollRecord implements BaseRecord {
       'updatedAt': updatedAt.toIso8601String(),
       'version': version,
       'isDeleted': isDeleted,
+      'recordType': recordType.code,
+      'bonusTitle': bonusTitle,
       'employeeName': employeeName,
       'dependentsCountSnapshot': dependentsCountSnapshot,
       'monthKey': monthKey,
@@ -524,6 +587,8 @@ class PayrollRecord implements BaseRecord {
       updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? ''),
       version: (json['version'] as num?)?.toInt() ?? 1,
       isDeleted: json['isDeleted'] as bool? ?? false,
+      recordType: PayrollRecordType.fromCode(json['recordType'] as String?),
+      bonusTitle: json['bonusTitle'] as String?,
       employeeName: json['employeeName'] as String? ?? '',
       dependentsCountSnapshot:
           (json['dependentsCountSnapshot'] as num?)?.toInt() ?? 0,

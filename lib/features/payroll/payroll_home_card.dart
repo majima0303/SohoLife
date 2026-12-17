@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/features/payroll/payroll_card.dart (1/3)
-// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,7 +18,7 @@ import 'payroll_edit_sheet.dart';
 import 'payroll_model.dart';
 import 'payroll_provider.dart';
 
-/// 👔 給与管理 コックピットホームカード (`PayrollHomeCard` - spec_payroll-v7.md 準拠)
+/// 👔 給与・賞与管理 コックピットホームカード (`PayrollHomeCard` - spec_payroll-v7.md 準拠)
 class PayrollHomeCard extends ConsumerWidget {
   const PayrollHomeCard({super.key});
 
@@ -43,19 +40,23 @@ class PayrollHomeCard extends ConsumerWidget {
     final currentMonthKey =
         '${now.year}-${now.month.toString().padLeft(2, '0')}';
 
-    // 当月の給与明細（未生成時は null）
+    // 当月の月次給与明細（未生成時は null）＆ 当月の賞与明細一覧
     final currentRecord = payrollState.findRecord(
       appSettings.userId,
       currentMonthKey,
     );
+    final currentBonusRecords = payrollState.findBonusRecords(
+      appSettings.userId,
+      currentMonthKey,
+    );
 
-    // 表示用の差引手取額・支払予定日・ステータス
-    final double displayNetPay;
+    // 表示用の月次差引手取額・支払予定日・ステータス
+    final double monthlyNetPay;
     final DateTime displayPayDate;
     final PayrollStatus displayStatus;
 
     if (currentRecord != null) {
-      displayNetPay = currentRecord.netPay;
+      monthlyNetPay = currentRecord.netPay;
       displayPayDate = currentRecord.scheduledPayDate;
       displayStatus = currentRecord.payrollStatus;
     } else {
@@ -72,7 +73,7 @@ class PayrollHomeCard extends ConsumerWidget {
               dependentsCount: appSettings.dependentsCount,
             )
           : master.defaultIncomeTax;
-      displayNetPay =
+      monthlyNetPay =
           gross -
           master.totalSocialInsurance -
           tax -
@@ -85,12 +86,18 @@ class PayrollHomeCard extends ConsumerWidget {
       displayStatus = PayrollStatus.planned;
     }
 
+    final double currentBonusNetSum = currentBonusRecords.fold<double>(
+      0.0,
+      (sum, b) => sum + b.netPay,
+    );
+    final double displayNetPay = monthlyNetPay + currentBonusNetSum;
+
     // 未完了タスク判定（7営業日前リマインド到来 / 支払日到来未確定 / 承認待ち立替経費あり）
     final canEdit =
         appSettings.userRole == UserRole.admin ||
         appSettings.userRole == UserRole.accountant;
 
-    // 管理者・経理担当者のみ：全有効メンバーの支給予定日超過（未支給）レコードを抽出
+    // 管理者・経理担当者のみ：全有効メンバーの支給予定日超過（未支給）レコードを抽出（月次・賞与共通）
     final today = DateTime(now.year, now.month, now.day);
     final activeUserIds =
         appSettings.members
@@ -98,9 +105,7 @@ class PayrollHomeCard extends ConsumerWidget {
             .map((m) => m.userId)
             .toSet()
           ..add(appSettings.userId);
-    // ==========================================
-    // FILE: lib/features/payroll/payroll_card.dart (2/3)
-    // ==========================================
+
     final overdueRecords = canEdit
         ? payrollState.records.where((r) {
             if (r.isDeleted) return false;
@@ -144,7 +149,7 @@ class PayrollHomeCard extends ConsumerWidget {
     String? pendingMessage;
     if (overdueRecords.isNotEmpty) {
       pendingMessage =
-          '支給予定日を超過している未支給給与が ${overdueRecords.length}件 あります。支払完了登録を行ってください。';
+          '支給予定日を超過している未支給の給与・賞与が ${overdueRecords.length}件 あります。支払完了登録を行ってください。';
     } else if (pendingExpenseCount > 0) {
       pendingMessage = '承認待ちの立替経費精算（$pendingExpenseCount件）があります。';
     } else if (isPastRemind) {
@@ -153,7 +158,7 @@ class PayrollHomeCard extends ConsumerWidget {
 
     return CockpitModuleCard(
       title: '給与・報酬',
-      summaryLabel: '今月支給額',
+      summaryLabel: currentBonusRecords.isNotEmpty ? '今月支給計(賞与含)' : '今月支給額',
       mainSummary: CurrencyFormatter.format(displayNetPay),
       icon: Container(
         padding: const EdgeInsets.all(6),
@@ -208,9 +213,6 @@ class PayrollHomeCard extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 10),
-          // ==========================================
-          // FILE: lib/features/payroll/payroll_card.dart (3/3)
-          // ==========================================
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
@@ -222,7 +224,7 @@ class PayrollHomeCard extends ConsumerWidget {
               children: [
                 SohoKeyValueRow(
                   palette: palette,
-                  label: '課税総支給額',
+                  label: '課税総支給額（月次）',
                   amount:
                       currentRecord?.grossPay ??
                       (payrollState
@@ -257,6 +259,17 @@ class PayrollHomeCard extends ConsumerWidget {
                     amount: currentRecord.yearEndTaxAdjustment,
                     showPlusSign: true,
                   ),
+                if (currentBonusRecords.isNotEmpty) ...[
+                  Divider(color: palette.border, height: 12),
+                  ...currentBonusRecords.map(
+                    (b) => SohoKeyValueRow(
+                      palette: palette,
+                      label: '【賞与】${b.effectiveTitle}（手取）',
+                      amount: b.netPay,
+                      showPlusSign: true,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
