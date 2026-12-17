@@ -4,16 +4,23 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
-/// ストレージ保存先モード（端末ローカル / 個人クラウドドライブ指定フォルダ）
+/// 🗄️ データ保存先・同期モード（第3階層 端末ローカル設定）
 enum StorageLocationMode {
-  local('local', '端末ローカル保存'),
-  cloudDrive('cloudDrive', 'クラウドドライブ同期');
+  local('local', '① 1人1端末（ローカル完結）', '端末内にのみ保存。シンプル運用向け'),
+  cloudDrive(
+    'cloudDrive',
+    '②-1 1人複数端末（ドライブ連携）',
+    'iCloud / Google Drive等で統合JSON手動連携',
+  ),
+  cloudDb('cloudDb', '②-2 / ③ クラウドDB（自動同期）', '複数端末・チームでのリアルタイム自動同期');
 
   final String code;
   final String label;
-  const StorageLocationMode(this.code, this.label);
+  final String description;
 
-  factory StorageLocationMode.fromCode(String? code) {
+  const StorageLocationMode(this.code, this.label, this.description);
+
+  static StorageLocationMode fromCode(String? code) {
     return StorageLocationMode.values.firstWhere(
       (e) => e.code == code,
       orElse: () => StorageLocationMode.local,
@@ -21,43 +28,110 @@ enum StorageLocationMode {
   }
 }
 
-/// 端末固有ストレージ設定モデル（クラウド同期・JSONバックアップ対象外）
+/// 💳 契約プラン区分（IAP・Stripe・開発用トグル共通抽象化）
+enum SubscriptionPlan {
+  free('free', 'Free プラン（無料）'),
+  pro('pro', 'Pro プラン（有料・クラウドDB対応）');
+
+  final String code;
+  final String label;
+
+  const SubscriptionPlan(this.code, this.label);
+
+  bool get isPro => this == SubscriptionPlan.pro;
+
+  static SubscriptionPlan fromCode(String? code) {
+    return SubscriptionPlan.values.firstWhere(
+      (e) => e.code == code,
+      orElse: () => SubscriptionPlan.free,
+    );
+  }
+}
+
+/// 📱 端末ローカル設定モデル（クラウド同期・統合JSONバックアップ対象外）
 class LocalDeviceConfig {
   final String geminiApiKey;
+  final SubscriptionPlan subscriptionPlan;
   final StorageLocationMode storageMode;
   final String cloudDriveDirectoryPath;
+  final DateTime? lastImportedAt;
+  final DateTime? lastImportedFileExportedAt;
+  final DateTime? lastExportedAt;
+  final DateTime? lastCloudDbSyncedAt;
 
   const LocalDeviceConfig({
     this.geminiApiKey = '',
+    this.subscriptionPlan = SubscriptionPlan.free,
     this.storageMode = StorageLocationMode.local,
     this.cloudDriveDirectoryPath = '',
+    this.lastImportedAt,
+    this.lastImportedFileExportedAt,
+    this.lastExportedAt,
+    this.lastCloudDbSyncedAt,
   });
 
+  bool get isProPlan => subscriptionPlan.isPro;
+  bool get isCloudDriveMode => storageMode == StorageLocationMode.cloudDrive;
   bool get isCloudDriveActive =>
       storageMode == StorageLocationMode.cloudDrive &&
       cloudDriveDirectoryPath.trim().isNotEmpty;
+  bool get isCloudDbMode => storageMode == StorageLocationMode.cloudDb;
+
+  DateTime? get lastSyncBoundaryAt {
+    if (lastImportedAt == null) return lastExportedAt;
+    if (lastExportedAt == null) return lastImportedAt;
+    return lastImportedAt!.isAfter(lastExportedAt!)
+        ? lastImportedAt
+        : lastExportedAt;
+  }
+
+  /// ②-1（cloudDrive）モード時のみ、最終同期以降に更新されているか判定
+  bool hasUnsyncedLocalChanges(DateTime latestLocalUpdatedAt) {
+    if (storageMode != StorageLocationMode.cloudDrive) return false;
+    final boundary = lastSyncBoundaryAt;
+    if (boundary == null) return false;
+    return latestLocalUpdatedAt.isAfter(
+      boundary.add(const Duration(seconds: 2)),
+    );
+  }
 
   LocalDeviceConfig copyWith({
     String? geminiApiKey,
+    SubscriptionPlan? subscriptionPlan,
     StorageLocationMode? storageMode,
     String? cloudDriveDirectoryPath,
+    DateTime? lastImportedAt,
+    DateTime? lastImportedFileExportedAt,
+    DateTime? lastExportedAt,
+    DateTime? lastCloudDbSyncedAt,
   }) {
     return LocalDeviceConfig(
       geminiApiKey: geminiApiKey ?? this.geminiApiKey,
+      subscriptionPlan: subscriptionPlan ?? this.subscriptionPlan,
       storageMode: storageMode ?? this.storageMode,
       cloudDriveDirectoryPath:
           cloudDriveDirectoryPath ?? this.cloudDriveDirectoryPath,
+      lastImportedAt: lastImportedAt ?? this.lastImportedAt,
+      lastImportedFileExportedAt:
+          lastImportedFileExportedAt ?? this.lastImportedFileExportedAt,
+      lastExportedAt: lastExportedAt ?? this.lastExportedAt,
+      lastCloudDbSyncedAt: lastCloudDbSyncedAt ?? this.lastCloudDbSyncedAt,
     );
   }
 }
 
 /// 🔐 端末ローカル設定ストレージ (第3階層 LocalDeviceSettings)
-/// 統合JSONバックアップやクラウド同期対象外とし、端末ローカルのみに安全保持する。
 class LocalDeviceSettingsStorage {
   static const String _fileName = 'soho_local_device_settings.json';
   static const String _keyGeminiApiKey = 'gemini_api_key';
-  static const String _keyStorageMode = 'storage_mode';
+  static const String _keySubscriptionPlan = 'subscription_plan';
+  static const String _keyStorageMode = 'storage_location_mode';
   static const String _keyCloudDrivePath = 'cloud_drive_directory_path';
+  static const String _keyLastImportedAt = 'last_imported_at';
+  static const String _keyLastImportedFileExportedAt =
+      'last_imported_file_exported_at';
+  static const String _keyLastExportedAt = 'last_exported_at';
+  static const String _keyLastCloudDbSyncedAt = 'last_cloud_db_synced_at';
 
   Future<File> _getFile() async {
     final dir = await getApplicationDocumentsDirectory();
@@ -82,38 +156,51 @@ class LocalDeviceSettingsStorage {
     await file.writeAsString(jsonEncode(data), flush: true);
   }
 
-  /// 端末固有設定一式の読み込み
+  DateTime? _parseDate(dynamic raw) {
+    if (raw is String && raw.trim().isNotEmpty) {
+      return DateTime.tryParse(raw.trim());
+    }
+    return null;
+  }
+
   Future<LocalDeviceConfig> loadConfig() async {
     final data = await _readAll();
     return LocalDeviceConfig(
       geminiApiKey: (data[_keyGeminiApiKey] as String? ?? '').trim(),
+      subscriptionPlan: SubscriptionPlan.fromCode(
+        data[_keySubscriptionPlan] as String?,
+      ),
       storageMode: StorageLocationMode.fromCode(
         data[_keyStorageMode] as String?,
       ),
       cloudDriveDirectoryPath: (data[_keyCloudDrivePath] as String? ?? '')
           .trim(),
+      lastImportedAt: _parseDate(data[_keyLastImportedAt]),
+      lastImportedFileExportedAt: _parseDate(
+        data[_keyLastImportedFileExportedAt],
+      ),
+      lastExportedAt: _parseDate(data[_keyLastExportedAt]),
+      lastCloudDbSyncedAt: _parseDate(data[_keyLastCloudDbSyncedAt]),
     );
   }
 
-  /// Gemini APIキーの取得
-  Future<String> loadGeminiApiKey() async {
-    final config = await loadConfig();
-    return config.geminiApiKey;
-  }
+  Future<String> loadGeminiApiKey() async => (await loadConfig()).geminiApiKey;
 
-  /// Gemini APIキーの保存
   Future<void> saveGeminiApiKey(String apiKey) async {
     final data = await _readAll();
     final trimmed = apiKey.trim();
-    if (trimmed.isEmpty) {
-      data.remove(_keyGeminiApiKey);
-    } else {
-      data[_keyGeminiApiKey] = trimmed;
-    }
+    trimmed.isEmpty
+        ? data.remove(_keyGeminiApiKey)
+        : data[_keyGeminiApiKey] = trimmed;
     await _writeAll(data);
   }
 
-  /// ストレージ保存先設定の保存
+  Future<void> saveSubscriptionPlan(SubscriptionPlan plan) async {
+    final data = await _readAll();
+    data[_keySubscriptionPlan] = plan.code;
+    await _writeAll(data);
+  }
+
   Future<void> saveStorageLocation({
     required StorageLocationMode mode,
     String? cloudDriveDirectoryPath,
@@ -122,46 +209,72 @@ class LocalDeviceSettingsStorage {
     data[_keyStorageMode] = mode.code;
     if (cloudDriveDirectoryPath != null) {
       final trimmed = cloudDriveDirectoryPath.trim();
-      if (trimmed.isEmpty) {
-        data.remove(_keyCloudDrivePath);
-      } else {
-        data[_keyCloudDrivePath] = trimmed;
-      }
+      trimmed.isEmpty
+          ? data.remove(_keyCloudDrivePath)
+          : data[_keyCloudDrivePath] = trimmed;
     }
     await _writeAll(data);
   }
 
-  /// 端末固有設定をすべて初期化（ファイル削除）
+  Future<void> recordImportHistory({
+    required DateTime importedAt,
+    DateTime? fileExportedAt,
+  }) async {
+    final data = await _readAll();
+    data[_keyLastImportedAt] = importedAt.toIso8601String();
+    if (fileExportedAt != null) {
+      data[_keyLastImportedFileExportedAt] = fileExportedAt.toIso8601String();
+    }
+    await _writeAll(data);
+  }
+
+  Future<void> recordExportHistory({required DateTime exportedAt}) async {
+    final data = await _readAll();
+    data[_keyLastExportedAt] = exportedAt.toIso8601String();
+    await _writeAll(data);
+  }
+
+  Future<void> recordCloudDbSync({required DateTime syncedAt}) async {
+    final data = await _readAll();
+    data[_keyLastCloudDbSyncedAt] = syncedAt.toIso8601String();
+    await _writeAll(data);
+  }
+
   Future<void> clearAll() async {
     try {
       final file = await _getFile();
-      if (await file.exists()) {
-        await file.delete();
-      }
+      if (await file.exists()) await file.delete();
     } catch (_) {}
   }
 }
 
-/// 端末固有設定状態管理 Notifier
 class LocalDeviceConfigNotifier extends StateNotifier<LocalDeviceConfig> {
   final LocalDeviceSettingsStorage _storage;
-
   LocalDeviceConfigNotifier(this._storage) : super(const LocalDeviceConfig()) {
     _init();
   }
 
-  Future<void> _init() async {
-    state = await _storage.loadConfig();
-  }
-
-  Future<void> reload() async {
-    state = await _storage.loadConfig();
-  }
+  Future<void> _init() async => state = await _storage.loadConfig();
+  Future<void> reload() async => state = await _storage.loadConfig();
 
   Future<void> saveApiKey(String apiKey) async {
     final trimmed = apiKey.trim();
     await _storage.saveGeminiApiKey(trimmed);
     state = state.copyWith(geminiApiKey: trimmed);
+  }
+
+  Future<void> updateSubscriptionPlan(SubscriptionPlan plan) async {
+    await _storage.saveSubscriptionPlan(plan);
+    if (plan == SubscriptionPlan.free &&
+        state.storageMode == StorageLocationMode.cloudDb) {
+      await _storage.saveStorageLocation(mode: StorageLocationMode.cloudDrive);
+      state = state.copyWith(
+        subscriptionPlan: plan,
+        storageMode: StorageLocationMode.cloudDrive,
+      );
+      return;
+    }
+    state = state.copyWith(subscriptionPlan: plan);
   }
 
   Future<void> updateStorageLocation({
@@ -179,46 +292,75 @@ class LocalDeviceConfigNotifier extends StateNotifier<LocalDeviceConfig> {
     );
   }
 
-  /// 端末固有設定を工場出荷状態へリセット
+  Future<void> recordImport({
+    required DateTime importedAt,
+    DateTime? fileExportedAt,
+  }) async {
+    await _storage.recordImportHistory(
+      importedAt: importedAt,
+      fileExportedAt: fileExportedAt,
+    );
+    state = state.copyWith(
+      lastImportedAt: importedAt,
+      lastImportedFileExportedAt:
+          fileExportedAt ?? state.lastImportedFileExportedAt,
+    );
+  }
+
+  Future<void> recordExport({required DateTime exportedAt}) async {
+    await _storage.recordExportHistory(exportedAt: exportedAt);
+    state = state.copyWith(lastExportedAt: exportedAt);
+  }
+
+  Future<void> recordCloudDbSync({required DateTime syncedAt}) async {
+    await _storage.recordCloudDbSync(syncedAt: syncedAt);
+    state = state.copyWith(lastCloudDbSyncedAt: syncedAt);
+  }
+
   Future<void> resetAll() async {
     await _storage.clearAll();
     state = const LocalDeviceConfig();
   }
 }
 
-final localDeviceSettingsStorageProvider = Provider<LocalDeviceSettingsStorage>(
-  (ref) {
-    return LocalDeviceSettingsStorage();
-  },
-);
-
-final localDeviceConfigProvider =
-    StateNotifierProvider<LocalDeviceConfigNotifier, LocalDeviceConfig>((ref) {
-      final storage = ref.watch(localDeviceSettingsStorageProvider);
-      return LocalDeviceConfigNotifier(storage);
-    });
-
-/// 既存コード互換用 Notifier（expense_settings_section.dart の .notifier.saveApiKey 互換）
 class GeminiApiKeyNotifier extends StateNotifier<String> {
   final LocalDeviceConfigNotifier _configNotifier;
-
   GeminiApiKeyNotifier(this._configNotifier)
     : super(_configNotifier.state.geminiApiKey) {
     _configNotifier.addListener((cfg) {
-      if (mounted && state != cfg.geminiApiKey) {
-        state = cfg.geminiApiKey;
-      }
+      if (mounted && state != cfg.geminiApiKey) state = cfg.geminiApiKey;
     });
   }
-
   Future<void> saveApiKey(String apiKey) async {
     await _configNotifier.saveApiKey(apiKey);
     state = apiKey.trim();
   }
+
+  bool get hasApiKey => state.isNotEmpty;
 }
 
+final localDeviceSettingsStorageProvider = Provider<LocalDeviceSettingsStorage>(
+  (ref) => LocalDeviceSettingsStorage(),
+);
+
+final localDeviceConfigProvider =
+    StateNotifierProvider<LocalDeviceConfigNotifier, LocalDeviceConfig>(
+      (ref) => LocalDeviceConfigNotifier(
+        ref.watch(localDeviceSettingsStorageProvider),
+      ),
+    );
+
+final storageLocationModeProvider = Provider<StorageLocationMode>(
+  (ref) => ref.watch(localDeviceConfigProvider.select((c) => c.storageMode)),
+);
+
+final subscriptionPlanProvider = Provider<SubscriptionPlan>(
+  (ref) =>
+      ref.watch(localDeviceConfigProvider.select((c) => c.subscriptionPlan)),
+);
+
 final geminiApiKeyProvider =
-    StateNotifierProvider<GeminiApiKeyNotifier, String>((ref) {
-      final configNotifier = ref.watch(localDeviceConfigProvider.notifier);
-      return GeminiApiKeyNotifier(configNotifier);
-    });
+    StateNotifierProvider<GeminiApiKeyNotifier, String>(
+      (ref) =>
+          GeminiApiKeyNotifier(ref.watch(localDeviceConfigProvider.notifier)),
+    );

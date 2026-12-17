@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/base_record.dart';
@@ -94,7 +96,11 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
   }
 
   /// 該当年の給与実績（vault_payroll）と設定（AppSettings）を自動集計・再計算
-  Future<void> syncCurrentYearWithPayroll() async {
+  /// - 自動ロード/閲覧時（isUserTriggered == false）は `updatedAt` を進めない
+  /// - ユーザーが手動同期ボタンを押した時（isUserTriggered == true）のみ `updatedAt = DateTime.now()` を更新
+  Future<void> syncCurrentYearWithPayroll({
+    bool isUserTriggered = false,
+  }) async {
     final year = state.selectedYear;
     final settings = _ref.read(settingsProvider);
 
@@ -138,6 +144,7 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
         targetMember?.dependentsCount ??
         (effectiveUserId == settings.userId ? settings.dependentsCount : 0);
 
+    final epoch = DateTime.fromMillisecondsSinceEpoch(0);
     final baseRecord =
         existing ??
         YearEndTaxRecord(
@@ -146,9 +153,15 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
           userId: effectiveUserId,
           createdBy: settings.userId,
           updatedBy: settings.userId,
+          createdAt: epoch,
+          updatedAt: epoch,
           employeeName: resolvedEmployeeName,
           generalDependentsCount: resolvedDependentsCount,
         );
+
+    final preservedUpdatedAt = isUserTriggered
+        ? DateTime.now()
+        : (existing?.updatedAt ?? epoch);
 
     final updated = YearEndTaxCalculator.calculate(
       baseRecord.copyWith(
@@ -158,11 +171,19 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
         totalGrossIncome: grossSum,
         totalSocialInsurance: socialSum,
         totalWithheldTax: taxSum,
-        updatedAt: DateTime.now(),
+        updatedAt: preservedUpdatedAt,
       ),
     );
 
     if (_isYearClosed(year) && existing != null) {
+      return;
+    }
+
+    // 既存レコードと内容・updatedAt が完全一致する場合は不要な書き込みを行わない
+    if (existing != null &&
+        !isUserTriggered &&
+        jsonEncode(existing.toJson()) == jsonEncode(updated.toJson())) {
+      await _syncNotificationsForRecord(updated, yearlyPayrolls);
       return;
     }
 

@@ -1,3 +1,6 @@
+// ==========================================
+// FILE: lib/features/settings/settings_provider.dart (1/8)
+// ==========================================
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -7,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/module_type.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/vault/local_device_settings_storage.dart';
 import '../../core/vault/receipt_storage_repository.dart';
@@ -96,6 +100,9 @@ class NotificationRuleConfig {
       moduleTitle: '勤怠管理（月次締め・打刻漏れ）',
       daysBefore: 3,
     ),
+    // ==========================================
+    // FILE: lib/features/settings/settings_provider.dart (2/8)
+    // ==========================================
     '200000': NotificationRuleConfig(
       ruleId: '200000',
       moduleTitle: '販売管理（入金期日リマインド）',
@@ -134,6 +141,8 @@ class AppSettings {
   final String activeMemberId;
   final BusinessMode businessMode;
   final AppThemeMode themeMode;
+  final SohoColorTheme colorTheme;
+  final SohoFontScale fontScale;
   final Set<ModuleType> activeModules;
   final DateTime lastUpdatedAt;
 
@@ -158,6 +167,8 @@ class AppSettings {
     required this.activeMemberId,
     required this.businessMode,
     required this.themeMode,
+    this.colorTheme = SohoColorTheme.classic,
+    this.fontScale = SohoFontScale.standard,
     required this.activeModules,
     required this.lastUpdatedAt,
     this.postalCode = '',
@@ -199,6 +210,9 @@ class AppSettings {
   String get employeeName => currentMember.employeeName;
   int get dependentsCount => currentMember.dependentsCount;
 
+  // ==========================================
+  // FILE: lib/features/settings/settings_provider.dart (3/8)
+  // ==========================================
   // 3ロール RBAC 権限判定ゲッター
   bool get isAdmin => userRole == UserRole.admin;
   bool get isAccountant => userRole == UserRole.accountant;
@@ -240,6 +254,8 @@ class AppSettings {
       activeMemberId: ownerMember.id,
       businessMode: BusinessMode.corporate,
       themeMode: AppThemeMode.navy,
+      colorTheme: SohoColorTheme.classic,
+      fontScale: SohoFontScale.standard,
       activeModules: const {},
       lastUpdatedAt: DateTime.now(),
       notificationRules: NotificationRuleConfig.defaults(),
@@ -272,6 +288,8 @@ class AppSettings {
     String? activeMemberId,
     BusinessMode? businessMode,
     AppThemeMode? themeMode,
+    SohoColorTheme? colorTheme,
+    SohoFontScale? fontScale,
     Set<ModuleType>? activeModules,
     DateTime? lastUpdatedAt,
     String? postalCode,
@@ -291,6 +309,8 @@ class AppSettings {
       activeMemberId: activeMemberId ?? this.activeMemberId,
       businessMode: businessMode ?? this.businessMode,
       themeMode: themeMode ?? this.themeMode,
+      colorTheme: colorTheme ?? this.colorTheme,
+      fontScale: fontScale ?? this.fontScale,
       activeModules: activeModules ?? this.activeModules,
       lastUpdatedAt: lastUpdatedAt ?? DateTime.now(),
       postalCode: postalCode ?? this.postalCode,
@@ -306,6 +326,9 @@ class AppSettings {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/settings/settings_provider.dart (4/8)
+  // ==========================================
   Map<String, dynamic> toJson() {
     return {
       'companyName': companyName,
@@ -314,6 +337,8 @@ class AppSettings {
       'activeMemberId': activeMemberId,
       'businessMode': businessMode.name,
       'themeMode': themeMode.name,
+      'colorTheme': colorTheme.toJson(),
+      'fontScale': fontScale.toJson(),
       'activeModules': activeModules.map((m) => m.name).toList(),
       'lastUpdatedAt': lastUpdatedAt.toIso8601String(),
       'postalCode': postalCode,
@@ -340,6 +365,8 @@ class AppSettings {
       (e) => e.name == themeStr,
       orElse: () => AppThemeMode.navy,
     );
+    final colorTheme = SohoColorTheme.fromJson(json['colorTheme'] as String?);
+    final fontScale = SohoFontScale.fromJson(json['fontScale'] as String?);
 
     final rawMembers = json['members'] as List<dynamic>?;
     final List<TenantMember> parsedMembers;
@@ -400,6 +427,8 @@ class AppSettings {
           json['activeMemberId'] as String? ?? parsedMembers.first.id,
       businessMode: businessMode,
       themeMode: themeMode,
+      colorTheme: colorTheme,
+      fontScale: fontScale,
       activeModules: activeModules,
       lastUpdatedAt: updatedAtStr != null
           ? DateTime.tryParse(updatedAtStr) ?? DateTime.now()
@@ -416,6 +445,9 @@ class AppSettings {
   }
 }
 
+// ==========================================
+// FILE: lib/features/settings/settings_provider.dart (5/8)
+// ==========================================
 /// ⚙️ アプリ共通設定 StateNotifier (`spec_core-v5.md` / 1人複数端末クラウドドライブ対応)
 class SettingsNotifier extends StateNotifier<AppSettings> {
   final VaultStorage _vaultStorage;
@@ -468,7 +500,6 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
   Future<void> _migrateDefaultTenantIfNeeded(AppSettings loaded) async {
     if (loaded.tenantId != 'default-tenant') {
       state = loaded;
-      // テナント固有キー (`vault_settings_{tenantId}.json`) にも同期保存しておく
       await _vaultStorage.writeVaultForTenant(
         baseVaultKey: VaultStorage.vaultSettings,
         tenantId: loaded.tenantId,
@@ -478,7 +509,6 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     }
 
     final newTenantId = RecordHelper.generateRecordId('tnt');
-    // 既存の証憑・印影バイナリフォルダも新テナントIDへ移行
     try {
       final baseDir = await _directoryService.resolveActiveBaseDirectory();
       final legacyBlobDir = Directory(
@@ -505,7 +535,6 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     state = updated;
     final payload = updated.toJson();
 
-    // 互換用の固定キーとテナント一意キーの両方へ書き込み、クラウドマニフェストも更新
     await _vaultStorage.writeVault(VaultStorage.vaultSettings, payload);
     await _vaultStorage.writeVaultForTenant(
       baseVaultKey: VaultStorage.vaultSettings,
@@ -532,18 +561,15 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     } catch (_) {}
   }
 
-  // =========================================================================
-  // ☁️ 1人複数端末対応：クラウドドライブ紐付け・切替・ローカル復帰API（順番5 UI連携用）
-  // =========================================================================
-
-  /// 指定されたクラウドドライブフォルダに既存の `soho_tenant_manifest.json` があるか事前確認する
+  // ==========================================
+  // FILE: lib/features/settings/settings_provider.dart (6/8)
+  // ==========================================
   Future<TenantManifest?> inspectCloudDriveDirectory(String dirPath) async {
     final trimmed = dirPath.trim();
     if (trimmed.isEmpty) return null;
     return _directoryService.readTenantManifest(Directory(trimmed));
   }
 
-  /// 【1台目（ホスト登録）】現在のローカルデータ一式（9-Vault＋証憑）をクラウドフォルダへコピーして同期開始
   Future<bool> connectToCloudDriveAsHost(String cloudDirPath) async {
     try {
       final trimmed = cloudDirPath.trim();
@@ -553,16 +579,13 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
         await targetDir.create(recursive: true);
       }
 
-      // 現在のローカルデータを統合エクスポート（証憑バイナリ含む）
       final backupJsonStr = await exportBackupData(includeBinaries: true);
 
-      // 保存先設定をクラウドドライブへ切り替え
       await _deviceConfigNotifier.updateStorageLocation(
         mode: StorageLocationMode.cloudDrive,
         cloudDriveDirectoryPath: trimmed,
       );
 
-      // クラウドフォルダ側へ一括リストア書き込み
       final imported = await importBackupData(backupJsonStr);
       if (!imported) return false;
 
@@ -573,7 +596,6 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     }
   }
 
-  /// 【2台目以降（端末紐付け）】指定クラウドフォルダの `soho_tenant_manifest.json` に紐付けてデータを読み込む
   Future<bool> linkToExistingCloudDriveTenant(String cloudDirPath) async {
     try {
       final trimmed = cloudDirPath.trim();
@@ -594,7 +616,6 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     }
   }
 
-  /// 【切り離し】クラウドドライブ同期を解除して端末ローカル保存へ戻す
   Future<void> disconnectCloudDriveToLocal({
     bool copyCloudDataToLocal = true,
   }) async {
@@ -676,6 +697,9 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     return null;
   }
 
+  // ==========================================
+  // FILE: lib/features/settings/settings_provider.dart (7/8)
+  // ==========================================
   Future<void> updateEmployeeTaxProfile({
     String? employeeName,
     int? dependentsCount,
@@ -734,7 +758,7 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     await _saveToVault();
   }
 
-  Future removeCompanySeal() async {
+  Future<void> removeCompanySeal() async {
     final oldSealId = state.companySealId;
     if (oldSealId != null) {
       await _receiptStorage.deleteBinary(
@@ -753,17 +777,29 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     );
   }
 
-  Future updateUserRole(UserRole role) async {
+  Future<void> updateUserRole(UserRole role) async {
     await updateTenantMember(state.currentMember.copyWith(role: role));
   }
 
-  Future updateBusinessMode(BusinessMode mode) async {
+  Future<void> updateBusinessMode(BusinessMode mode) async {
     state = state.copyWith(businessMode: mode);
     await _saveToVault();
   }
 
-  Future updateThemeMode(AppThemeMode mode) async {
+  Future<void> updateThemeMode(AppThemeMode mode) async {
     state = state.copyWith(themeMode: mode);
+    await _saveToVault();
+  }
+
+  /// 🎨 カラーテーマ（スタンダード / レイブリック / ν / Hi-ν / ユニコーン / サザビー等）の更新
+  Future<void> updateColorTheme(SohoColorTheme theme) async {
+    state = state.copyWith(colorTheme: theme);
+    await _saveToVault();
+  }
+
+  /// 🔠 アプリ内文字サイズ倍率（標準 / 大きめ / 特大）の更新
+  Future<void> updateFontScale(SohoFontScale scale) async {
+    state = state.copyWith(fontScale: scale);
     await _saveToVault();
   }
 
@@ -819,6 +855,9 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     }
   }
 
+  // ==========================================
+  // FILE: lib/features/settings/settings_provider.dart (8/8)
+  // ==========================================
   Future<String> exportBackupData({bool includeBinaries = true}) async {
     final exportMap = await _vaultStorage.exportSingleJsonVault(
       tenantId: state.tenantId,
@@ -941,6 +980,180 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     state = AppSettings.initial();
     await _saveToVault();
   }
+
+  Future<DateTime> resolveLocalLatestUpdatedAt() async {
+    DateTime latest = state.lastUpdatedAt;
+    for (final key in VaultStorage.allVaultKeys) {
+      final data = key == VaultStorage.vaultSettings
+          ? await _vaultStorage.readVault(key)
+          : await _vaultStorage.readVaultForTenant(
+              baseVaultKey: key,
+              tenantId: state.tenantId,
+            );
+      final extracted = VaultStorage.extractLatestUpdatedAt(data);
+      if (extracted != null && extracted.isAfter(latest)) {
+        latest = extracted;
+      }
+    }
+    return latest;
+  }
+
+  Future<({String jsonText, String suggestedFileName, DateTime exportedAt})>
+  buildSingleJsonExport({
+    required SingleJsonFileType fileType,
+    LocalDeviceConfigNotifier? deviceConfigNotifier,
+  }) async {
+    final rootMap = await _vaultStorage.exportSingleJsonVault(
+      tenantId: state.tenantId,
+      fileType: fileType,
+    );
+    final receiptBlobs = await _receiptStorage.exportAllAsBase64(
+      state.tenantId,
+    );
+    rootMap['receiptBlobs'] = receiptBlobs;
+
+    final exportedAt =
+        DateTime.tryParse(rootMap['exportedAt'] as String? ?? '') ??
+        DateTime.now();
+
+    if (fileType == SingleJsonFileType.sync && deviceConfigNotifier != null) {
+      await deviceConfigNotifier.recordExport(exportedAt: exportedAt);
+    }
+
+    final fileName = VaultStorage.buildSingleJsonFileName(
+      fileType: fileType,
+      tenantId: state.tenantId,
+      timestamp: exportedAt,
+    );
+    const encoder = JsonEncoder.withIndent('  ');
+    return (
+      jsonText: encoder.convert(rootMap),
+      suggestedFileName: fileName,
+      exportedAt: exportedAt,
+    );
+  }
+
+  Future<BackupInspectionResult> inspectSingleJsonImport(
+    String jsonString,
+  ) async {
+    final localLatest = await resolveLocalLatestUpdatedAt();
+    try {
+      final decoded = jsonDecode(jsonString);
+      if (decoded is! Map<String, dynamic>) {
+        return BackupInspectionResult(
+          isValid: false,
+          localLatestUpdatedAt: localLatest,
+          errorMessage: 'JSONオブジェクト形式ではありません。',
+        );
+      }
+
+      final vaults = decoded['vaults'];
+      if (vaults is! Map<String, dynamic>) {
+        return BackupInspectionResult(
+          isValid: false,
+          localLatestUpdatedAt: localLatest,
+          errorMessage: 'SOHO LIFE の統合データ（vaults）が含まれていません。',
+        );
+      }
+
+      final fileType = SingleJsonFileType.fromCode(
+        decoded['fileType'] as String?,
+      );
+      String fileTenantId = (decoded['tenantId'] as String? ?? '').trim();
+      if (fileTenantId.isEmpty && vaults[VaultStorage.vaultSettings] is Map) {
+        final sMap = Map<String, dynamic>.from(
+          vaults[VaultStorage.vaultSettings] as Map,
+        );
+        fileTenantId = (sMap['tenantId'] as String? ?? '').trim();
+      }
+
+      final fileExportedAt = DateTime.tryParse(
+        decoded['exportedAt'] as String? ?? '',
+      );
+      final fileLatestUpdatedAt =
+          DateTime.tryParse(decoded['latestDataUpdatedAt'] as String? ?? '') ??
+          VaultStorage.extractLatestUpdatedAt(vaults) ??
+          fileExportedAt;
+
+      final isTenantMismatch =
+          fileTenantId.isNotEmpty &&
+          state.tenantId.isNotEmpty &&
+          fileTenantId != state.tenantId;
+
+      final isOlder =
+          fileLatestUpdatedAt != null &&
+          localLatest.isAfter(
+            fileLatestUpdatedAt.add(const Duration(seconds: 2)),
+          );
+
+      return BackupInspectionResult(
+        isValid: true,
+        fileType: fileType,
+        fileTenantId: fileTenantId,
+        isTenantMismatch: isTenantMismatch,
+        isDegradation: isOlder,
+        fileExportedAt: fileExportedAt,
+        fileLatestUpdatedAt: fileLatestUpdatedAt,
+        localLatestUpdatedAt: localLatest,
+      );
+    } catch (e) {
+      return BackupInspectionResult(
+        isValid: false,
+        localLatestUpdatedAt: localLatest,
+        errorMessage: 'JSONの解析に失敗しました: $e',
+      );
+    }
+  }
+
+  Future<bool> executeSingleJsonImport(
+    String jsonString, {
+    LocalDeviceConfigNotifier? deviceConfigNotifier,
+  }) async {
+    try {
+      final decoded = jsonDecode(jsonString);
+      if (decoded is! Map<String, dynamic>) return false;
+
+      final vaults = decoded['vaults'];
+      if (vaults is! Map<String, dynamic>) return false;
+
+      String targetTenantId = (decoded['tenantId'] as String? ?? '').trim();
+      if (targetTenantId.isEmpty && vaults[VaultStorage.vaultSettings] is Map) {
+        final sMap = Map<String, dynamic>.from(
+          vaults[VaultStorage.vaultSettings] as Map,
+        );
+        targetTenantId = (sMap['tenantId'] as String? ?? '').trim();
+      }
+      if (targetTenantId.isEmpty) {
+        targetTenantId = state.tenantId;
+      }
+
+      final ok = await _vaultStorage.importSingleJsonVault(
+        decoded,
+        tenantId: targetTenantId,
+      );
+      if (!ok) return false;
+
+      final blobs = decoded['receiptBlobs'];
+      if (blobs is Map<String, dynamic>) {
+        await _receiptStorage.importAllFromBase64(targetTenantId, blobs);
+      }
+
+      await reloadFromVault();
+
+      if (deviceConfigNotifier != null) {
+        final fileExportedAt = DateTime.tryParse(
+          decoded['exportedAt'] as String? ?? '',
+        );
+        await deviceConfigNotifier.recordImport(
+          importedAt: DateTime.now(),
+          fileExportedAt: fileExportedAt,
+        );
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 }
 
 final settingsProvider = StateNotifierProvider<SettingsNotifier, AppSettings>((
@@ -970,3 +1183,27 @@ final effectiveTargetUserIdProvider = Provider<String?>((ref) {
   final exists = settings.activeMembers.any((m) => m.userId == raw);
   return exists ? raw : null;
 });
+
+/// 統合JSONファイルの事前検証結果モデル（Stage 1.5 ガード判定用）
+class BackupInspectionResult {
+  final bool isValid;
+  final SingleJsonFileType fileType;
+  final String fileTenantId;
+  final bool isTenantMismatch;
+  final bool isDegradation;
+  final DateTime? fileExportedAt;
+  final DateTime? fileLatestUpdatedAt;
+  final DateTime localLatestUpdatedAt;
+  final String? errorMessage;
+  const BackupInspectionResult({
+    required this.isValid,
+    this.fileType = SingleJsonFileType.backup,
+    this.fileTenantId = '',
+    this.isTenantMismatch = false,
+    this.isDegradation = false,
+    this.fileExportedAt,
+    this.fileLatestUpdatedAt,
+    required this.localLatestUpdatedAt,
+    this.errorMessage,
+  });
+}

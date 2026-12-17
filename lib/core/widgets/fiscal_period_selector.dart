@@ -1,7 +1,12 @@
+// ==========================================
+// FILE: lib/core/widgets/fiscal_period_selector.dart (1/3)
+// ==========================================
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../features/settings/settings_provider.dart';
 import '../theme/app_colors.dart';
-import '../theme/app_theme.dart';
+import '../theme/app_typography.dart';
 
 /// 📅 事業年度・選択月範囲の計算ヘルパー（売上・会計共通）
 class FiscalYearHelper {
@@ -67,7 +72,7 @@ class FiscalYearHelper {
 }
 
 /// 📅 共通・対象年度セレクター ＆ 12ヶ月複数範囲選択バー（売上・会計共通）
-class FiscalPeriodSelector extends StatefulWidget {
+class FiscalPeriodSelector extends ConsumerStatefulWidget {
   final AppThemePalette palette;
   final int fiscalYear;
   final int fiscalEndMonth; // 個人事業主=12固定, 法人=1〜12
@@ -90,10 +95,14 @@ class FiscalPeriodSelector extends StatefulWidget {
   });
 
   @override
-  State<FiscalPeriodSelector> createState() => _FiscalPeriodSelectorState();
+  ConsumerState<FiscalPeriodSelector> createState() =>
+      _FiscalPeriodSelectorState();
 }
 
-class _FiscalPeriodSelectorState extends State<FiscalPeriodSelector> {
+// ==========================================
+// FILE: lib/core/widgets/fiscal_period_selector.dart (2/3)
+// ==========================================
+class _FiscalPeriodSelectorState extends ConsumerState<FiscalPeriodSelector> {
   int? _anchorIndex; // 1タップ目の基準月インデックス
 
   void _handleMonthTap(int tappedIndex) {
@@ -125,6 +134,9 @@ class _FiscalPeriodSelectorState extends State<FiscalPeriodSelector> {
 
   @override
   Widget build(BuildContext context) {
+    final fontScale = ref.watch(settingsProvider.select((s) => s.fontScale));
+    final typo = SohoTypography(palette: widget.palette, scale: fontScale);
+
     final months = FiscalYearHelper.getMonthsInFiscalYear(
       fiscalYear: widget.fiscalYear,
       fiscalEndMonth: widget.fiscalEndMonth,
@@ -166,9 +178,7 @@ class _FiscalPeriodSelectorState extends State<FiscalPeriodSelector> {
                       fiscalYear: widget.fiscalYear,
                       fiscalEndMonth: widget.fiscalEndMonth,
                     ),
-                    style: TextStyle(
-                      color: widget.palette.textPrimary,
-                      fontSize: 13,
+                    style: typo.bodyMedium.copyWith(
                       fontWeight: FontWeight.bold,
                       fontFamily: 'Monospace',
                     ),
@@ -202,11 +212,7 @@ class _FiscalPeriodSelectorState extends State<FiscalPeriodSelector> {
                     '■ 期間指定（単月・複数範囲選択）',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: widget.palette.textSecondary,
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: typo.caption.copyWith(fontWeight: FontWeight.bold),
                   ),
                 ),
                 const SizedBox(width: 6),
@@ -218,26 +224,25 @@ class _FiscalPeriodSelectorState extends State<FiscalPeriodSelector> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,
-                      vertical: 2,
+                      vertical: 3,
                     ),
                     decoration: BoxDecoration(
                       color: isFullYear
-                          ? AppColors.flightOrange
+                          ? widget.palette.primary
                           : widget.palette.background,
                       borderRadius: BorderRadius.circular(6),
                       border: Border.all(
                         color: isFullYear
-                            ? AppColors.flightOrange
+                            ? widget.palette.primary
                             : widget.palette.border,
                       ),
                     ),
                     child: Text(
                       '全月 (年度)',
-                      style: TextStyle(
+                      style: typo.caption.copyWith(
                         color: isFullYear
-                            ? Colors.white
+                            ? widget.palette.onPrimary
                             : widget.palette.textSecondary,
-                        fontSize: 10,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -247,6 +252,9 @@ class _FiscalPeriodSelectorState extends State<FiscalPeriodSelector> {
             ),
             const SizedBox(height: 8),
 
+            // ==========================================
+            // FILE: lib/core/widgets/fiscal_period_selector.dart (3/3)
+            // ==========================================
             // 3. 12ヶ月タイル（横並び均等割付）
             Row(
               children: List.generate(12, (index) {
@@ -263,12 +271,12 @@ class _FiscalPeriodSelectorState extends State<FiscalPeriodSelector> {
                       padding: const EdgeInsets.symmetric(vertical: 6),
                       decoration: BoxDecoration(
                         color: isSelected
-                            ? AppColors.flightOrange
+                            ? widget.palette.primary
                             : widget.palette.background,
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(
                           color: isSelected
-                              ? AppColors.flightOrange
+                              ? widget.palette.primary
                               : widget.palette.border,
                           width: 0.8,
                         ),
@@ -278,22 +286,22 @@ class _FiscalPeriodSelectorState extends State<FiscalPeriodSelector> {
                         children: [
                           Text(
                             '$m',
-                            style: TextStyle(
+                            style: typo.caption.copyWith(
                               color: isSelected
-                                  ? Colors.white
+                                  ? widget.palette.onPrimary
                                   : widget.palette.textPrimary,
-                              fontSize: 11,
                               fontWeight: FontWeight.bold,
-                              fontFamily: 'Monospace',
                             ),
                           ),
                           Text(
                             '月',
-                            style: TextStyle(
+                            style: typo.caption.copyWith(
                               color: isSelected
-                                  ? Colors.white.withValues(alpha: 0.9)
+                                  ? widget.palette.onPrimary.withValues(
+                                      alpha: 0.9,
+                                    )
                                   : widget.palette.textSecondary,
-                              fontSize: 9,
+                              fontSize: 10.5 * fontScale.factor,
                             ),
                           ),
                         ],

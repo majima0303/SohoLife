@@ -1,9 +1,12 @@
+// ==========================================
+// FILE: lib/features/accounting/accounting_card.dart (1/2)
+// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_theme.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/cockpit_module_card.dart';
 import '../settings/settings_provider.dart';
@@ -17,8 +20,13 @@ class AccountingHomeCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final appThemeMode = ref.watch(settingsProvider.select((s) => s.themeMode));
-    final palette = AppThemePalette.of(context, appThemeMode);
+    final appSettings = ref.watch(settingsProvider);
+    final palette = AppThemePalette.of(
+      context,
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
 
     final statements = ref.watch(fiscalYearFinancialStatementsProvider);
     final isTaxExcluded = ref.watch(effectiveIsTaxExcludedProvider);
@@ -41,12 +49,12 @@ class AccountingHomeCard extends ConsumerWidget {
       icon: Container(
         padding: const EdgeInsets.all(6),
         decoration: BoxDecoration(
-          color: AppColors.flightOrange.withValues(alpha: 0.2),
+          color: palette.primaryContainer,
           borderRadius: BorderRadius.circular(8),
         ),
-        child: const Icon(
+        child: Icon(
           Icons.account_balance_rounded,
-          color: AppColors.flightOrange,
+          color: palette.primary,
           size: 18,
         ),
       ),
@@ -60,30 +68,32 @@ class AccountingHomeCard extends ConsumerWidget {
           ),
         );
       },
+
+      // ==========================================
+      // FILE: lib/features/accounting/accounting_card.dart (2/2)
+      // ==========================================
       accordionContent: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 1. 適用経理方式 ＆ 通帳残高一致バッジ行
           Wrap(
             spacing: 6,
             runSpacing: 4,
             children: [
-              _buildBadge(palette, taxModeLabel, AppColors.flightOrange),
+              _buildBadge(palette, typo, taxModeLabel, palette.primary),
               if (discrepancy == null)
-                _buildBadge(palette, '実残高未照合', palette.textSecondary)
+                _buildBadge(palette, typo, '実残高未照合', palette.textSecondary)
               else if (isBalanceOk)
-                _buildBadge(palette, '通帳残高 OK', AppColors.successGreen)
+                _buildBadge(palette, typo, '通帳残高 OK', palette.success)
               else
                 _buildBadge(
                   palette,
+                  typo,
                   '残高差額: ${CurrencyFormatter.format(discrepancy)}',
-                  AppColors.flightOrange,
+                  palette.warning,
                 ),
             ],
           ),
           const SizedBox(height: 10),
-
-          // 2. 簡易 PL サマリーボックス
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
@@ -95,30 +105,34 @@ class AccountingHomeCard extends ConsumerWidget {
               children: [
                 _buildPlRow(
                   palette,
+                  typo,
                   '当期売上高',
                   CurrencyFormatter.format(statements.totalSales),
                 ),
                 const SizedBox(height: 4),
                 _buildPlRow(
                   palette,
+                  typo,
                   '当期経費高',
                   CurrencyFormatter.format(-statements.totalExpenses),
                 ),
                 const SizedBox(height: 4),
                 _buildPlRow(
                   palette,
+                  typo,
                   isCorporate ? '役員報酬・給与高' : '給料手当高',
                   CurrencyFormatter.format(-statements.totalPayroll),
                 ),
                 const Divider(height: 12),
                 _buildPlRow(
                   palette,
+                  typo,
                   '当期純利益',
                   formattedNetIncome,
                   isBold: true,
                   valueColor: statements.netIncome >= 0
-                      ? AppColors.successGreen
-                      : Colors.redAccent,
+                      ? palette.success
+                      : palette.critical,
                 ),
               ],
             ),
@@ -144,17 +158,17 @@ class AccountingHomeCard extends ConsumerWidget {
                 ),
               );
             },
-            icon: const Icon(
+            icon: Icon(
               Icons.menu_book_rounded,
               size: 18,
-              color: AppColors.flightOrange,
+              color: palette.primary,
             ),
-            label: const Text(
+            label: Text(
               '通帳ビュー・元帳確認',
-              style: TextStyle(
+              style: typo.bodySmall.copyWith(
                 fontFamily: 'Monospace',
                 fontWeight: FontWeight.bold,
-                fontSize: 12,
+                color: palette.textPrimary,
               ),
             ),
           ),
@@ -163,48 +177,50 @@ class AccountingHomeCard extends ConsumerWidget {
     );
   }
 
-  Widget _buildBadge(AppThemePalette palette, String label, Color color) {
+  Widget _buildBadge(
+    AppThemePalette palette,
+    SohoTypography typo,
+    String label,
+    Color color,
+  ) {
+    final bgAlpha = palette.isLight ? 0.14 : 0.22;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.15),
+        color: color.withValues(alpha: bgAlpha),
         borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: color.withValues(alpha: 0.4), width: 0.8),
+        border: Border.all(color: color.withValues(alpha: 0.45), width: 0.8),
       ),
       child: Text(
         label,
-        style: TextStyle(
-          color: color,
-          fontSize: 10,
-          fontWeight: FontWeight.bold,
-        ),
+        style: typo.caption.copyWith(color: color, fontWeight: FontWeight.bold),
       ),
     );
   }
 
   Widget _buildPlRow(
     AppThemePalette palette,
+    SohoTypography typo,
     String label,
     String value, {
     bool isBold = false,
     Color? valueColor,
   }) {
+    final style = isBold ? typo.bodyMedium : typo.bodySmall;
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Text(
           label,
-          style: TextStyle(
+          style: style.copyWith(
             color: isBold ? palette.textPrimary : palette.textSecondary,
-            fontSize: 11,
             fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
           ),
         ),
         Text(
           value,
-          style: TextStyle(
+          style: style.copyWith(
             color: valueColor ?? palette.textPrimary,
-            fontSize: isBold ? 12 : 11,
             fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
             fontFamily: 'Monospace',
           ),

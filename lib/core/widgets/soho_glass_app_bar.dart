@@ -1,17 +1,17 @@
+// ==========================================
+// FILE: lib/core/widgets/soho_glass_app_bar.dart (1/1)
+// ==========================================
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../constants/module_type.dart';
 import '../../features/settings/settings_provider.dart';
+import '../constants/module_type.dart';
 import '../theme/app_colors.dart';
-import '../theme/app_theme.dart';
+import '../theme/app_typography.dart';
 
-/// 🧭 全モジュール共通・すりガラス AppBar (`SohoGlassAppBar`)
-///
-/// ホーム画面（CockpitModuleCard）と同一の `ModuleType.icon` を表示し、
-/// 5パターン動的テーマ＋すりガラス効果（BackdropFilter）でヘッダデザインを統一します。
+/// 🧭 全モジュール共通・すりガラス AppBar (SohoGlassAppBar)
 class SohoGlassAppBar extends ConsumerWidget implements PreferredSizeWidget {
   final ModuleType moduleType;
   final String? title;
@@ -29,15 +29,19 @@ class SohoGlassAppBar extends ConsumerWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final palette = AppThemePalette.fromMode(
-      ref.watch(settingsProvider.select((s) => s.themeMode)),
+    final settings = ref.watch(settingsProvider);
+    final palette = AppThemePalette.of(
+      context,
+      settings.themeMode,
+      colorTheme: settings.colorTheme,
     );
+    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
 
     return ClipRRect(
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
         child: AppBar(
-          backgroundColor: palette.card.withOpacity(0.85),
+          backgroundColor: palette.card.withValues(alpha: 0.88),
           elevation: 0,
           iconTheme: IconThemeData(color: palette.textPrimary),
           titleSpacing: 4,
@@ -46,26 +50,17 @@ class SohoGlassAppBar extends ConsumerWidget implements PreferredSizeWidget {
               Container(
                 padding: const EdgeInsets.all(6),
                 decoration: BoxDecoration(
-                  color: AppColors.flightOrange.withOpacity(0.15),
+                  color: palette.primaryContainer,
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: Icon(
-                  moduleType.icon,
-                  color: AppColors.flightOrange,
-                  size: 18,
-                ),
+                child: Icon(moduleType.icon, color: palette.primary, size: 18),
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   title ??
                       moduleType.title.replaceFirst(RegExp(r'^[^\s]+\s*'), ''),
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
-                    fontFamily: 'Monospace',
-                  ),
+                  style: typo.titleMedium.copyWith(fontFamily: 'Monospace'),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),

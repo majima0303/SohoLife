@@ -1,69 +1,55 @@
-import 'package:flutter/widgets.dart';
+// ==========================================
+// FILE: lib/core/utils/responsive_helper.dart (1/1)
+// ==========================================
+import 'package:flutter/material.dart';
 
-/// 画面幅基準のレスポンシブブレークポイント定義。
-enum SohoBreakpoint { compact, medium, expanded }
+/// 📐 SOHO LIFE レスポンシブ・ブレイクポイント定数 ＆ 役割ベース判定ヘルパー
+enum SohoBreakpoint {
+  compact, // < 600pt (スマホ縦・狭幅表示)
+  medium, // 600pt <= width < 900pt (スマホ横・タブレット縦)
+  expanded, // >= 900pt (タブレット横・PCデスクトップ)
+}
 
-/// マルチフォームファクタ対応のための画面サイズ・テキストスケール判定ヘルパー。
 class ResponsiveHelper {
   ResponsiveHelper._();
 
+  // ==========================================
+  // ブレイクポイント定数（アプリ全体の単一ソース）
+  // ==========================================
   static const double compactMaxWidth = 600.0;
   static const double expandedMinWidth = 900.0;
   static const double twoPaneMinWidth = 760.0;
   static const double wideSheetMinWidth = 720.0;
-  static const double narrowBarMaxWidth = 360.0;
+  static const double narrowTileMaxWidth = 420.0;
 
-  static const double minTextScaleFactor = 0.85;
-  static const double maxTextScaleFactor = 1.30;
-
-  /// 現在の画面幅からブレークポイントを返します。
-  static SohoBreakpoint getBreakpoint(BuildContext context) {
-    final double width = MediaQuery.sizeOf(context).width;
-    if (width < compactMaxWidth) {
-      return SohoBreakpoint.compact;
-    }
-    if (width < expandedMinWidth) {
-      return SohoBreakpoint.medium;
-    }
+  /// 現在の画面幅からブレイクポイント区分を判定
+  static SohoBreakpoint of(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    if (width < compactMaxWidth) return SohoBreakpoint.compact;
+    if (width < expandedMinWidth) return SohoBreakpoint.medium;
     return SohoBreakpoint.expanded;
   }
 
-  /// コンパクト幅（600pt未満）かどうかを返します。
-  static bool isCompact(BuildContext context) {
-    return MediaQuery.sizeOf(context).width < compactMaxWidth;
-  }
+  /// スマホ縦・狭幅表示（< 600pt）か判定
+  static bool isCompact(BuildContext context) =>
+      MediaQuery.sizeOf(context).width < compactMaxWidth;
 
-  /// ミディアム幅（600pt以上900pt未満）かどうかを返します。
-  static bool isMedium(BuildContext context) {
-    final double width = MediaQuery.sizeOf(context).width;
-    return width >= compactMaxWidth && width < expandedMinWidth;
-  }
+  /// 詳細画面の Master-Detail 2ペイン表示（>= 760pt）が可能か判定
+  static bool isTwoPane(BuildContext context) =>
+      MediaQuery.sizeOf(context).width >= twoPaneMinWidth;
 
-  /// エクスパンデッド幅（900pt以上）かどうかを返します。
-  static bool isExpanded(BuildContext context) {
-    return MediaQuery.sizeOf(context).width >= expandedMinWidth;
-  }
+  /// 大画面マルチカラムグリッド（>= 900pt）か判定
+  static bool isExpanded(BuildContext context) =>
+      MediaQuery.sizeOf(context).width >= expandedMinWidth;
 
-  /// Master-Detail 2ペイン分割表示を行う画面幅（760pt以上）かどうかを返します。
-  static bool isTwoPane(BuildContext context) {
-    return MediaQuery.sizeOf(context).width >= twoPaneMinWidth;
-  }
+  /// ワイドモーダル内で左右2カラム分割（>= 720pt）が可能か判定
+  static bool isWideSheet(BuildContext context) =>
+      MediaQuery.sizeOf(context).width >= wideSheetMinWidth;
 
-  /// ワイドモーダル内の2カラム表示を行う画面幅（720pt以上）かどうかを返します。
-  static bool isWideSheet(BuildContext context) {
-    return MediaQuery.sizeOf(context).width >= wideSheetMinWidth;
-  }
-
-  /// 12ヶ月バー等でラベル短縮を行う狭幅（360pt未満）かどうかを返します。
-  static bool isNarrowBar(BuildContext context) {
-    return MediaQuery.sizeOf(context).width < narrowBarMaxWidth;
-  }
-
-  /// アクセシビリティ文字倍率を 0.85〜1.30 の範囲にクランプした TextScaler を返します。
+  /// OSアクセシビリティ文字サイズのクランプガード（0.85〜1.30倍に制限してUI破綻を防止）
   static TextScaler clampTextScaler(BuildContext context) {
-    return MediaQuery.textScalerOf(context).clamp(
-      minScaleFactor: minTextScaleFactor,
-      maxScaleFactor: maxTextScaleFactor,
-    );
+    final rawScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final clamped = rawScale.clamp(0.85, 1.30);
+    return TextScaler.linear(clamped);
   }
 }

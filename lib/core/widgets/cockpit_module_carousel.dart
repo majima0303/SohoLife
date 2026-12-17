@@ -1,9 +1,15 @@
+// ==========================================
+// FILE: lib/core/widgets/cockpit_module_carousel.dart (1/3)
+// ==========================================
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/constants/module_type.dart';
-import '../../../../core/module/soho_module.dart';
-import '../../../../core/theme/app_colors.dart';
+import '../../features/settings/settings_provider.dart';
+import '../constants/module_type.dart';
+import '../module/soho_module.dart';
+import '../theme/app_colors.dart';
+import '../theme/app_typography.dart';
 
 /// 🎠 スマホ縦画面（ResponsiveHelper.isCompact）向け水平カードカルーセル
 ///
@@ -11,7 +17,7 @@ import '../../../../core/theme/app_colors.dart';
 /// - viewportFraction: 0.88 の見切れレイアウト（1件のみ時は 1.0）
 /// - 各カードのアコーディオン開閉に伴う可変高さ追従（Expandable PageView パターン）
 /// - 上部ピル型ナビゲーションインジケーター（短縮ラベル展開 ＋ 要対応ドットバッジ）
-class CockpitModuleCarousel extends StatefulWidget {
+class CockpitModuleCarousel extends ConsumerStatefulWidget {
   final AppThemePalette palette;
   final List<SohoModule> activeModules;
   final Set<ModuleType> pendingModuleTypes;
@@ -24,10 +30,11 @@ class CockpitModuleCarousel extends StatefulWidget {
   });
 
   @override
-  State<CockpitModuleCarousel> createState() => CockpitModuleCarouselState();
+  ConsumerState<CockpitModuleCarousel> createState() =>
+      CockpitModuleCarouselState();
 }
 
-class CockpitModuleCarouselState extends State<CockpitModuleCarousel> {
+class CockpitModuleCarouselState extends ConsumerState<CockpitModuleCarousel> {
   late PageController _pageController;
   int _currentIndex = 0;
   double _currentFraction = 0.88;
@@ -99,6 +106,9 @@ class CockpitModuleCarouselState extends State<CockpitModuleCarousel> {
     }
   }
 
+  // ==========================================
+  // FILE: lib/core/widgets/cockpit_module_carousel.dart (2/3)
+  // ==========================================
   void _updatePageHeight(int index, double height) {
     if (height <= 0) return;
     final prev = _pageHeights[index];
@@ -117,13 +127,15 @@ class CockpitModuleCarouselState extends State<CockpitModuleCarousel> {
     final modules = widget.activeModules;
     if (modules.isEmpty) return const SizedBox.shrink();
 
+    final fontScale = ref.watch(settingsProvider.select((s) => s.fontScale));
+    final typo = SohoTypography(palette: widget.palette, scale: fontScale);
     final currentHeight = _pageHeights[_currentIndex] ?? 240.0;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (modules.length > 1) ...[
-          _buildPillIndicatorBar(modules),
+          _buildPillIndicatorBar(modules, typo),
           const SizedBox(height: 8),
         ],
         AnimatedContainer(
@@ -171,7 +183,7 @@ class CockpitModuleCarouselState extends State<CockpitModuleCarousel> {
     );
   }
 
-  Widget _buildPillIndicatorBar(List<SohoModule> modules) {
+  Widget _buildPillIndicatorBar(List<SohoModule> modules, SohoTypography typo) {
     final palette = widget.palette;
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -200,13 +212,13 @@ class CockpitModuleCarouselState extends State<CockpitModuleCarousel> {
                 height: 34,
                 padding: EdgeInsets.symmetric(horizontal: isSelected ? 12 : 8),
                 decoration: BoxDecoration(
-                  color: isSelected ? AppColors.flightOrange : palette.card,
+                  color: isSelected ? palette.primary : palette.card,
                   borderRadius: BorderRadius.circular(17),
                   border: Border.all(
                     color: isSelected
-                        ? AppColors.flightOrange
+                        ? palette.primary
                         : (hasAlert
-                              ? AppColors.flightOrange.withValues(alpha: 0.7)
+                              ? palette.warning.withValues(alpha: 0.75)
                               : palette.border),
                     width: isSelected || hasAlert ? 1.2 : 1.0,
                   ),
@@ -221,7 +233,7 @@ class CockpitModuleCarouselState extends State<CockpitModuleCarousel> {
                           module.type.icon,
                           size: 18,
                           color: isSelected
-                              ? Colors.white
+                              ? palette.onPrimary
                               : palette.textSecondary,
                         ),
                         if (hasAlert && !isSelected)
@@ -232,7 +244,7 @@ class CockpitModuleCarouselState extends State<CockpitModuleCarousel> {
                               width: 7,
                               height: 7,
                               decoration: BoxDecoration(
-                                color: AppColors.flightOrange,
+                                color: palette.warning,
                                 shape: BoxShape.circle,
                                 border: Border.all(
                                   color: palette.card,
@@ -247,9 +259,8 @@ class CockpitModuleCarouselState extends State<CockpitModuleCarousel> {
                       const SizedBox(width: 6),
                       Text(
                         _shortModuleLabel(module.type),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 12,
+                        style: typo.bodySmall.copyWith(
+                          color: palette.onPrimary,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -265,6 +276,9 @@ class CockpitModuleCarouselState extends State<CockpitModuleCarousel> {
   }
 }
 
+// ==========================================
+// FILE: lib/core/widgets/cockpit_module_carousel.dart (3/3)
+// ==========================================
 class _MeasuredCardWrapper extends StatefulWidget {
   final Widget child;
   final ValueChanged<double> onHeightChanged;

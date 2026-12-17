@@ -4,12 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
 import 'settings_provider.dart';
 
 /// ⚙️ 第2階層：設定詳細サブページ（共通受け皿）
-/// ※ セクション本体は Scaffold を持たない純粋なウィジェットのまま描画し、
-///    将来の大画面2ペイン（Master-Detail）対応でも中身をそのまま再利用できる構造とする。
 class SettingsDetailSubPage extends ConsumerWidget {
   final String title;
   final Widget child;
@@ -22,18 +21,22 @@ class SettingsDetailSubPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final themeMode = ref.watch(settingsProvider.select((s) => s.themeMode));
-    final palette = AppThemePalette.of(context, themeMode);
+    final settings = ref.watch(settingsProvider);
+    final palette = AppThemePalette.of(
+      context,
+      settings.themeMode,
+      colorTheme: settings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
 
     return Scaffold(
       backgroundColor: palette.background,
       appBar: AppBar(
         title: Text(
           title,
-          style: const TextStyle(
+          style: typo.titleMedium.copyWith(
             fontFamily: 'Monospace',
             fontWeight: FontWeight.bold,
-            fontSize: 16,
           ),
         ),
         backgroundColor: palette.card.withValues(alpha: 0.85),

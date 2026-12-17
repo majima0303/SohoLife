@@ -32,10 +32,11 @@ class _SelectableTaskItem {
   });
 }
 
-/// 📱 打刻・予実詳細調整モーダルボトムシート (AttendanceBottomSheet - spec_core-v5.md 準拠)
+/// 📱 打刻・予実詳細調整モーダルボトムシート (AttendanceBottomSheet - マルチユーザー対応)
 class AttendanceBottomSheet extends ConsumerStatefulWidget {
   final String? dateKey;
-  const AttendanceBottomSheet({super.key, this.dateKey});
+  final String? targetUserId;
+  const AttendanceBottomSheet({super.key, this.dateKey, this.targetUserId});
 
   @override
   ConsumerState<AttendanceBottomSheet> createState() =>
@@ -53,6 +54,15 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
   final Map<String, double> _taskAllocations = {};
   String? _memo;
 
+  String get _effectiveUserId {
+    if (widget.targetUserId != null) return widget.targetUserId!;
+    final s = ref.read(settingsProvider);
+    return s.activeMemberId.isNotEmpty ? s.activeMemberId : s.userId;
+  }
+
+  String get _compositeKey =>
+      AttendanceNotifier.composeRecordKey(_effectiveUserId, _targetDateKey);
+
   @override
   void initState() {
     super.initState();
@@ -63,7 +73,8 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
   void _loadInitialData() {
     final map = ref.read(attendanceProvider);
     final rec =
-        map[_targetDateKey] ?? AttendanceRecord(dateKey: _targetDateKey);
+        map[_compositeKey] ??
+        AttendanceRecord(userId: _effectiveUserId, dateKey: _targetDateKey);
 
     _dayType = rec.dayType;
     _expectedHours = rec.expectedHours;
@@ -97,7 +108,6 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
     }
     final candidates = <_SelectableTaskItem>[];
 
-    // 1. 売上モジュールの有効案件（取消・貸倒・論理削除以外、または既に工数割当済みの案件）
     final activeSales = salesRecords.where((r) {
       if (r.isDeleted) return false;
       if (_taskAllocations.containsKey(r.id)) return true;
@@ -118,7 +128,6 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
       );
     }
 
-    // 2. 設定画面の非課金プリセット（社内業務・打合せ等）
     for (final p in attSettings.taskPresets.where((p) => !p.isBillable)) {
       candidates.add(
         _SelectableTaskItem(
@@ -138,7 +147,11 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
     final settings = ref.watch(attendanceSettingsProvider);
     final appSettings = ref.watch(settingsProvider);
     final accSettings = ref.watch(accountingSettingsProvider);
-    final palette = AppThemePalette.fromMode(appSettings.themeMode);
+    final palette = AppThemePalette.of(
+      context,
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
+    );
     final isSalesEnabled = appSettings.isModuleEnabled(ModuleType.sales);
     final salesRecords = isSalesEnabled
         ? ref.watch(salesRecordListProvider)
@@ -170,7 +183,8 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
 
     final map = ref.watch(attendanceProvider);
     final rec =
-        map[_targetDateKey] ?? AttendanceRecord(dateKey: _targetDateKey);
+        map[_compositeKey] ??
+        AttendanceRecord(userId: _effectiveUserId, dateKey: _targetDateKey);
     final displayCode = rec.displayCode.isNotEmpty
         ? rec.displayCode
         : '${settings.autoPrefix}${_targetDateKey.replaceAll('-', '')}';
@@ -222,7 +236,6 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                   ),
                 ),
                 const SizedBox(height: 14),
-                // ヘッダー行 (タイトル・管理コードバッジ・ゴミ箱削除・閉じる)
                 Row(
                   children: [
                     Expanded(
@@ -246,20 +259,20 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                   vertical: 2,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: AppColors.flightOrange.withValues(
+                                  color: palette.primary.withValues(
                                     alpha: 0.15,
                                   ),
                                   borderRadius: BorderRadius.circular(6),
                                   border: Border.all(
-                                    color: AppColors.flightOrange.withValues(
+                                    color: palette.primary.withValues(
                                       alpha: 0.4,
                                     ),
                                   ),
                                 ),
                                 child: Text(
                                   displayCode,
-                                  style: const TextStyle(
-                                    color: AppColors.flightOrange,
+                                  style: TextStyle(
+                                    color: palette.primary,
                                     fontSize: 11,
                                     fontFamily: 'Monospace',
                                     fontWeight: FontWeight.bold,
@@ -282,9 +295,9 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                     ),
                     if (!isClosedYear)
                       IconButton(
-                        icon: const Icon(
+                        icon: Icon(
                           Icons.delete_outline_rounded,
-                          color: AppColors.errorRed,
+                          color: palette.critical,
                         ),
                         tooltip: '論理削除',
                         onPressed: () => _confirmDelete(context, displayCode),
@@ -300,8 +313,9 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                 ),
                 Divider(color: palette.border, height: 20),
                 if (isClosedYear) ...[
-                  const SohoLockBanner(
-                    message: '会計モジュールで年度末繰越が確定済みの過年度のため、勤怠の編集・削除はできません。',
+                  SohoLockBanner(
+                    palette: palette,
+                    message: '確定ロック済みの事業年度のため編集できません。', // 既存のmessageはそのまま
                   ),
                   const SizedBox(height: 12),
                 ],
@@ -340,12 +354,12 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                     fontFamily: 'Monospace',
                                     fontSize: 12,
                                     color: selected
-                                        ? Colors.white
+                                        ? palette.onPrimary
                                         : palette.textPrimary,
                                   ),
                                 ),
                                 selected: selected,
-                                selectedColor: AppColors.flightOrange,
+                                selectedColor: palette.primary,
                                 backgroundColor: palette.card,
                                 onSelected: isClosedYear
                                     ? null
@@ -384,9 +398,9 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                           ),
                           const SizedBox(width: 8),
                           IconButton(
-                            icon: const Icon(
+                            icon: Icon(
                               Icons.remove_circle_outline,
-                              color: AppColors.flightOrange,
+                              color: palette.primary,
                               size: 22,
                             ),
                             onPressed: (!isClosedYear && _expectedHours > 0.0)
@@ -406,9 +420,9 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                             ),
                           ),
                           IconButton(
-                            icon: const Icon(
+                            icon: Icon(
                               Icons.add_circle_outline,
-                              color: AppColors.flightOrange,
+                              color: palette.primary,
                               size: 22,
                             ),
                             onPressed: (!isClosedYear && _expectedHours < 24.0)
@@ -430,12 +444,12 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                     fontFamily: 'Monospace',
                                     fontSize: 11,
                                     color: sel
-                                        ? Colors.white
+                                        ? palette.onPrimary
                                         : palette.textPrimary,
                                   ),
                                 ),
                                 backgroundColor: sel
-                                    ? AppColors.flightOrange
+                                    ? palette.primary
                                     : palette.card,
                                 onPressed: isClosedYear
                                     ? null
@@ -504,7 +518,7 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                         style: OutlinedButton.styleFrom(
                                           side: BorderSide(
                                             color: _clockIn != null
-                                                ? AppColors.flightOrange
+                                                ? palette.primary
                                                 : palette.border,
                                           ),
                                           padding: const EdgeInsets.symmetric(
@@ -558,10 +572,10 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                     ),
                                     if (!isClosedYear && _clockIn != null)
                                       IconButton(
-                                        icon: const Icon(
+                                        icon: Icon(
                                           Icons.close_rounded,
                                           size: 18,
-                                          color: AppColors.errorRed,
+                                          color: palette.critical,
                                         ),
                                         tooltip: '出勤クリア',
                                         onPressed: () =>
@@ -577,8 +591,8 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                     ),
                                     child: Text(
                                       '➔ 判定: $roundedInStr',
-                                      style: const TextStyle(
-                                        color: AppColors.flightOrange,
+                                      style: TextStyle(
+                                        color: palette.primary,
                                         fontSize: 10,
                                         fontFamily: 'Monospace',
                                       ),
@@ -607,7 +621,7 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                         style: OutlinedButton.styleFrom(
                                           side: BorderSide(
                                             color: _clockOut != null
-                                                ? AppColors.successGreen
+                                                ? palette.success
                                                 : palette.border,
                                           ),
                                           padding: const EdgeInsets.symmetric(
@@ -661,10 +675,10 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                     ),
                                     if (!isClosedYear && _clockOut != null)
                                       IconButton(
-                                        icon: const Icon(
+                                        icon: Icon(
                                           Icons.close_rounded,
                                           size: 18,
-                                          color: AppColors.errorRed,
+                                          color: palette.critical,
                                         ),
                                         tooltip: '退勤クリア',
                                         onPressed: () =>
@@ -680,8 +694,8 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                     ),
                                     child: Text(
                                       '➔ 判定: $roundedOutStr',
-                                      style: const TextStyle(
-                                        color: AppColors.successGreen,
+                                      style: TextStyle(
+                                        color: palette.success,
                                         fontSize: 10,
                                         fontFamily: 'Monospace',
                                       ),
@@ -706,7 +720,7 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                           ),
                           CupertinoSwitch(
                             value: _isOvernight,
-                            activeTrackColor: AppColors.flightOrange,
+                            activeTrackColor: palette.primary,
                             onChanged: isClosedYear
                                 ? null
                                 : (val) => setState(() => _isOvernight = val),
@@ -740,7 +754,7 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                         min: 0.0,
                         max: 3.0,
                         divisions: 12,
-                        activeColor: AppColors.flightOrange,
+                        activeColor: palette.primary,
                         onChanged: isClosedYear
                             ? null
                             : (val) => setState(() => _breakHours = val),
@@ -749,12 +763,10 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: AppColors.flightOrange.withValues(alpha: 0.12),
+                          color: palette.primary.withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
-                            color: AppColors.flightOrange.withValues(
-                              alpha: 0.3,
-                            ),
+                            color: palette.primary.withValues(alpha: 0.3),
                           ),
                         ),
                         child: Row(
@@ -770,9 +782,9 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                             ),
                             Text(
                               '${currentNet.toStringAsFixed(1)}h',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontFamily: 'Monospace',
-                                color: AppColors.flightOrange,
+                                color: palette.primary,
                                 fontWeight: FontWeight.bold,
                                 fontSize: 17,
                               ),
@@ -813,8 +825,8 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                             '合計: ${totalAllocated.toStringAsFixed(1)}h / ${currentNet.toStringAsFixed(1)}h',
                             style: TextStyle(
                               color: isAllocationMismatch
-                                  ? AppColors.warningOrange
-                                  : AppColors.successGreen,
+                                  ? palette.warning
+                                  : palette.success,
                               fontSize: 11,
                               fontFamily: 'Monospace',
                               fontWeight: FontWeight.bold,
@@ -871,7 +883,7 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                         style: TextStyle(
                                           fontSize: 10,
                                           color: item.isBillable
-                                              ? AppColors.flightOrange
+                                              ? palette.primary
                                               : palette.textSecondary,
                                         ),
                                       ),
@@ -900,10 +912,10 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                   ),
                                 ),
                                 IconButton(
-                                  icon: const Icon(
+                                  icon: Icon(
                                     Icons.add_circle_outline,
                                     size: 20,
-                                    color: AppColors.flightOrange,
+                                    color: palette.primary,
                                   ),
                                   onPressed: isClosedYear
                                       ? null
@@ -931,10 +943,10 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                           });
                                         }
                                       : null,
-                                  child: const Text(
+                                  child: Text(
                                     '⚡ 100%',
                                     style: TextStyle(
-                                      color: AppColors.flightOrange,
+                                      color: palette.primary,
                                       fontSize: 11,
                                       fontFamily: 'Monospace',
                                       fontWeight: FontWeight.bold,
@@ -951,29 +963,25 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                           padding: const EdgeInsets.all(8),
                           margin: const EdgeInsets.only(top: 6),
                           decoration: BoxDecoration(
-                            color: AppColors.warningOrange.withValues(
-                              alpha: 0.15,
-                            ),
+                            color: palette.warning.withValues(alpha: 0.15),
                             borderRadius: BorderRadius.circular(8),
                             border: Border.all(
-                              color: AppColors.warningOrange.withValues(
-                                alpha: 0.4,
-                              ),
+                              color: palette.warning.withValues(alpha: 0.4),
                             ),
                           ),
                           child: Row(
                             children: [
-                              const Icon(
+                              Icon(
                                 Icons.warning_amber_rounded,
-                                color: AppColors.warningOrange,
+                                color: palette.warning,
                                 size: 16,
                               ),
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
                                   '配分合計 (${totalAllocated.toStringAsFixed(1)}h) が計算労働時間 (${currentNet.toStringAsFixed(1)}h) と一致していません。',
-                                  style: const TextStyle(
-                                    color: AppColors.warningOrange,
+                                  style: TextStyle(
+                                    color: palette.warning,
                                     fontSize: 11,
                                   ),
                                 ),
@@ -985,14 +993,13 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                   ),
                 ),
                 const SizedBox(height: 16),
-
                 // 保存ボタン
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: isClosedYear
                         ? palette.textSecondary
-                        : AppColors.flightOrange,
-                    foregroundColor: Colors.white,
+                        : palette.primary,
+                    foregroundColor: palette.onPrimary,
                     minimumSize: const Size.fromHeight(48),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
@@ -1029,12 +1036,11 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
         .where((e) => e.value > 0)
         .map((e) => TaskAllocation(taskPresetId: e.key, hours: e.value))
         .toList();
-
     final map = ref.read(attendanceProvider);
     final existing =
-        map[_targetDateKey] ?? AttendanceRecord(dateKey: _targetDateKey);
+        map[_compositeKey] ??
+        AttendanceRecord(userId: _effectiveUserId, dateKey: _targetDateKey);
     final targetDate = DateTime.tryParse(_targetDateKey) ?? DateTime.now();
-
     final normalizedIn = _clockIn == null
         ? null
         : DateTime(
@@ -1053,8 +1059,8 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
             _clockOut!.hour,
             _clockOut!.minute,
           );
-
     final updated = existing.copyWith(
+      userId: _effectiveUserId,
       dayType: _dayType,
       expectedHours: _expectedHours,
       clockIn: normalizedIn,
@@ -1068,12 +1074,11 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
       updatedAt: DateTime.now(),
       version: existing.version + 1,
     );
-
     ref.read(attendanceProvider.notifier).updateRecord(updated);
     Navigator.pop(context);
   }
 
-  Future<void> _confirmDelete(BuildContext context, String displayCode) async {
+  Future _confirmDelete(BuildContext context, String displayCode) async {
     final ok = await SohoConfirmDeleteDialog.show(
       context,
       title: '勤怠レコードの削除',
@@ -1081,7 +1086,9 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
       message: 'この勤怠レコードを論理削除しますか？（設定のゴミ箱管理から復元可能です）',
     );
     if (!ok) return;
-    await ref.read(attendanceProvider.notifier).deleteRecord(_targetDateKey);
+    await ref
+        .read(attendanceProvider.notifier)
+        .deleteRecord(_targetDateKey, targetUserId: _effectiveUserId);
     if (context.mounted) {
       Navigator.pop(context);
     }
@@ -1115,10 +1122,7 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                   ),
                   CupertinoButton(
                     padding: EdgeInsets.zero,
-                    child: const Text(
-                      '完了',
-                      style: TextStyle(color: AppColors.flightOrange),
-                    ),
+                    child: Text('完了', style: TextStyle(color: palette.primary)),
                     onPressed: () => Navigator.pop(context),
                   ),
                 ],

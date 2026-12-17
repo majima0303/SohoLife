@@ -7,8 +7,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/constants/module_type.dart';
 import '../../core/module/module_registry_provider.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
+import '../../core/vault/deployment_mode_provider.dart';
+import '../../core/vault/local_device_settings_storage.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
+import 'sections/appearance_section.dart';
 import 'sections/data_management_section.dart';
+import 'sections/deployment_mode_section.dart';
 import 'sections/general_tenant_section.dart';
 import 'sections/issuer_seal_section.dart';
 import 'sections/notification_settings_section.dart';
@@ -46,7 +51,7 @@ class SettingsPage extends ConsumerWidget {
   }) {
     Navigator.push(
       context,
-      CupertinoPageRoute(
+      CupertinoPageRoute<void>(
         builder: (_) => SettingsDetailSubPage(title: title, child: child),
       ),
     );
@@ -55,9 +60,16 @@ class SettingsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
+    final deviceConfig = ref.watch(localDeviceConfigProvider);
+    final deployment = ref.watch(deploymentStateProvider);
     final notifier = ref.read(settingsProvider.notifier);
     final registry = ref.watch(moduleRegistryProvider);
-    final palette = AppThemePalette.of(context, settings.themeMode);
+    final palette = AppThemePalette.of(
+      context,
+      settings.themeMode,
+      colorTheme: settings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
     final isSoleProprietor =
         settings.businessMode == BusinessMode.soleProprietor;
 
@@ -70,11 +82,28 @@ class SettingsPage extends ConsumerWidget {
       return true;
     }).toList();
 
+    final appearanceSummary =
+        '${settings.themeMode.label}・${settings.colorTheme.label}・文字:${settings.fontScale.label}';
+
     final commonMenus = <_CommonMenuItem>[
       _CommonMenuItem(
+        icon: Icons.cloud_sync_rounded,
+        title: '運用スタイル・保存先設定',
+        subtitle: '現在: ${deployment.pattern.badgeLabel}',
+        sectionBuilder: () => const DeploymentModeSection(),
+      ),
+      _CommonMenuItem(
+        icon: Icons.palette_outlined,
+        title: '外観・カラーテーマ・文字サイズ',
+        subtitle: appearanceSummary,
+        sectionBuilder: () => const AppearanceSection(),
+      ),
+      _CommonMenuItem(
         icon: Icons.business_rounded,
-        title: '事業者・メンバー・外観',
-        subtitle: '事業者名・運営形態・決算月・テーマ・メンバー権限',
+        title: '事業者・メンバー管理',
+        subtitle: settings.isMultiUserMode
+            ? '事業者名・運営形態・決算月・メンバー権限（${settings.activeMembers.length}名有効）'
+            : '事業者名・運営形態・決算月',
         sectionBuilder: () => const GeneralTenantSection(),
       ),
       if (settings.canEditTenantAndSeal)
@@ -94,7 +123,9 @@ class SettingsPage extends ConsumerWidget {
         _CommonMenuItem(
           icon: Icons.storage_rounded,
           title: 'データ管理・バックアップ',
-          subtitle: '統合JSON出力・復元・ゴミ箱・全データ初期化',
+          subtitle: deviceConfig.isCloudDriveMode
+              ? 'クラウド最新保存/取込・世代バックアップ・初期化'
+              : '世代バックアップ・ゴミ箱・全データ初期化',
           sectionBuilder: () => const DataManagementSection(),
         ),
     ];
@@ -102,9 +133,9 @@ class SettingsPage extends ConsumerWidget {
     return Scaffold(
       backgroundColor: palette.background,
       appBar: AppBar(
-        title: const Text(
+        title: Text(
           '⚙️ 設定・環境構築',
-          style: TextStyle(
+          style: typo.titleMedium.copyWith(
             fontFamily: 'Monospace',
             fontWeight: FontWeight.bold,
           ),
@@ -125,7 +156,7 @@ class SettingsPage extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _buildGroupHeader('グループA：事業者・共通基盤設定'),
+              _buildGroupHeader(palette, typo, 'グループA：事業者・共通基盤設定'),
               Card(
                 color: palette.card,
                 margin: EdgeInsets.zero,
@@ -141,6 +172,7 @@ class SettingsPage extends ConsumerWidget {
                       _buildCommonMenuTile(
                         context: context,
                         palette: palette,
+                        typo: typo,
                         item: commonMenus[i],
                         isFirst: i == 0,
                         isLast: i == commonMenus.length - 1,
@@ -150,15 +182,14 @@ class SettingsPage extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 24),
-              _buildGroupHeader('グループB：機能モジュール管理（プラグインDI）'),
+              _buildGroupHeader(palette, typo, 'グループB：機能モジュール管理（プラグインDI）'),
               Padding(
                 padding: const EdgeInsets.only(bottom: 12, left: 4, right: 4),
                 child: Text(
                   settings.isMember
                       ? '一般メンバー権限では「勤怠・経費・給与・年末調整」の個人設定のみ利用可能です（機能のON/OFFは管理者が設定します）。'
                       : 'ONにした機能だけがホーム画面で活性化し、行タップで詳細設定を開けます。',
-                  style: TextStyle(
-                    fontSize: 12,
+                  style: typo.bodySmall.copyWith(
                     height: 1.4,
                     color: palette.textSecondary,
                   ),
@@ -168,6 +199,7 @@ class SettingsPage extends ConsumerWidget {
                 _buildModuleMenuCard(
                   context: context,
                   palette: palette,
+                  typo: typo,
                   type: type,
                   isRegistered: registry.containsKey(type),
                   isEnabled: settings.activeModules.contains(type),
@@ -186,6 +218,7 @@ class SettingsPage extends ConsumerWidget {
   Widget _buildCommonMenuTile({
     required BuildContext context,
     required AppThemePalette palette,
+    required SohoTypography typo,
     required _CommonMenuItem item,
     required bool isFirst,
     required bool isLast,
@@ -209,10 +242,10 @@ class SettingsPage extends ConsumerWidget {
             Container(
               padding: const EdgeInsets.all(7),
               decoration: BoxDecoration(
-                color: AppColors.flightOrange.withValues(alpha: 0.16),
+                color: palette.primaryContainer,
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: Icon(item.icon, color: AppColors.flightOrange, size: 18),
+              child: Icon(item.icon, color: palette.primary, size: 18),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -221,8 +254,7 @@ class SettingsPage extends ConsumerWidget {
                 children: [
                   Text(
                     item.title,
-                    style: TextStyle(
-                      fontSize: 13.5,
+                    style: typo.bodyMedium.copyWith(
                       fontWeight: FontWeight.bold,
                       color: palette.textPrimary,
                     ),
@@ -230,10 +262,7 @@ class SettingsPage extends ConsumerWidget {
                   const SizedBox(height: 2),
                   Text(
                     item.subtitle,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: palette.textSecondary,
-                    ),
+                    style: typo.caption.copyWith(color: palette.textSecondary),
                   ),
                 ],
               ),
@@ -253,26 +282,26 @@ class SettingsPage extends ConsumerWidget {
   Widget _buildModuleMenuCard({
     required BuildContext context,
     required AppThemePalette palette,
+    required SohoTypography typo,
     required ModuleType type,
     required bool isRegistered,
     required bool isEnabled,
     required bool canToggle,
     required dynamic modulePlugin,
-    required ValueChanged<bool> onToggle,
+    required ValueChanged onToggle,
   }) {
     final isActive = isEnabled && isRegistered;
     final settingsSection = (isActive && modulePlugin != null)
         ? modulePlugin.buildSettingsSection(context) as Widget?
         : null;
     final canOpenDetail = isActive && settingsSection != null;
-
     return Card(
       color: palette.card,
       margin: const EdgeInsets.only(bottom: 10),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: BorderSide(
-          color: isActive ? AppColors.flightOrange : palette.border,
+          color: isActive ? palette.primary : palette.border,
           width: isActive ? 1.5 : 1.0,
         ),
       ),
@@ -302,15 +331,15 @@ class SettingsPage extends ConsumerWidget {
                       Container(
                         padding: const EdgeInsets.all(7),
                         decoration: BoxDecoration(
-                          color: AppColors.flightOrange.withValues(
-                            alpha: isRegistered ? 0.18 : 0.08,
-                          ),
+                          color: isRegistered
+                              ? palette.primaryContainer
+                              : palette.textSecondary.withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Icon(
                           _getModuleIcon(type),
                           color: isRegistered
-                              ? AppColors.flightOrange
+                              ? palette.primary
                               : palette.textSecondary,
                           size: 18,
                         ),
@@ -326,8 +355,7 @@ class SettingsPage extends ConsumerWidget {
                                 Flexible(
                                   child: Text(
                                     type.title,
-                                    style: TextStyle(
-                                      fontSize: 13.5,
+                                    style: typo.bodyMedium.copyWith(
                                       fontWeight: FontWeight.bold,
                                       color: isRegistered
                                           ? palette.textPrimary
@@ -355,8 +383,7 @@ class SettingsPage extends ConsumerWidget {
                                     ),
                                     child: Text(
                                       '準備中 (${type.phaseName})',
-                                      style: TextStyle(
-                                        fontSize: 10,
+                                      style: typo.caption.copyWith(
                                         fontFamily: 'Monospace',
                                         color: palette.textSecondary,
                                       ),
@@ -368,8 +395,7 @@ class SettingsPage extends ConsumerWidget {
                             const SizedBox(height: 3),
                             Text(
                               type.subtitle,
-                              style: TextStyle(
-                                fontSize: 11,
+                              style: typo.caption.copyWith(
                                 color: palette.textSecondary,
                               ),
                             ),
@@ -378,9 +404,9 @@ class SettingsPage extends ConsumerWidget {
                       ),
                       if (canOpenDetail) ...[
                         const SizedBox(width: 6),
-                        const Icon(
+                        Icon(
                           Icons.chevron_right_rounded,
-                          color: AppColors.flightOrange,
+                          color: palette.primary,
                           size: 20,
                         ),
                       ],
@@ -401,8 +427,8 @@ class SettingsPage extends ConsumerWidget {
                 child: Switch.adaptive(
                   value: isActive,
                   onChanged: (isRegistered && canToggle) ? onToggle : null,
-                  activeThumbColor: Colors.white,
-                  activeTrackColor: AppColors.flightOrange,
+                  activeThumbColor: palette.onPrimary,
+                  activeTrackColor: palette.primary,
                 ),
               ),
             ),
@@ -412,15 +438,18 @@ class SettingsPage extends ConsumerWidget {
     );
   }
 
-  Widget _buildGroupHeader(String title) {
+  Widget _buildGroupHeader(
+    AppThemePalette palette,
+    SohoTypography typo,
+    String title,
+  ) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8, left: 4),
       child: Text(
         title,
-        style: const TextStyle(
-          color: AppColors.flightOrange,
+        style: typo.bodyMedium.copyWith(
+          color: palette.primary,
           fontWeight: FontWeight.bold,
-          fontSize: 13,
           fontFamily: 'Monospace',
         ),
       ),
@@ -433,7 +462,6 @@ class _CommonMenuItem {
   final String title;
   final String subtitle;
   final Widget Function() sectionBuilder;
-
   const _CommonMenuItem({
     required this.icon,
     required this.title,

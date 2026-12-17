@@ -1,3 +1,6 @@
+// ==========================================
+// FILE: lib/features/payroll/payroll_detail_page.dart (1/6)
+// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +10,7 @@ import '../../core/constants/module_type.dart';
 import '../../core/models/base_record.dart';
 import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/responsive_helper.dart';
@@ -103,15 +107,9 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
     }
     switch (status) {
       case PayrollStatus.paid:
-        return SohoStatusBadge(
-          label: status.label,
-          color: AppColors.successGreen,
-        );
+        return SohoStatusBadge(label: status.label, color: palette.success);
       case PayrollStatus.reserved:
-        return SohoStatusBadge(
-          label: status.label,
-          color: AppColors.flightOrange,
-        );
+        return SohoStatusBadge(label: status.label, color: palette.primary);
       case PayrollStatus.planned:
         return SohoStatusBadge(
           label: status.label,
@@ -134,16 +132,20 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
       CupertinoPageRoute<void>(
         builder: (BuildContext _) => SohoDocumentPreviewPage(
           title: '${record.monthKey.replaceAll('-', '年')}月分 給与支払明細書',
-          pdfFileName: 'payslip_${record.monthKey}.pdf',
-          buildPdf: (format) async => pdfBytes,
+          fileName: 'payslip_${record.monthKey}.pdf',
+          buildPdf: () async => pdfBytes,
         ),
       ),
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/payroll/payroll_detail_page.dart (2/6)
+  // ==========================================
   Future<void> openExpenseLinkPicker(
     BuildContext context,
     AppThemePalette palette,
+    SohoTypography typo,
     PayrollRecord record,
     List<ExpenseRecord> unsettledExpenses,
   ) async {
@@ -171,8 +173,8 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
                 width: double.infinity,
                 child: ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.flightOrange,
-                    foregroundColor: Colors.white,
+                    backgroundColor: palette.primary,
+                    foregroundColor: palette.onPrimary,
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
@@ -181,7 +183,10 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
                   icon: const Icon(Icons.link_rounded, size: 18),
                   label: Text(
                     '選択した ${selectedIds.length}件 を給与へ紐づける',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
+                    style: typo.bodyMedium.copyWith(
+                      color: palette.onPrimary,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   onPressed: selectedIds.isEmpty
                       ? null
@@ -201,9 +206,12 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   TextField(
-                    style: TextStyle(color: palette.textPrimary, fontSize: 13),
+                    style: typo.bodyMedium,
                     decoration: InputDecoration(
                       hintText: '支払先・件名・管理コードで検索...',
+                      hintStyle: typo.bodySmall.copyWith(
+                        color: palette.textSecondary.withValues(alpha: 0.7),
+                      ),
                       prefixIcon: const Icon(Icons.search_rounded, size: 18),
                       isDense: true,
                       border: OutlineInputBorder(
@@ -219,9 +227,8 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
                       child: Center(
                         child: Text(
                           '紐づけ可能な未精算の立替経費はありません',
-                          style: TextStyle(
+                          style: typo.bodySmall.copyWith(
                             color: palette.textSecondary,
-                            fontSize: 12,
                           ),
                         ),
                       ),
@@ -231,29 +238,24 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
                       final checked = selectedIds.contains(exp.id);
                       return CheckboxListTile(
                         value: checked,
-                        activeColor: AppColors.flightOrange,
+                        activeColor: palette.primary,
                         contentPadding: EdgeInsets.zero,
                         title: Text(
                           '${DateFormat('MM/dd').format(exp.date)}  ${exp.title}',
-                          style: TextStyle(
-                            color: palette.textPrimary,
-                            fontSize: 13,
+                          style: typo.bodyMedium.copyWith(
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         subtitle: Text(
                           '${exp.vendor.isEmpty ? "支払先未記載" : exp.vendor}  (${exp.displayCode})',
-                          style: TextStyle(
+                          style: typo.caption.copyWith(
                             color: palette.textSecondary,
-                            fontSize: 11,
                           ),
                         ),
                         secondary: Text(
                           CurrencyFormatter.format(exp.amount),
-                          style: TextStyle(
-                            color: palette.textPrimary,
+                          style: typo.bodyMedium.copyWith(
                             fontFamily: 'Monospace',
-                            fontSize: 13,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -277,13 +279,21 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/payroll/payroll_detail_page.dart (3/6)
+  // ==========================================
   @override
   Widget build(BuildContext context) {
     final payrollState = ref.watch(payrollProvider);
     final notifier = ref.read(payrollProvider.notifier);
     final appSettings = ref.watch(settingsProvider);
     final accSettings = ref.watch(accountingSettingsProvider);
-    final palette = AppThemePalette.of(context, appSettings.themeMode);
+    final palette = AppThemePalette.of(
+      context,
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
 
     final int effectiveFiscalEnd =
         widget.fiscalEndMonth ?? appSettings.effectiveFiscalEndMonth;
@@ -295,8 +305,6 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
     final bool canEditRole =
         appSettings.userRole == UserRole.admin ||
         appSettings.userRole == UserRole.accountant;
-    final activeMembers = appSettings.members.where((m) => m.isActive).toList();
-    final bool showUserSwitcher = canEditRole && activeMembers.length >= 2;
 
     final List<String> fiscalMonthKeys = buildFiscalMonthKeys(
       currentFiscalYear,
@@ -388,16 +396,11 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
                   ),
                 );
               },
-              icon: const Icon(
-                Icons.bolt_rounded,
-                size: 16,
-                color: AppColors.flightOrange,
-              ),
-              label: const Text(
+              icon: Icon(Icons.bolt_rounded, size: 16, color: palette.primary),
+              label: Text(
                 '12ヶ月生成',
-                style: TextStyle(
-                  color: AppColors.flightOrange,
-                  fontSize: 12,
+                style: typo.bodySmall.copyWith(
+                  color: palette.primary,
                   fontWeight: FontWeight.bold,
                 ),
               ),
@@ -411,6 +414,7 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
         masterPane: buildMasterPane(
           context: context,
           palette: palette,
+          typo: typo,
           currentFiscalYear: currentFiscalYear,
           effectiveFiscalEnd: effectiveFiscalEnd,
           fiscalMonthKeys: fiscalMonthKeys,
@@ -428,6 +432,7 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
         detailPane: buildDetailPane(
           context: context,
           palette: palette,
+          typo: typo,
           appSettings: appSettings,
           closedFiscalYears: closedFiscalYears,
           activeMonthKey: activeMonthKey,
@@ -441,9 +446,13 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/payroll/payroll_detail_page.dart (4/6)
+  // ==========================================
   Widget buildMasterPane({
     required BuildContext context,
     required AppThemePalette palette,
+    required SohoTypography typo,
     required int currentFiscalYear,
     required int effectiveFiscalEnd,
     required List<String> fiscalMonthKeys,
@@ -472,6 +481,7 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
             children: [
               IconButton(
                 icon: const Icon(Icons.chevron_left_rounded),
+                color: palette.textPrimary,
                 onPressed: () {
                   setState(() {
                     selectedFiscalYear = currentFiscalYear - 1;
@@ -487,17 +497,14 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
                 children: [
                   Text(
                     '$currentFiscalYear年度 給与タイムライン',
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 14,
+                    style: typo.bodyMedium.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   Text(
                     '${fiscalMonthKeys.first.replaceAll('-', '/')} 〜 ${fiscalMonthKeys.last.replaceAll('-', '/')}',
-                    style: TextStyle(
+                    style: typo.caption.copyWith(
                       color: palette.textSecondary,
-                      fontSize: 11,
                       fontFamily: 'Monospace',
                     ),
                   ),
@@ -505,6 +512,7 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
               ),
               IconButton(
                 icon: const Icon(Icons.chevron_right_rounded),
+                color: palette.textPrimary,
                 onPressed: () {
                   setState(() {
                     selectedFiscalYear = currentFiscalYear + 1;
@@ -528,6 +536,35 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
             palette: palette,
             includeAllOption: false,
             selectedUserId: activeUserId,
+            memberStatusBuilder: (member) {
+              final targetKey = activeMonthKey ?? fiscalMonthKeys.first;
+              final rec = ref
+                  .read(payrollProvider)
+                  .findRecord(member.userId, targetKey);
+              if (rec == null) {
+                return MemberSelectorStatusInfo(
+                  dotColor: palette.textSecondary,
+                  statusLabel: '未作成',
+                );
+              }
+              switch (rec.payrollStatus) {
+                case PayrollStatus.paid:
+                  return MemberSelectorStatusInfo(
+                    dotColor: palette.success,
+                    statusLabel: '支払済',
+                  );
+                case PayrollStatus.reserved:
+                  return MemberSelectorStatusInfo(
+                    dotColor: palette.primary,
+                    statusLabel: '予約済',
+                  );
+                case PayrollStatus.planned:
+                  return MemberSelectorStatusInfo(
+                    dotColor: palette.textSecondary,
+                    statusLabel: '計画',
+                  );
+              }
+            },
             onSelected: (String? newUserId) {
               if (newUserId != null) {
                 setState(() => selectedUserId = newUserId);
@@ -536,7 +573,6 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
           ),
         ],
         const SizedBox(height: 10),
-
         SohoGroupedCard(
           palette: palette,
           child: Column(
@@ -557,7 +593,7 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
                       palette: palette,
                       label: '社保・税控除計',
                       amount: yearDeductionSum,
-                      color: AppColors.errorRed,
+                      color: palette.critical,
                     ),
                   ),
                 ],
@@ -570,7 +606,7 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
                       palette: palette,
                       label: '立替経費精算累計',
                       amount: yearExpenseSum,
-                      color: AppColors.successGreen,
+                      color: palette.success,
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -579,7 +615,7 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
                       palette: palette,
                       label: '差引手取支給計',
                       amount: yearNetSum,
-                      color: AppColors.flightOrange,
+                      color: palette.primary,
                     ),
                   ),
                 ],
@@ -587,7 +623,6 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
             ],
           ),
         ),
-        // 管理者・経理担当者のみ：全メンバー横断の支給予定日超過アラートバナー
         if (canEditRole)
           Builder(
             builder: (context) {
@@ -619,22 +654,21 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
                 padding: const EdgeInsets.only(top: 10),
                 child: SohoGroupedCard(
                   palette: palette,
-                  borderColor: AppColors.errorRed,
+                  borderColor: palette.critical,
                   borderWidth: 1.2,
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.warning_amber_rounded,
-                        color: AppColors.errorRed,
+                        color: palette.critical,
                         size: 20,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           '支給予定日を超過している未支給給与（全メンバー計 ${overdueList.length}件）があります',
-                          style: const TextStyle(
-                            color: AppColors.errorRed,
-                            fontSize: 12,
+                          style: typo.bodySmall.copyWith(
+                            color: palette.critical,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -645,18 +679,17 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
               );
             },
           ),
-
         if (unsettledExpenses.isNotEmpty) ...[
           const SizedBox(height: 10),
           SohoGroupedCard(
             palette: palette,
-            borderColor: AppColors.flightOrange,
+            borderColor: palette.primary,
             borderWidth: 1.2,
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.receipt_long_rounded,
-                  color: AppColors.flightOrange,
+                  color: palette.primary,
                   size: 20,
                 ),
                 const SizedBox(width: 8),
@@ -666,17 +699,14 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
                     children: [
                       Text(
                         '未精算の立替経費が ${unsettledExpenses.length}件 あります',
-                        style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 12,
+                        style: typo.bodySmall.copyWith(
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                       Text(
                         '合計: ${CurrencyFormatter.format(unsettledExpenses.fold<double>(0.0, (s, e) => s + e.amount))}',
-                        style: TextStyle(
+                        style: typo.caption.copyWith(
                           color: palette.textSecondary,
-                          fontSize: 11,
                           fontFamily: 'Monospace',
                         ),
                       ),
@@ -718,6 +748,9 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/payroll/payroll_detail_page.dart (5/6)
+  // ==========================================
   Widget buildKpiTile({
     required AppThemePalette palette,
     required String label,
@@ -747,7 +780,6 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
     final notifier = ref.read(payrollProvider.notifier);
     final badge = buildPayrollStatusBadge(record?.payrollStatus, palette);
     final monthLabel = '${monthKey.replaceAll('-', '年')}月分';
-    // 管理者・経理担当者のみ：支給予定日超過かつ未支給の月にインライン警告を表示
     String? inlineWarning;
     if (canEditRole &&
         record != null &&
@@ -784,8 +816,6 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
       isDimmed: record == null,
       warningMessage: inlineWarning,
       onTap: () async {
-        // ... 既存の onTap 処理そのまま ...
-
         if (isWide) {
           setState(() {
             selectedMonthKey = (selectedMonthKey == monthKey) ? null : monthKey;
@@ -828,6 +858,7 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
   Widget buildDetailPane({
     required BuildContext context,
     required AppThemePalette palette,
+    required SohoTypography typo,
     required AppSettings appSettings,
     required List<int> closedFiscalYears,
     required String? activeMonthKey,
@@ -845,7 +876,7 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
       return Center(
         child: Text(
           '左のタイムラインから対象月を選択してください',
-          style: TextStyle(color: palette.textSecondary, fontSize: 13),
+          style: typo.bodyMedium.copyWith(color: palette.textSecondary),
         ),
       );
     }
@@ -858,32 +889,24 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
-                Icons.payments_outlined,
-                size: 40,
-                color: AppColors.flightOrange,
-              ),
+              Icon(Icons.payments_outlined, size: 40, color: palette.primary),
               const SizedBox(height: 12),
               Text(
                 '${activeMonthKey.replaceAll('-', '年')}月分の給与明細はまだ作成されていません',
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                ),
+                style: typo.titleMedium,
               ),
               const SizedBox(height: 6),
               Text(
                 '給与マスタ設定（基本給・社会保険料・住民税12ヶ月マスタ）から初期明細を作成できます。',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: palette.textSecondary, fontSize: 12),
+                style: typo.bodySmall.copyWith(color: palette.textSecondary),
               ),
               if (canEditRole) ...[
                 const SizedBox(height: 16),
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.flightOrange,
-                    foregroundColor: Colors.white,
+                    backgroundColor: palette.primary,
+                    foregroundColor: palette.onPrimary,
                   ),
                   onPressed: () async {
                     await notifier.ensureRecordForMonth(
@@ -892,7 +915,13 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
                     );
                   },
                   icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('マスタからこの月の明細を作成'),
+                  label: Text(
+                    'マスタからこの月の明細を作成',
+                    style: typo.bodySmall.copyWith(
+                      color: palette.onPrimary,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ),
               ],
             ],
@@ -900,7 +929,9 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
         ),
       );
     }
-
+    // ==========================================
+    // FILE: lib/features/payroll/payroll_detail_page.dart (6/6)
+    // ==========================================
     final isClosedYear = BusinessDayHelper.isClosedFiscalYear(
       targetDate: selectedRecord.scheduledPayDate,
       fiscalEndMonth: effectiveFiscalEnd,
@@ -926,19 +957,19 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (isClosedYear)
-            const Padding(
-              padding: EdgeInsets.only(bottom: 12),
-              child: SohoLockBanner(message: '年度末繰越済みの確定年度のため編集・確定解除はできません。'),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: SohoLockBanner(
+                palette: palette,
+                message: '年度末繰越済みの確定年度のため編集・確定解除はできません。',
+              ),
             ),
           SohoDetailPaneHeader(
             palette: palette,
             badges: [
               statusBadge,
               if (selectedRecord.reimbursedExpenseTotal > 0)
-                const SohoTagBadge(
-                  label: '立替精算合算あり',
-                  color: AppColors.successGreen,
-                ),
+                SohoTagBadge(label: '立替精算合算あり', color: palette.success),
             ],
             title:
                 '${selectedRecord.monthKey.replaceAll('-', '年')}月分 給与・役員報酬明細',
@@ -949,12 +980,18 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
               if (canEditRole && !isClosedYear)
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.flightOrange,
-                    foregroundColor: Colors.white,
+                    backgroundColor: palette.primary,
+                    foregroundColor: palette.onPrimary,
                     minimumSize: const Size(0, 38),
                   ),
                   icon: const Icon(Icons.edit_rounded, size: 16),
-                  label: const Text('金額・ステータス編集'),
+                  label: Text(
+                    '金額・ステータス編集',
+                    style: typo.bodySmall.copyWith(
+                      color: palette.onPrimary,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                   onPressed: () async {
                     await showSohoAdaptiveSheet<void>(
                       context: context,
@@ -971,7 +1008,7 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(minimumSize: const Size(0, 38)),
                 icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
-                label: const Text('給与支払明細書 PDF'),
+                label: Text('給与支払明細書 PDF', style: typo.bodySmall),
                 onPressed: () =>
                     openPayslipPdfPreview(context, selectedRecord, appSettings),
               ),
@@ -980,14 +1017,14 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
           const SizedBox(height: 14),
           SohoGroupedCard(
             palette: palette,
-            borderColor: AppColors.flightOrange,
+            borderColor: palette.primary,
             borderWidth: 1.2,
             child: SohoKeyValueRow(
               palette: palette,
               label: '差引手取支給額（振込額）',
               amount: selectedRecord.netPay,
               isEmphasized: true,
-              valueColor: AppColors.flightOrange,
+              valueColor: palette.primary,
             ),
           ),
           const SizedBox(height: 14),
@@ -1095,7 +1132,7 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
                             label: '控除合計',
                             amount: selectedRecord.totalDeductions,
                             isEmphasized: true,
-                            valueColor: AppColors.errorRed,
+                            valueColor: palette.critical,
                           ),
                         ],
                       ),
@@ -1114,14 +1151,14 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
                     onTap: () => openExpenseLinkPicker(
                       context,
                       palette,
+                      typo,
                       selectedRecord,
                       unsettledExpenses,
                     ),
-                    child: const Text(
+                    child: Text(
                       '[ ＋ 未精算経費を取り込む ]',
-                      style: TextStyle(
-                        color: AppColors.flightOrange,
-                        fontSize: 11,
+                      style: typo.caption.copyWith(
+                        color: palette.primary,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -1133,9 +1170,8 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
             child: linkedExpenses.isEmpty
                 ? Text(
                     'この月の給与に合算されている立替経費はありません。',
-                    style: TextStyle(
+                    style: typo.bodySmall.copyWith(
                       color: palette.textSecondary,
-                      fontSize: 12,
                     ),
                   )
                 : Column(
@@ -1147,18 +1183,13 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
                             Expanded(
                               child: Text(
                                 '${DateFormat('MM/dd').format(exp.date)}  ${exp.title} (${exp.displayCode})',
-                                style: TextStyle(
-                                  color: palette.textPrimary,
-                                  fontSize: 12,
-                                ),
+                                style: typo.bodySmall,
                               ),
                             ),
                             Text(
                               CurrencyFormatter.format(exp.amount),
-                              style: TextStyle(
-                                color: palette.textPrimary,
+                              style: typo.bodySmall.copyWith(
                                 fontFamily: 'Monospace',
-                                fontSize: 12,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
@@ -1193,10 +1224,7 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
             SohoSectionHeader(palette: palette, title: '備考・メモ'),
             SohoGroupedCard(
               palette: palette,
-              child: Text(
-                selectedRecord.memo!,
-                style: TextStyle(color: palette.textPrimary, fontSize: 13),
-              ),
+              child: Text(selectedRecord.memo!, style: typo.bodyMedium),
             ),
           ],
         ],

@@ -1,3 +1,6 @@
+// ==========================================
+// FILE: lib/features/home/home_page.dart (1/5)
+// ==========================================
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -7,8 +10,12 @@ import '../../core/constants/module_type.dart';
 import '../../core/module/module_registry_provider.dart';
 import '../../core/module/soho_module.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/responsive_helper.dart';
+import '../../core/vault/cloud_sync_status_provider.dart';
+import '../../core/vault/deployment_mode_provider.dart';
+import '../../core/widgets/cockpit_module_carousel.dart';
 import '../../core/widgets/simulated_user_switcher_pill.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
 import '../accounting/accounting_provider.dart';
@@ -20,7 +27,6 @@ import '../settings/settings_page.dart';
 import '../settings/settings_provider.dart';
 import '../tax_payment/tax_payment_provider.dart';
 import '../year_end_tax/year_end_tax_provider.dart';
-import '../../core/widgets/cockpit_module_carousel.dart';
 import 'widgets/pending_tasks_accordion.dart';
 
 /// 🛩️ SOHO LIFE メインコックピット画面 UI
@@ -95,7 +101,9 @@ class _HomePageState extends ConsumerState<HomePage> {
             );
           }
           break;
-
+        // ==========================================
+        // FILE: lib/features/home/home_page.dart (2/5)
+        // ==========================================
         case ModuleType.sales:
           final hasSalesWarning = ref.watch(salesPendingTaskWarningProvider);
           if (hasSalesWarning) {
@@ -216,13 +224,22 @@ class _HomePageState extends ConsumerState<HomePage> {
     return children;
   }
 
+  // ==========================================
+  // FILE: lib/features/home/home_page.dart (3/5)
+  // ==========================================
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
     final registry = ref.watch(moduleRegistryProvider);
-    final palette = AppThemePalette.of(context, settings.themeMode);
+    final palette = AppThemePalette.of(
+      context,
+      settings.themeMode,
+      colorTheme: settings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
     final isCorporate = settings.businessMode == BusinessMode.corporate;
     final isCompact = ResponsiveHelper.isCompact(context);
+    final deployment = ref.watch(deploymentStateProvider);
 
     final activeTypes = ModuleType.values.where((type) {
       if (!settings.activeModules.contains(type)) return false;
@@ -242,52 +259,126 @@ class _HomePageState extends ConsumerState<HomePage> {
       isCorporate: isCorporate,
     );
 
+    final companyLabel = settings.companyName.isEmpty
+        ? (isCorporate ? '1人法人' : '個人事業主')
+        : settings.companyName;
+
     return Scaffold(
       backgroundColor: palette.background,
       appBar: AppBar(
-        title: Row(
+        titleSpacing: isCompact ? 6 : 12,
+        title: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              '✈️ SOHO LIFE',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 20,
-                letterSpacing: 1.0,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: AppColors.flightOrange.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: AppColors.flightOrange, width: 0.8),
-                ),
-                child: Text(
-                  settings.companyName.isEmpty
-                      ? (isCorporate ? '1人法人' : '個人事業主')
-                      : settings.companyName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: AppColors.flightOrange,
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    '✈️ SOHO LIFE',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: typo.titleMedium.copyWith(
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.3,
+                    ),
                   ),
                 ),
-              ),
+                if (!isCompact) ...[
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: palette.primaryContainer,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: palette.primary.withValues(alpha: 0.65),
+                          width: 0.8,
+                        ),
+                      ),
+                      child: Text(
+                        companyLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: typo.caption.copyWith(
+                          color: palette.primary,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
+            if (isCompact)
+              Text(
+                companyLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: typo.caption.copyWith(
+                  color: palette.primary,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
           ],
         ),
         backgroundColor: palette.card.withValues(alpha: 0.85),
         elevation: 0,
         actions: [
-          const SimulatedUserSwitcherPill(),
+          if (deployment.showCloudDriveSyncUi) const _CloudSyncUnsavedBadge(),
+          if (deployment.showCloudDbSyncIndicator)
+            Container(
+              margin: const EdgeInsets.only(right: 4),
+              padding: EdgeInsets.symmetric(
+                horizontal: isCompact ? 6 : 8,
+                vertical: 4,
+              ),
+              decoration: BoxDecoration(
+                color: palette.success.withValues(
+                  alpha: palette.isLight ? 0.14 : 0.22,
+                ),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: palette.success.withValues(alpha: 0.6),
+                  width: 0.8,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.cloud_done_rounded,
+                    size: 13,
+                    color: palette.success,
+                  ),
+                  if (!isCompact) ...[
+                    const SizedBox(width: 4),
+                    Text(
+                      'DB同期',
+                      style: typo.caption.copyWith(
+                        color: palette.success,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          if (deployment.isMultiUserMode) const SimulatedUserSwitcherPill(),
           IconButton(
-            icon: const Icon(
+            padding: isCompact ? const EdgeInsets.all(4) : null,
+            constraints: isCompact
+                ? const BoxConstraints(minWidth: 32, minHeight: 32)
+                : null,
+            icon: Icon(
               Icons.settings_rounded,
-              color: AppColors.flightOrange,
+              color: palette.primary,
+              size: 20,
             ),
             tooltip: '設定画面を開く',
             onPressed: () {
@@ -297,7 +388,7 @@ class _HomePageState extends ConsumerState<HomePage> {
               );
             },
           ),
-          const SizedBox(width: 8),
+          SizedBox(width: isCompact ? 2 : 8),
         ],
         flexibleSpace: ClipRect(
           child: BackdropFilter(
@@ -306,8 +397,11 @@ class _HomePageState extends ConsumerState<HomePage> {
           ),
         ),
       ),
+      // ==========================================
+      // FILE: lib/features/home/home_page.dart (4/5)
+      // ==========================================
       body: activeModules.isEmpty
-          ? _buildEmptyState(context, palette)
+          ? _buildEmptyState(context, palette, typo)
           : SingleChildScrollView(
               padding: const EdgeInsets.symmetric(vertical: 12),
               child: SohoResponsiveContainer(
@@ -327,7 +421,6 @@ class _HomePageState extends ConsumerState<HomePage> {
     );
   }
 
-  /// 📐 medium / expanded (>= 600pt) 向けメイソンリー風2カラム構成（余白完全均一版）
   Widget _buildMasonryTwoColumns(
     BuildContext context,
     List<SohoModule> activeModules,
@@ -343,7 +436,6 @@ class _HomePageState extends ConsumerState<HomePage> {
         rightColumnWidgets.add(card);
       }
     }
-
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Row(
@@ -367,7 +459,11 @@ class _HomePageState extends ConsumerState<HomePage> {
     );
   }
 
-  Widget _buildEmptyState(BuildContext context, AppThemePalette palette) {
+  Widget _buildEmptyState(
+    BuildContext context,
+    AppThemePalette palette,
+    SohoTypography typo,
+  ) {
     return SohoResponsiveContainer(
       maxWidth: 640.0,
       child: Center(
@@ -383,30 +479,19 @@ class _HomePageState extends ConsumerState<HomePage> {
                   shape: BoxShape.circle,
                   border: Border.all(color: palette.border, width: 1.5),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.extension_off_rounded,
                   size: 56,
-                  color: AppColors.flightOrange,
+                  color: palette.primary,
                 ),
               ),
               const SizedBox(height: 24),
-              Text(
-                'アクティブな機能がありません',
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
+              Text('アクティブな機能がありません', style: typo.titleLarge),
               const SizedBox(height: 8),
               Text(
                 'SOHO LIFEは必要な機能のみを選択して使用するコックピット型システムです。右上ギアアイコンの設定画面から利用したい機能をONにしてください。',
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: palette.textSecondary,
-                  fontSize: 13,
-                  height: 1.5,
-                ),
+                style: typo.bodySmall.copyWith(height: 1.5),
               ),
               const SizedBox(height: 24),
               ElevatedButton.icon(
@@ -419,10 +504,16 @@ class _HomePageState extends ConsumerState<HomePage> {
                   );
                 },
                 icon: const Icon(Icons.settings_rounded, size: 18),
-                label: const Text('設定画面で機能を有効化'),
+                label: Text(
+                  '設定画面で機能を有効化',
+                  style: typo.bodyMedium.copyWith(
+                    color: palette.onPrimary,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.flightOrange,
-                  foregroundColor: Colors.white,
+                  backgroundColor: palette.primary,
+                  foregroundColor: palette.onPrimary,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 24,
                     vertical: 12,
@@ -435,6 +526,51 @@ class _HomePageState extends ConsumerState<HomePage> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+// ==========================================
+// FILE: lib/features/home/home_page.dart (5/5)
+// ==========================================
+class _CloudSyncUnsavedBadge extends ConsumerWidget {
+  const _CloudSyncUnsavedBadge();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hasUnsynced = ref.watch(hasUnsyncedCloudChangesProvider);
+    if (!hasUnsynced) return const SizedBox.shrink();
+
+    final settings = ref.watch(settingsProvider);
+    final palette = AppThemePalette.of(
+      context,
+      settings.themeMode,
+      colorTheme: settings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
+
+    return Container(
+      margin: const EdgeInsets.only(right: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: palette.warning.withValues(alpha: palette.isLight ? 0.14 : 0.22),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: palette.warning, width: 0.9),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.cloud_upload_rounded, size: 13, color: palette.warning),
+          const SizedBox(width: 3),
+          Text(
+            '未保存',
+            style: typo.caption.copyWith(
+              color: palette.warning,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ],
       ),
     );
   }

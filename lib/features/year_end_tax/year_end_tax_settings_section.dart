@@ -1,9 +1,14 @@
+// ==========================================
+// FILE: lib/features/year_end_tax/year_end_tax_settings_section.dart (1/1)
+// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
-import '../../core/widgets/soho_common_widgets.dart';
+import '../../core/theme/app_typography.dart';
+import '../../core/widgets/soho_common_widgets.dart' hide SohoStatusBadge;
+import '../../core/widgets/soho_responsive_widgets.dart';
 import '../settings/settings_provider.dart';
 import 'year_end_tax_detail_page.dart';
 import 'year_end_tax_model.dart';
@@ -20,10 +25,27 @@ class YearEndTaxSettingsSection extends ConsumerWidget {
       return const SizedBox.shrink();
     }
 
-    final palette = AppThemePalette.of(context, appSettings.themeMode);
+    final palette = AppThemePalette.of(
+      context,
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final yetState = ref.watch(yearEndTaxProvider);
     final activeRecord = yetState.activeRecord;
     final status = activeRecord?.workflowStatus ?? YearEndTaxStatus.draft;
+
+    final Color badgeColor;
+    switch (status) {
+      case YearEndTaxStatus.completed:
+        badgeColor = palette.success;
+      case YearEndTaxStatus.draft:
+        badgeColor = palette.textSecondary;
+      case YearEndTaxStatus.pendingApproval:
+        badgeColor = palette.primary;
+      case YearEndTaxStatus.rejected:
+        badgeColor = palette.critical;
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -41,11 +63,10 @@ class YearEndTaxSettingsSection extends ConsumerWidget {
                 ),
               );
             },
-            child: const Text(
+            child: Text(
               '[ 源泉徴収簿を開く ]',
-              style: TextStyle(
-                color: AppColors.flightOrange,
-                fontSize: 11,
+              style: typo.caption.copyWith(
+                color: palette.primary,
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -61,37 +82,27 @@ class YearEndTaxSettingsSection extends ConsumerWidget {
                 children: [
                   Text(
                     '${yetState.selectedYear}年分 年末調整ステータス',
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 13,
+                    style: typo.bodyMedium.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  status == YearEndTaxStatus.completed
-                      ? SohoStatusBadge.success(status.label)
-                      : status == YearEndTaxStatus.draft
-                      ? SohoStatusBadge.neutral(status.label, palette)
-                      : SohoStatusBadge.warning(status.label),
+                  SohoStatusBadge(label: status.label, color: badgeColor),
                 ],
               ),
               Divider(color: palette.border, height: 18),
               Text(
                 '還流先・締切自動化ルール',
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.bold,
-                ),
+                style: typo.bodySmall.copyWith(fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 4),
               Text(
                 '12月給与支払日の5営業日前までの承認は12月給与へ、締切後および再年調確定時は翌年1月給与の源泉徴収還付へ自動反映されます。',
-                style: TextStyle(color: palette.textSecondary, fontSize: 11.5),
+                style: typo.caption.copyWith(color: palette.textSecondary),
               ),
               Divider(color: palette.border, height: 18),
               Text(
                 '給与設定の税法上扶養親族数（自動連携）: 現在 ${appSettings.dependentsCount} 名',
-                style: TextStyle(color: palette.textSecondary, fontSize: 11.5),
+                style: typo.caption.copyWith(color: palette.textSecondary),
               ),
             ],
           ),

@@ -1,3 +1,6 @@
+// ==========================================
+// FILE: lib/features/expense/expense_edit_sheet.dart (1/4)
+// ==========================================
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -11,6 +14,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/models/base_record.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/vault/local_device_settings_storage.dart';
@@ -221,12 +225,16 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
     );
   }
 
-  void saveRecord({bool keepForNext = false}) {
+  void saveRecord(
+    AppThemePalette palette,
+    SohoTypography typo, {
+    bool keepForNext = false,
+  }) {
     if (isDateClosed(selectedDate)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('確定済みの過年度日付では登録・更新できません'),
-          backgroundColor: AppColors.errorRed,
+        SnackBar(
+          content: const Text('確定済みの過年度日付では登録・更新できません'),
+          backgroundColor: palette.critical,
         ),
       );
       return;
@@ -240,9 +248,9 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
 
     if (amount <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('税込金額を入力してください'),
-          backgroundColor: AppColors.warningOrange,
+        SnackBar(
+          content: const Text('税込金額を入力してください'),
+          backgroundColor: palette.warning,
         ),
       );
       return;
@@ -250,9 +258,9 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
 
     if (!validateInvoiceNumber(invoiceNumber)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('インボイス登録番号は「T + 13桁の半角数字」または空欄で入力してください'),
-          backgroundColor: AppColors.warningOrange,
+        SnackBar(
+          content: const Text('インボイス登録番号は「T + 13桁の半角数字」または空欄で入力してください'),
+          backgroundColor: palette.warning,
         ),
       );
       return;
@@ -283,12 +291,12 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
           sequenceNumber: nextSeq,
         );
     final id = widget.initialRecord?.id ?? RecordHelper.generateRecordId('exp');
-
     final List<ExpenseAuditLog> auditLogs = widget.initialRecord != null
         ? List<ExpenseAuditLog>.from(widget.initialRecord!.auditLogs)
-        : [];
+        : <ExpenseAuditLog>[];
     if (!isNew && widget.initialRecord != null) {
-      final beforeSnap = widget.initialRecord!.toJson()..['auditLogs'] = [];
+      final beforeSnap = widget.initialRecord!.toJson()
+        ..['auditLogs'] = <dynamic>[];
       auditLogs.add(
         ExpenseAuditLog(
           id: RecordHelper.generateRecordId('aud'),
@@ -306,11 +314,9 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
     final nextStatus = isReimb
         ? (widget.initialRecord?.settlementStatus ?? SettlementStatus.unsettled)
         : SettlementStatus.settled;
-    // 一般メンバー(member)による個人立替経費の新規/本登録時は「申請中(pending)」にする
     final nextApprovalStatus = (appSettings.isMember && isReimb)
         ? ApprovalStatus.pending
         : ApprovalStatus.approved;
-
     final record = ExpenseRecord(
       id: id,
       displayCode: widget.initialRecord?.displayCode ?? displayCode,
@@ -350,32 +356,53 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
       showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('⚠️ 重複登録の可能性'),
-          content: const Text('同一日付・同一金額・同一支払先の経費がすでに存在します。二重保存しますか？'),
+          backgroundColor: palette.card,
+          title: Text(
+            '⚠️ 重複登録の可能性',
+            style: typo.titleMedium.copyWith(fontWeight: FontWeight.bold),
+          ),
+          content: Text(
+            '同一日付・同一金額・同一支払先の経費がすでに存在します。二重保存しますか？',
+            style: typo.bodySmall.copyWith(color: palette.textSecondary),
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('キャンセル'),
+              child: Text(
+                'キャンセル',
+                style: typo.bodySmall.copyWith(color: palette.textSecondary),
+              ),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.flightOrange,
+                backgroundColor: palette.primary,
+                foregroundColor: palette.onPrimary,
               ),
               onPressed: () {
                 Navigator.pop(ctx);
-                performSave(record, keepForNext);
+                performSave(record, palette, keepForNext: keepForNext);
               },
-              child: const Text('保存する'),
+              child: Text(
+                '保存する',
+                style: typo.bodySmall.copyWith(
+                  color: palette.onPrimary,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ),
           ],
         ),
       );
       return;
     }
-    performSave(record, keepForNext);
+    performSave(record, palette, keepForNext: keepForNext);
   }
 
-  void performSave(ExpenseRecord record, bool keepForNext) {
+  void performSave(
+    ExpenseRecord record,
+    AppThemePalette palette, {
+    required bool keepForNext,
+  }) {
     ref.read(expenseProvider.notifier).saveExpense(record);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -383,7 +410,7 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
           '経費明細を確定保存しました (¥${record.amount.toStringAsFixed(0)})',
           style: const TextStyle(fontFamily: 'Monospace'),
         ),
-        backgroundColor: AppColors.successGreen,
+        backgroundColor: palette.success,
         duration: const Duration(seconds: 2),
       ),
     );
@@ -420,6 +447,9 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
     }
   }
 
+  // ==========================================
+  // FILE: lib/features/expense/expense_edit_sheet.dart (2/4)
+  // ==========================================
   @override
   Widget build(BuildContext context) {
     if (widget.initialRecord != null) {
@@ -447,7 +477,15 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
     final settingsState = ref.watch(settingsProvider);
     final isCorporate = settingsState.businessMode == BusinessMode.corporate;
     final expenseSettings = ref.watch(expenseSettingsProvider);
-    final palette = AppThemePalette.fromMode(settingsState.themeMode);
+    final palette = AppThemePalette.of(
+      context,
+      settingsState.themeMode,
+      colorTheme: settingsState.colorTheme,
+    );
+    final typo = SohoTypography(
+      palette: palette,
+      scale: settingsState.fontScale,
+    );
     final isValidInvoice = validateInvoiceNumber(invoiceController.text);
     final isEditing = widget.initialRecord != null;
     final isDraftRecord =
@@ -494,9 +532,9 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                   // タイトルバー
                   Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.receipt_long_rounded,
-                        color: AppColors.flightOrange,
+                        color: palette.primary,
                         size: 20,
                       ),
                       const SizedBox(width: 8),
@@ -505,18 +543,16 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                           isDraftRecord
                               ? '🤖 OCR仮登録の確認・確定'
                               : (isEditing ? '📸 経費明細の編集' : '📸 経費クイック登録'),
-                          style: TextStyle(
-                            color: palette.textPrimary,
+                          style: typo.titleMedium.copyWith(
                             fontWeight: FontWeight.bold,
-                            fontSize: 16,
                           ),
                         ),
                       ),
                       if (isEditing && !isReadOnly)
                         IconButton(
-                          icon: const Icon(
+                          icon: Icon(
                             Icons.delete_outline_rounded,
-                            color: AppColors.errorRed,
+                            color: palette.critical,
                           ),
                           tooltip: '論理削除',
                           onPressed: () =>
@@ -533,18 +569,20 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                   ),
                   Divider(color: palette.border, height: 16),
                   if (isClosedYear) ...[
-                    const SohoLockBanner(
+                    SohoLockBanner(
+                      palette: palette,
                       message: '年度末繰越済みの過年度日付のため、編集・登録・削除はできません。',
                     ),
                     const SizedBox(height: 12),
                   ] else if (isSettlementLocked) ...[
                     SohoLockBanner(
+                      palette: palette,
                       message:
                           '「${widget.initialRecord!.settlementStatus.label}」状態のため編集・削除はロックされています。',
                     ),
                     const SizedBox(height: 12),
                   ],
-                  // 0. 証憑プレビュー ＆ 個別OCR読取・再読取（新規添付・既存編集の両方に対応）
+                  // 0. 証憑プレビュー ＆ 個別OCR読取・再読取
                   if ((widget.initialRecord != null &&
                           widget.initialRecord!.hasReceipt) ||
                       receiptIdList.isNotEmpty ||
@@ -588,9 +626,9 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                                   ? null
                                   : OutlinedButton.icon(
                                       style: OutlinedButton.styleFrom(
-                                        foregroundColor: AppColors.flightOrange,
-                                        side: const BorderSide(
-                                          color: AppColors.flightOrange,
+                                        foregroundColor: palette.primary,
+                                        side: BorderSide(
+                                          color: palette.primary,
                                         ),
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 8,
@@ -622,23 +660,23 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                                               if (res == -1) {
                                                 ScaffoldMessenger.of(context)
                                                     .showSnackBar(
-                                                      const SnackBar(
-                                                        content: Text(
+                                                      SnackBar(
+                                                        content: const Text(
                                                           'Gemini APIキーが未設定です。設定画面で登録してください。',
                                                         ),
                                                         backgroundColor:
-                                                            AppColors.errorRed,
+                                                            palette.critical,
                                                       ),
                                                     );
                                               }
                                             },
                                       icon: isAnalyzing
-                                          ? const SizedBox(
+                                          ? SizedBox(
                                               width: 12,
                                               height: 12,
                                               child: CircularProgressIndicator(
                                                 strokeWidth: 2,
-                                                color: AppColors.flightOrange,
+                                                color: palette.primary,
                                               ),
                                             )
                                           : const Icon(
@@ -651,8 +689,8 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                                             : (widget.initialRecord == null
                                                   ? 'OCR読取'
                                                   : 'OCR再読取'),
-                                        style: const TextStyle(
-                                          fontSize: 11,
+                                        style: typo.caption.copyWith(
+                                          color: palette.primary,
                                           fontWeight: FontWeight.bold,
                                         ),
                                       ),
@@ -666,33 +704,31 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                                   vertical: 10,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: AppColors.flightOrange.withValues(
+                                  color: palette.primary.withValues(
                                     alpha: 0.14,
                                   ),
                                   borderRadius: BorderRadius.circular(8),
                                   border: Border.all(
-                                    color: AppColors.flightOrange.withValues(
+                                    color: palette.primary.withValues(
                                       alpha: 0.5,
                                     ),
                                   ),
                                 ),
                                 child: Row(
                                   children: [
-                                    const SizedBox(
+                                    SizedBox(
                                       width: 14,
                                       height: 14,
                                       child: CircularProgressIndicator(
                                         strokeWidth: 2,
-                                        color: AppColors.flightOrange,
+                                        color: palette.primary,
                                       ),
                                     ),
                                     const SizedBox(width: 10),
                                     Expanded(
                                       child: Text(
                                         '🤖 AIがレシートの内容を読み取っています...（数秒で自動入力されます）',
-                                        style: TextStyle(
-                                          color: palette.textPrimary,
-                                          fontSize: 11,
+                                        style: typo.caption.copyWith(
                                           fontWeight: FontWeight.bold,
                                         ),
                                       ),
@@ -707,30 +743,29 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                               Container(
                                 padding: const EdgeInsets.all(10),
                                 decoration: BoxDecoration(
-                                  color: AppColors.errorRed.withValues(
+                                  color: palette.critical.withValues(
                                     alpha: 0.12,
                                   ),
                                   borderRadius: BorderRadius.circular(8),
                                   border: Border.all(
-                                    color: AppColors.errorRed.withValues(
+                                    color: palette.critical.withValues(
                                       alpha: 0.5,
                                     ),
                                   ),
                                 ),
                                 child: Row(
                                   children: [
-                                    const Icon(
+                                    Icon(
                                       Icons.error_outline_rounded,
-                                      color: AppColors.errorRed,
+                                      color: palette.critical,
                                       size: 16,
                                     ),
                                     const SizedBox(width: 8),
                                     Expanded(
                                       child: Text(
                                         displayError,
-                                        style: const TextStyle(
-                                          color: AppColors.errorRed,
-                                          fontSize: 11,
+                                        style: typo.caption.copyWith(
+                                          color: palette.critical,
                                           fontWeight: FontWeight.bold,
                                         ),
                                       ),
@@ -746,7 +781,11 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                     ),
                   ],
                   // 1. easy_date_timeline 風 日付選択ヘッダーバー
-                  buildEasyDateTimelineBar(palette, isReadOnly: isReadOnly),
+                  buildEasyDateTimelineBar(
+                    palette,
+                    typo,
+                    isReadOnly: isReadOnly,
+                  ),
                   const SizedBox(height: 14),
                   // 2. 勘定科目選択 ＆ 電帳法保存区分
                   Row(
@@ -758,9 +797,8 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                           children: [
                             Text(
                               '勘定科目:',
-                              style: TextStyle(
+                              style: typo.caption.copyWith(
                                 color: palette.textSecondary,
-                                fontSize: 11,
                                 fontFamily: 'Monospace',
                               ),
                             ),
@@ -783,9 +821,7 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                                             : '雑費'),
                                   isExpanded: true,
                                   dropdownColor: palette.card,
-                                  style: TextStyle(
-                                    color: palette.textPrimary,
-                                    fontSize: 13,
+                                  style: typo.bodyMedium.copyWith(
                                     fontWeight: FontWeight.bold,
                                   ),
                                   items:
@@ -830,9 +866,8 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                           children: [
                             Text(
                               '電帳法 保存区分:',
-                              style: TextStyle(
+                              style: typo.caption.copyWith(
                                 color: palette.textSecondary,
-                                fontSize: 11,
                                 fontFamily: 'Monospace',
                               ),
                             ),
@@ -840,20 +875,14 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                             SizedBox(
                               width: double.infinity,
                               child: SegmentedButton(
-                                segments: const [
+                                segments: [
                                   ButtonSegment(
                                     value: ExpenseStorageType.scanner,
-                                    label: Text(
-                                      '撮影/紙',
-                                      style: TextStyle(fontSize: 10),
-                                    ),
+                                    label: Text('撮影/紙', style: typo.caption),
                                   ),
                                   ButtonSegment(
                                     value: ExpenseStorageType.electronic,
-                                    label: Text(
-                                      '電子データ',
-                                      style: TextStyle(fontSize: 10),
-                                    ),
+                                    label: Text('電子データ', style: typo.caption),
                                   ),
                                 ],
                                 selected: {selectedStorageType},
@@ -872,6 +901,9 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                       ),
                     ],
                   ),
+                  // ==========================================
+                  // FILE: lib/features/expense/expense_edit_sheet.dart (3/4)
+                  // ==========================================
                   const SizedBox(height: 14),
                   // 3. 支払先 ＆ 件名
                   Row(
@@ -880,15 +912,11 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                         child: TextField(
                           controller: vendorController,
                           enabled: !isReadOnly,
-                          style: TextStyle(
-                            color: palette.textPrimary,
-                            fontSize: 13,
-                          ),
+                          style: typo.bodyMedium,
                           decoration: InputDecoration(
                             labelText: '支払先 (店舗・取引先)',
-                            labelStyle: TextStyle(
+                            labelStyle: typo.bodySmall.copyWith(
                               color: palette.textSecondary,
-                              fontSize: 12,
                             ),
                             isDense: true,
                             border: OutlineInputBorder(
@@ -902,15 +930,11 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                         child: TextField(
                           controller: titleController,
                           enabled: !isReadOnly,
-                          style: TextStyle(
-                            color: palette.textPrimary,
-                            fontSize: 13,
-                          ),
+                          style: typo.bodyMedium,
                           decoration: InputDecoration(
                             labelText: '件名・摘要 (任意)',
-                            labelStyle: TextStyle(
+                            labelStyle: typo.bodySmall.copyWith(
                               color: palette.textSecondary,
-                              fontSize: 12,
                             ),
                             isDense: true,
                             border: OutlineInputBorder(
@@ -944,18 +968,16 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                                     const TextInputType.numberWithOptions(
                                       decimal: true,
                                     ),
-                                style: const TextStyle(
+                                style: typo.headlineLarge.copyWith(
                                   fontFamily: 'Monospace',
-                                  fontSize: 20,
                                   fontWeight: FontWeight.bold,
-                                  color: AppColors.flightOrange,
+                                  color: palette.primary,
                                 ),
                                 decoration: InputDecoration(
                                   labelText: '税込金額 (円)',
                                   prefixText: '¥ ',
-                                  labelStyle: TextStyle(
+                                  labelStyle: typo.bodySmall.copyWith(
                                     color: palette.textSecondary,
-                                    fontSize: 12,
                                   ),
                                   isDense: true,
                                   border: OutlineInputBorder(
@@ -969,15 +991,14 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                             const SizedBox(width: 10),
                             Expanded(
                               flex: 5,
-                              child: SegmentedButton(
-                                segments: const [
+                              child: SegmentedButton<double>(
+                                segments: [
                                   ButtonSegment(
                                     value: 0.10,
                                     label: Text(
                                       '10%',
-                                      style: TextStyle(
+                                      style: typo.caption.copyWith(
                                         fontFamily: 'Monospace',
-                                        fontSize: 11,
                                       ),
                                     ),
                                   ),
@@ -985,9 +1006,8 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                                     value: 0.08,
                                     label: Text(
                                       '8%',
-                                      style: TextStyle(
+                                      style: typo.caption.copyWith(
                                         fontFamily: 'Monospace',
-                                        fontSize: 11,
                                       ),
                                     ),
                                   ),
@@ -995,7 +1015,7 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                                 selected: {selectedTaxRate},
                                 onSelectionChanged: isReadOnly
                                     ? null
-                                    : (Set setVal) {
+                                    : (Set<double> setVal) {
                                         setState(() {
                                           selectedTaxRate = setVal.first;
                                           recalculateTax();
@@ -1011,9 +1031,8 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                           children: [
                             Text(
                               'うち消費税額 (自動計算):',
-                              style: TextStyle(
+                              style: typo.caption.copyWith(
                                 color: palette.textSecondary,
-                                fontSize: 11,
                                 fontFamily: 'Monospace',
                               ),
                             ),
@@ -1026,10 +1045,8 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                                     const TextInputType.numberWithOptions(
                                       decimal: true,
                                     ),
-                                style: TextStyle(
+                                style: typo.bodySmall.copyWith(
                                   fontFamily: 'Monospace',
-                                  fontSize: 12,
-                                  color: palette.textPrimary,
                                 ),
                                 decoration: const InputDecoration(
                                   isDense: true,
@@ -1053,31 +1070,24 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                   TextField(
                     controller: invoiceController,
                     enabled: !isReadOnly,
-                    style: const TextStyle(
-                      fontFamily: 'Monospace',
-                      fontSize: 13,
-                    ),
+                    style: typo.bodyMedium.copyWith(fontFamily: 'Monospace'),
                     decoration: InputDecoration(
                       labelText: 'インボイス登録番号 (T+13桁 / 空欄可)',
                       hintText: 'T1234567890123',
-                      labelStyle: TextStyle(
+                      labelStyle: typo.bodySmall.copyWith(
                         color: palette.textSecondary,
-                        fontSize: 12,
                       ),
                       isDense: true,
                       errorText: isValidInvoice
                           ? null
                           : 'T+13桁の半角数字形式で入力してください',
-                      errorStyle: const TextStyle(
-                        color: AppColors.flightOrange,
-                        fontSize: 11,
-                      ),
+                      errorStyle: typo.caption.copyWith(color: palette.primary),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(10),
                         borderSide: BorderSide(
                           color: isValidInvoice
                               ? palette.border
-                              : AppColors.flightOrange,
+                              : palette.primary,
                         ),
                       ),
                     ),
@@ -1092,31 +1102,29 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                         vertical: 8,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.flightOrange.withValues(alpha: 0.1),
+                        color: palette.primary.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(
-                          color: AppColors.flightOrange.withValues(alpha: 0.3),
+                          color: palette.primary.withValues(alpha: 0.3),
                         ),
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Expanded(
+                          Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
                                   '個人立替経費 (要精算)',
-                                  style: TextStyle(
+                                  style: typo.bodyMedium.copyWith(
                                     fontWeight: FontWeight.bold,
-                                    fontSize: 13,
                                   ),
                                 ),
                                 Text(
                                   '役員個人のポケットマネーで立替払いした場合にON',
-                                  style: TextStyle(
-                                    color: AppColors.textMuted,
-                                    fontSize: 11,
+                                  style: typo.caption.copyWith(
+                                    color: palette.textSecondary,
                                   ),
                                 ),
                               ],
@@ -1124,7 +1132,7 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                           ),
                           CupertinoSwitch(
                             value: isReimbursableFlag,
-                            activeTrackColor: AppColors.flightOrange,
+                            activeTrackColor: palette.primary,
                             onChanged: isReadOnly
                                 ? null
                                 : (bool val) =>
@@ -1144,18 +1152,17 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                       ),
                       child: Row(
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.info_outline_rounded,
                             size: 16,
-                            color: AppColors.flightOrange,
+                            color: palette.primary,
                           ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               '※家事按分が必要な経費は、事業割合を計算した後の金額を入力してください',
-                              style: TextStyle(
+                              style: typo.caption.copyWith(
                                 color: palette.textSecondary,
-                                fontSize: 11,
                               ),
                             ),
                           ),
@@ -1170,15 +1177,11 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                         child: TextField(
                           controller: memoController,
                           enabled: !isReadOnly,
-                          style: TextStyle(
-                            color: palette.textPrimary,
-                            fontSize: 12,
-                          ),
+                          style: typo.bodySmall,
                           decoration: InputDecoration(
                             labelText: 'メモ・補足 (任意)',
-                            labelStyle: TextStyle(
+                            labelStyle: typo.caption.copyWith(
                               color: palette.textSecondary,
-                              fontSize: 11,
                             ),
                             isDense: true,
                             border: OutlineInputBorder(
@@ -1194,7 +1197,7 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                             color:
                                 (receiptBase64Data != null ||
                                     receiptIdList.isNotEmpty)
-                                ? AppColors.successGreen
+                                ? palette.success
                                 : palette.border,
                           ),
                           shape: RoundedRectangleBorder(
@@ -1207,8 +1210,11 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                         ),
                         onPressed: isReadOnly
                             ? null
-                            : () =>
-                                  showReceiptAttachmentDialog(context, palette),
+                            : () => showReceiptAttachmentDialog(
+                                context,
+                                palette,
+                                typo,
+                              ),
                         icon: Icon(
                           (receiptBase64Data != null ||
                                   receiptIdList.isNotEmpty)
@@ -1218,20 +1224,19 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                           color:
                               (receiptBase64Data != null ||
                                   receiptIdList.isNotEmpty)
-                              ? AppColors.successGreen
-                              : AppColors.flightOrange,
+                              ? palette.success
+                              : palette.primary,
                         ),
                         label: Text(
                           (receiptBase64Data != null ||
                                   receiptIdList.isNotEmpty)
                               ? '領収書添付済'
                               : '領収書添付',
-                          style: TextStyle(
-                            fontSize: 11,
+                          style: typo.caption.copyWith(
                             color:
                                 (receiptBase64Data != null ||
                                     receiptIdList.isNotEmpty)
-                                ? AppColors.successGreen
+                                ? palette.success
                                 : palette.textPrimary,
                           ),
                         ),
@@ -1245,7 +1250,7 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                       width: double.infinity,
                       child: OutlinedButton(
                         onPressed: () => Navigator.pop(context),
-                        child: const Text('閉じる（ロック中）'),
+                        child: Text('閉じる（ロック中）', style: typo.bodySmall),
                       ),
                     )
                   else
@@ -1257,7 +1262,7 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                               side: BorderSide(
                                 color: isEditing
                                     ? palette.border
-                                    : AppColors.flightOrange,
+                                    : palette.primary,
                               ),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
@@ -1266,18 +1271,21 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                             ),
                             onPressed: isEditing
                                 ? null
-                                : () => saveRecord(keepForNext: true),
+                                : () => saveRecord(
+                                    palette,
+                                    typo,
+                                    keepForNext: true,
+                                  ),
                             child: Text(
                               '保存して次を入力',
-                              style: TextStyle(
+                              style: typo.bodyMedium.copyWith(
                                 fontFamily: 'Monospace',
                                 fontWeight: FontWeight.bold,
                                 color: isEditing
                                     ? palette.textSecondary.withValues(
                                         alpha: 0.5,
                                       )
-                                    : AppColors.flightOrange,
-                                fontSize: 13,
+                                    : palette.primary,
                               ),
                             ),
                           ),
@@ -1286,22 +1294,23 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                         Expanded(
                           child: ElevatedButton(
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.flightOrange,
-                              foregroundColor: Colors.white,
+                              backgroundColor: palette.primary,
+                              foregroundColor: palette.onPrimary,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
                               ),
                               padding: const EdgeInsets.symmetric(vertical: 12),
                             ),
-                            onPressed: () => saveRecord(keepForNext: false),
+                            onPressed: () =>
+                                saveRecord(palette, typo, keepForNext: false),
                             child: Text(
                               isDraftRecord
                                   ? '本登録して確定'
                                   : (isEditing ? '変更内容を更新' : '保存して閉じる'),
-                              style: const TextStyle(
+                              style: typo.bodyMedium.copyWith(
+                                color: palette.onPrimary,
                                 fontFamily: 'Monospace',
                                 fontWeight: FontWeight.bold,
-                                fontSize: 13,
                               ),
                             ),
                           ),
@@ -1317,9 +1326,13 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/expense/expense_edit_sheet.dart (4/4)
+  // ==========================================
   /// easy_date_timeline 風 日付選択タイムラインヘッダーバー
   Widget buildEasyDateTimelineBar(
-    AppThemePalette palette, {
+    AppThemePalette palette,
+    SohoTypography typo, {
     bool isReadOnly = false,
   }) {
     final now = DateTime.now();
@@ -1341,11 +1354,9 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
             children: [
               Text(
                 '発生日: ${DateFormat('yyyy/MM/dd (E)', 'ja_JP').format(selectedDate)}',
-                style: TextStyle(
-                  color: palette.textPrimary,
+                style: typo.bodyMedium.copyWith(
                   fontFamily: 'Monospace',
                   fontWeight: FontWeight.bold,
-                  fontSize: 13,
                 ),
               ),
               Row(
@@ -1354,6 +1365,7 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                     '今日',
                     today,
                     palette,
+                    typo,
                     isReadOnly: isReadOnly,
                   ),
                   const SizedBox(width: 4),
@@ -1361,6 +1373,7 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                     '昨日',
                     yesterday,
                     palette,
+                    typo,
                     isReadOnly: isReadOnly,
                   ),
                   const SizedBox(width: 4),
@@ -1368,23 +1381,24 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                     '先月末',
                     lastMonthEnd,
                     palette,
+                    typo,
                     isReadOnly: isReadOnly,
                   ),
                   const SizedBox(width: 6),
                   InkWell(
                     onTap: isReadOnly
                         ? null
-                        : () => openCupertinoDatePicker(context, palette),
+                        : () => openCupertinoDatePicker(context, palette, typo),
                     child: Container(
                       padding: const EdgeInsets.all(5),
                       decoration: BoxDecoration(
-                        color: AppColors.flightOrange.withValues(alpha: 0.15),
+                        color: palette.primary.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(6),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.calendar_month_rounded,
                         size: 16,
-                        color: AppColors.flightOrange,
+                        color: palette.primary,
                       ),
                     ),
                   ),
@@ -1412,12 +1426,10 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                     width: 44,
                     margin: const EdgeInsets.only(right: 6),
                     decoration: BoxDecoration(
-                      color: isSelected ? AppColors.flightOrange : palette.card,
+                      color: isSelected ? palette.primary : palette.card,
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
-                        color: isSelected
-                            ? AppColors.flightOrange
-                            : palette.border,
+                        color: isSelected ? palette.primary : palette.border,
                       ),
                     ),
                     child: Column(
@@ -1425,21 +1437,19 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                       children: [
                         Text(
                           DateFormat('E', 'ja_JP').format(day),
-                          style: TextStyle(
-                            fontSize: 10,
+                          style: typo.caption.copyWith(
                             color: isSelected
-                                ? Colors.white
+                                ? palette.onPrimary
                                 : palette.textSecondary,
                           ),
                         ),
                         Text(
                           '${day.day}',
-                          style: TextStyle(
-                            fontSize: 13,
+                          style: typo.bodyMedium.copyWith(
                             fontFamily: 'Monospace',
                             fontWeight: FontWeight.bold,
                             color: isSelected
-                                ? Colors.white
+                                ? palette.onPrimary
                                 : palette.textPrimary,
                           ),
                         ),
@@ -1458,7 +1468,8 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
   Widget buildQuickJumpChip(
     String label,
     DateTime targetDate,
-    AppThemePalette palette, {
+    AppThemePalette palette,
+    SohoTypography typo, {
     bool isReadOnly = false,
   }) {
     final isSelected =
@@ -1472,25 +1483,28 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
         decoration: BoxDecoration(
-          color: isSelected ? AppColors.flightOrange : palette.background,
+          color: isSelected ? palette.primary : palette.background,
           borderRadius: BorderRadius.circular(6),
           border: Border.all(
-            color: isSelected ? AppColors.flightOrange : palette.border,
+            color: isSelected ? palette.primary : palette.border,
           ),
         ),
         child: Text(
           label,
-          style: TextStyle(
-            fontSize: 10,
+          style: typo.caption.copyWith(
             fontWeight: FontWeight.bold,
-            color: isSelected ? Colors.white : palette.textSecondary,
+            color: isSelected ? palette.onPrimary : palette.textSecondary,
           ),
         ),
       ),
     );
   }
 
-  void openCupertinoDatePicker(BuildContext context, AppThemePalette palette) {
+  void openCupertinoDatePicker(
+    BuildContext context,
+    AppThemePalette palette,
+    SohoTypography typo,
+  ) {
     showCupertinoModalPopup(
       context: context,
       builder: (BuildContext popupCtx) => Container(
@@ -1506,16 +1520,15 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                 children: [
                   Text(
                     '発生日付選択',
-                    style: TextStyle(
-                      color: palette.textPrimary,
+                    style: typo.bodyMedium.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   CupertinoButton(
                     padding: EdgeInsets.zero,
-                    child: const Text(
+                    child: Text(
                       '完了',
-                      style: TextStyle(color: AppColors.flightOrange),
+                      style: typo.bodyMedium.copyWith(color: palette.primary),
                     ),
                     onPressed: () => Navigator.pop(popupCtx),
                   ),
@@ -1539,15 +1552,13 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
   void showReceiptAttachmentDialog(
     BuildContext context,
     AppThemePalette palette,
+    SohoTypography typo,
   ) {
     showDialog(
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
         backgroundColor: palette.card,
-        title: Text(
-          '📸 電帳法 証憑添付 (画像/PDF)',
-          style: TextStyle(color: palette.textPrimary, fontSize: 16),
-        ),
+        title: Text('📸 電帳法 証憑添付 (画像/PDF)', style: typo.titleMedium),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1570,11 +1581,11 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                           BuildContext errCtx,
                           Object error,
                           StackTrace? stack,
-                        ) => const Center(
+                        ) => Center(
                           child: Icon(
                             Icons.picture_as_pdf_rounded,
                             size: 40,
-                            color: AppColors.flightOrange,
+                            color: palette.primary,
                           ),
                         ),
                   ),
@@ -1585,26 +1596,24 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: AppColors.successGreen.withValues(alpha: 0.12),
+                  color: palette.success.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
-                    color: AppColors.successGreen.withValues(alpha: 0.5),
+                    color: palette.success.withValues(alpha: 0.5),
                   ),
                 ),
                 child: Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.check_circle_rounded,
-                      color: AppColors.successGreen,
+                      color: palette.success,
                       size: 18,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         '添付済みファイル: ${receiptIdList.first}',
-                        style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 12,
+                        style: typo.bodySmall.copyWith(
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -1616,8 +1625,8 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
             ],
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.flightOrange,
-                foregroundColor: Colors.white,
+                backgroundColor: palette.primary,
+                foregroundColor: palette.onPrimary,
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
@@ -1664,9 +1673,12 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                 await runLocalOcrOnAttachedFile();
               },
               icon: const Icon(Icons.upload_file_rounded, size: 18),
-              label: const Text(
+              label: Text(
                 'ファイルを選択して添付 (画像/PDF)',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                style: typo.bodySmall.copyWith(
+                  color: palette.onPrimary,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
           ],
@@ -1682,14 +1694,17 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                 });
                 Navigator.pop(ctx);
               },
-              child: const Text(
+              child: Text(
                 '添付を解除',
-                style: TextStyle(color: Colors.redAccent),
+                style: typo.bodySmall.copyWith(color: palette.critical),
               ),
             ),
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: Text('閉じる', style: TextStyle(color: palette.textSecondary)),
+            child: Text(
+              '閉じる',
+              style: typo.bodySmall.copyWith(color: palette.textSecondary),
+            ),
           ),
         ],
       ),

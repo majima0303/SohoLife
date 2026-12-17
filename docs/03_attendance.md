@@ -28,7 +28,7 @@
 
 ### 2.1 1日1レコード・事前明細方式 (`AttendanceRecord`)
 * 締め日の概念を持たず、対象カレンダー月（1日〜末日）の全日程レコードを事前生成・表示する（Riverpod `build()` 内クラッシュ防止のため `addPostFrameCallback` 経由で補完生成）。
-* 同一日付キー（`YYYY-MM-DD`）内に**予定枠**（`dayType`, `expectedHours`）と**実績枠**（`clockIn`, `clockOut`, `clockInLocation`, `clockOutLocation`, `breakHours`, `netWorkHours`, `allocations`）を統合保持する。
+* ユーザー別複合キー（`${userId}_${YYYY-MM-DD}`、永続化IDもユーザー単位で分離）内に**予定枠**（`dayType`, `expectedHours`）と**実績枠**（`clockIn`, `clockOut`, `clockInLocation`, `clockOutLocation`, `breakHours`, `netWorkHours`, `allocations`）を統合保持し、ログイン中メンバー（`activeMemberId`）単位で独立管理する。
 * **予定工数の初期値・区分連動ルール**:
   * 平日の未設定日は `expectedHours = 0.0h` とし、UI上は `予定: 未設定` と表示する（無条件に `8.0h` を自動セットしない）。
   * 土日および日本の祝日（`!BusinessDayHelper.isBusinessDay(date)`）は、初期作成時に自動で `legalHoliday`（公休・休日 / `0.0h`）をセットする。

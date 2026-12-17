@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
@@ -173,10 +174,13 @@ class _ManualJournalSheetState extends ConsumerState<ManualJournalSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final appSettings = ref.watch(settingsProvider);
     final palette = AppThemePalette.of(
       context,
-      ref.watch(settingsProvider.select((s) => s.themeMode)),
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
     );
+    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final isEdit = widget.editEntry != null;
 
     return ClipRRect(
@@ -205,9 +209,7 @@ class _ManualJournalSheetState extends ConsumerState<ManualJournalSheet> {
                         isEdit
                             ? '📒 特例仕訳編集 (${widget.editEntry!.displayCode})'
                             : '📒 特例ダイレクト仕訳登録',
-                        style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 15,
+                        style: typo.titleMedium.copyWith(
                           fontWeight: FontWeight.bold,
                           fontFamily: 'Monospace',
                         ),
@@ -221,14 +223,13 @@ class _ManualJournalSheetState extends ConsumerState<ManualJournalSheet> {
                       ),
                     ],
                   ),
-                  const Divider(),
+                  Divider(color: palette.border),
 
                   // 1. ワンタップ定型テンプレート
                   Text(
                     '定型プリセット（ワンタップ入力）',
-                    style: TextStyle(
+                    style: typo.caption.copyWith(
                       color: palette.textSecondary,
-                      fontSize: 11,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -238,10 +239,7 @@ class _ManualJournalSheetState extends ConsumerState<ManualJournalSheet> {
                     child: Row(
                       children: [
                         ActionChip(
-                          label: const Text(
-                            '残高通知・手数料',
-                            style: TextStyle(fontSize: 11),
-                          ),
+                          label: Text('残高通知・手数料', style: typo.caption),
                           onPressed: () => _applyPreset(
                             debit: '支払手数料',
                             credit: '普通預金',
@@ -251,10 +249,7 @@ class _ManualJournalSheetState extends ConsumerState<ManualJournalSheet> {
                         ),
                         const SizedBox(width: 6),
                         ActionChip(
-                          label: const Text(
-                            '普通預金 受取利息',
-                            style: TextStyle(fontSize: 11),
-                          ),
+                          label: Text('普通預金 受取利息', style: typo.caption),
                           onPressed: () => _applyPreset(
                             debit: '普通預金',
                             credit: '受取利息',
@@ -264,10 +259,7 @@ class _ManualJournalSheetState extends ConsumerState<ManualJournalSheet> {
                         ),
                         const SizedBox(width: 6),
                         ActionChip(
-                          label: const Text(
-                            '減価償却費(決算)',
-                            style: TextStyle(fontSize: 11),
-                          ),
+                          label: Text('減価償却費(決算)', style: typo.caption),
                           onPressed: () => _applyPreset(
                             debit: '減価償却費',
                             credit: '工具器具備品',
@@ -281,7 +273,7 @@ class _ManualJournalSheetState extends ConsumerState<ManualJournalSheet> {
                   ),
                   const SizedBox(height: 12),
 
-                  // 2. 取引日付（確定ロック済みの過年度は選択不可）
+                  // 2. 取引日付
                   OutlinedButton.icon(
                     onPressed: () async {
                       final accSettings = ref.read(accountingSettingsProvider);
@@ -307,35 +299,39 @@ class _ManualJournalSheetState extends ConsumerState<ManualJournalSheet> {
                         setState(() => _selectedDate = picked);
                       }
                     },
-                    icon: const Icon(Icons.calendar_today_rounded, size: 15),
+                    icon: Icon(
+                      Icons.calendar_today_rounded,
+                      size: 15,
+                      color: palette.primary,
+                    ),
                     label: Text(
                       '取引日付: ${DateFormat('yyyy/MM/dd').format(_selectedDate)}',
-                      style: const TextStyle(fontFamily: 'Monospace'),
+                      style: typo.bodySmall.copyWith(fontFamily: 'Monospace'),
                     ),
                   ),
                   const SizedBox(height: 10),
-
                   // 3. 借方科目 / 貸方科目
                   Row(
                     children: [
                       Expanded(
-                        child: DropdownButtonFormField<String>(
+                        child: DropdownButtonFormField(
                           key: ValueKey('debit_$_debitAccount'),
                           initialValue: _accountOptions.contains(_debitAccount)
                               ? _debitAccount
                               : _accountOptions.first,
-                          decoration: const InputDecoration(
+                          dropdownColor: palette.card,
+                          decoration: InputDecoration(
                             labelText: '借方科目 (左)',
+                            labelStyle: typo.caption.copyWith(
+                              color: palette.textSecondary,
+                            ),
                             isDense: true,
                           ),
                           items: _accountOptions
                               .map(
                                 (a) => DropdownMenuItem(
                                   value: a,
-                                  child: Text(
-                                    a,
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
+                                  child: Text(a, style: typo.bodySmall),
                                 ),
                               )
                               .toList(),
@@ -348,23 +344,24 @@ class _ManualJournalSheetState extends ConsumerState<ManualJournalSheet> {
                       ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: DropdownButtonFormField<String>(
-                          key: ValueKey('credit_$_creditAccount'),
+                        child: DropdownButtonFormField(
+                          key: ValueKey('credit$_creditAccount'),
                           initialValue: _accountOptions.contains(_creditAccount)
                               ? _creditAccount
                               : _accountOptions.first,
-                          decoration: const InputDecoration(
+                          dropdownColor: palette.card,
+                          decoration: InputDecoration(
                             labelText: '貸方科目 (右)',
+                            labelStyle: typo.caption.copyWith(
+                              color: palette.textSecondary,
+                            ),
                             isDense: true,
                           ),
                           items: _accountOptions
                               .map(
                                 (a) => DropdownMenuItem(
                                   value: a,
-                                  child: Text(
-                                    a,
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
+                                  child: Text(a, style: typo.bodySmall),
                                 ),
                               )
                               .toList(),
@@ -378,7 +375,6 @@ class _ManualJournalSheetState extends ConsumerState<ManualJournalSheet> {
                     ],
                   ),
                   const SizedBox(height: 10),
-
                   // 4. 金額 ＆ 税区分
                   Row(
                     children: [
@@ -387,12 +383,14 @@ class _ManualJournalSheetState extends ConsumerState<ManualJournalSheet> {
                         child: TextFormField(
                           controller: _amountController,
                           keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
+                          decoration: InputDecoration(
                             labelText: '仕訳金額 (円) *',
+                            labelStyle: typo.caption.copyWith(
+                              color: palette.textSecondary,
+                            ),
                             isDense: true,
                           ),
-                          style: const TextStyle(
-                            fontSize: 13,
+                          style: typo.bodyMedium.copyWith(
                             fontFamily: 'Monospace',
                             fontWeight: FontWeight.bold,
                           ),
@@ -406,21 +404,22 @@ class _ManualJournalSheetState extends ConsumerState<ManualJournalSheet> {
                       const SizedBox(width: 8),
                       Expanded(
                         flex: 2,
-                        child: DropdownButtonFormField<String>(
-                          key: ValueKey('tax_$_taxCategory'),
+                        child: DropdownButtonFormField(
+                          key: ValueKey('tax$_taxCategory'),
                           initialValue: _taxCategory,
-                          decoration: const InputDecoration(
+                          dropdownColor: palette.card,
+                          decoration: InputDecoration(
                             labelText: '税区分',
+                            labelStyle: typo.caption.copyWith(
+                              color: palette.textSecondary,
+                            ),
                             isDense: true,
                           ),
                           items: _taxOptions
                               .map(
                                 (t) => DropdownMenuItem(
                                   value: t,
-                                  child: Text(
-                                    t,
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
+                                  child: Text(t, style: typo.bodySmall),
                                 ),
                               )
                               .toList(),
@@ -437,23 +436,27 @@ class _ManualJournalSheetState extends ConsumerState<ManualJournalSheet> {
                   // 5. 摘要 ＆ 決算整理フラグ
                   TextFormField(
                     controller: _descController,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: '摘要・取引内容 *',
+                      labelStyle: typo.caption.copyWith(
+                        color: palette.textSecondary,
+                      ),
                       hintText: '例: 期末残高証明書発行手数料',
+                      hintStyle: typo.caption.copyWith(
+                        color: palette.textSecondary.withValues(alpha: 0.6),
+                      ),
                       isDense: true,
                     ),
-                    style: const TextStyle(fontSize: 12),
+                    style: typo.bodySmall,
                     validator: (v) =>
                         (v == null || v.trim().isEmpty) ? '摘要を入力してください' : null,
                   ),
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     dense: true,
+                    activeColor: palette.primary,
                     value: _isClosingAdjustment,
-                    title: const Text(
-                      '決算整理仕訳としてマークする',
-                      style: TextStyle(fontSize: 12),
-                    ),
+                    title: Text('決算整理仕訳としてマークする', style: typo.bodySmall),
                     onChanged: (val) {
                       setState(() => _isClosingAdjustment = val ?? false);
                     },
@@ -464,23 +467,26 @@ class _ManualJournalSheetState extends ConsumerState<ManualJournalSheet> {
                     children: [
                       if (isEdit)
                         IconButton(
-                          icon: const Icon(
+                          icon: Icon(
                             Icons.delete_outline_rounded,
-                            color: Colors.red,
+                            color: palette.critical,
                           ),
                           onPressed: _delete,
                         ),
                       Expanded(
                         child: ElevatedButton(
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.flightOrange,
-                            foregroundColor: Colors.white,
+                            backgroundColor: palette.primary,
+                            foregroundColor: palette.onPrimary,
                             padding: const EdgeInsets.symmetric(vertical: 12),
                           ),
                           onPressed: _save,
                           child: Text(
                             isEdit ? '仕訳を更新する' : '特例仕訳を登録する',
-                            style: const TextStyle(fontWeight: FontWeight.bold),
+                            style: typo.bodyMedium.copyWith(
+                              color: palette.onPrimary,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                       ),

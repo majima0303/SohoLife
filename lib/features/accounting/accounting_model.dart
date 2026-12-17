@@ -238,8 +238,8 @@ class AccountingSettings implements BaseRecord {
     Map<int, FiscalYearOpeningBalance>? openingBalancesByYear,
     List<int>? closedFiscalYears,
     List<FiscalLockAuditLog>? lockAuditLogs,
-  }) : createdAt = createdAt ?? DateTime.now(),
-       updatedAt = updatedAt ?? DateTime.now(),
+  }) : createdAt = createdAt ?? DateTime.fromMillisecondsSinceEpoch(0),
+       updatedAt = updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0),
        openingBalancesByYear = Map<int, FiscalYearOpeningBalance>.unmodifiable(
          openingBalancesByYear ?? const {},
        ),

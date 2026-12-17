@@ -1,3 +1,6 @@
+// ==========================================
+// FILE: lib/features/accounting/accounting_detail_page.dart (1/5)
+// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +10,7 @@ import 'package:intl/intl.dart';
 import '../../core/constants/module_type.dart';
 import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
@@ -58,18 +62,18 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
   }
 
   InputDecoration _buildInputDecoration(
-    AppThemePalette palette, {
+    AppThemePalette palette,
+    SohoTypography typo, {
     String? labelText,
     String? hintText,
     Widget? prefixIcon,
   }) {
     return InputDecoration(
       labelText: labelText,
-      labelStyle: TextStyle(color: palette.textSecondary, fontSize: 12),
+      labelStyle: typo.bodySmall.copyWith(color: palette.textSecondary),
       hintText: hintText,
-      hintStyle: TextStyle(
+      hintStyle: typo.bodySmall.copyWith(
         color: palette.textSecondary.withValues(alpha: 0.65),
-        fontSize: 12,
       ),
       prefixIcon: prefixIcon,
       isDense: true,
@@ -86,21 +90,22 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: AppColors.flightOrange, width: 1.6),
+        borderSide: BorderSide(color: palette.primary, width: 1.6),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final appSettings = ref.watch(settingsProvider);
     final palette = AppThemePalette.of(
       context,
-      ref.watch(settingsProvider.select((s) => s.themeMode)),
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
     );
+    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final fiscalYear = ref.watch(selectedAccountingFiscalYearProvider);
-    final fiscalEndMonth = ref.watch(
-      settingsProvider.select((s) => s.effectiveFiscalEndMonth),
-    );
+    final fiscalEndMonth = appSettings.effectiveFiscalEndMonth;
     final accSettings = ref.watch(accountingSettingsProvider);
     final statements = ref.watch(fiscalYearFinancialStatementsProvider);
     final entries = ref.watch(fiscalYearLedgerEntriesProvider);
@@ -125,10 +130,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
       title: '会計・決算管理',
       actions: [
         IconButton(
-          icon: const Icon(
-            Icons.menu_book_rounded,
-            color: AppColors.flightOrange,
-          ),
+          icon: Icon(Icons.menu_book_rounded, color: palette.primary),
           tooltip: '12ヶ月通帳ビュー',
           onPressed: () async {
             await _refreshAccountingData();
@@ -140,20 +142,17 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
           },
         ),
         IconButton(
-          icon: const Icon(
-            Icons.picture_as_pdf_rounded,
-            color: AppColors.flightOrange,
-          ),
+          icon: Icon(Icons.picture_as_pdf_rounded, color: palette.primary),
           tooltip: 'PDF レポート出力',
           onPressed: () async {
             await _refreshAccountingData();
             if (!context.mounted) return;
-            _showExportSheet(palette);
+            _showExportSheet(palette, typo);
           },
         ),
         if (!isClosed)
           IconButton(
-            icon: const Icon(Icons.add_rounded, color: AppColors.flightOrange),
+            icon: Icon(Icons.add_rounded, color: palette.primary),
             tooltip: '特例ダイレクト仕訳登録',
             onPressed: () async {
               await showSohoAdaptiveSheet<void>(
@@ -174,6 +173,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
         appBar: appBar,
         body: _buildSinglePaneBody(
           palette: palette,
+          typo: typo,
           fiscalYear: fiscalYear,
           fiscalEndMonth: fiscalEndMonth,
           statements: statements,
@@ -190,6 +190,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
 
     final masterPane = _buildTwoPaneMaster(
       palette: palette,
+      typo: typo,
       fiscalYear: fiscalYear,
       fiscalEndMonth: fiscalEndMonth,
       statements: statements,
@@ -201,6 +202,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
 
     final detailPane = _buildTwoPaneDetail(
       palette: palette,
+      typo: typo,
       fiscalYear: fiscalYear,
       statements: statements,
       entries: entries,
@@ -224,8 +226,12 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/accounting/accounting_detail_page.dart (2/5)
+  // ==========================================
   Widget _buildSinglePaneBody({
     required AppThemePalette palette,
+    required SohoTypography typo,
     required int fiscalYear,
     required int fiscalEndMonth,
     required FinancialStatements statements,
@@ -242,6 +248,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
       children: [
         _buildHeaderControls(
           palette: palette,
+          typo: typo,
           fiscalYear: fiscalYear,
           fiscalEndMonth: fiscalEndMonth,
           isTaxExcluded: isTaxExcluded,
@@ -251,20 +258,17 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
         CupertinoSlidingSegmentedControl<int>(
           groupValue: _selectedTab,
           children: {
-            0: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 8),
-              child: Text('PL/BS', style: TextStyle(fontSize: 12)),
+            0: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Text('PL/BS', style: typo.bodySmall),
             ),
             1: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Text(
-                '仕訳帳 (${entries.length})',
-                style: const TextStyle(fontSize: 12),
-              ),
+              child: Text('仕訳帳 (${entries.length})', style: typo.bodySmall),
             ),
-            2: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 8),
-              child: Text('総勘定元帳', style: TextStyle(fontSize: 12)),
+            2: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Text('総勘定元帳', style: typo.bodySmall),
             ),
           },
           onValueChanged: (val) {
@@ -275,6 +279,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
         if (_selectedTab == 0)
           _buildPlBsSection(
             palette: palette,
+            typo: typo,
             fiscalYear: fiscalYear,
             statements: statements,
             isCorporate: isCorporate,
@@ -283,6 +288,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
         else if (_selectedTab == 1)
           _buildJournalSection(
             palette: palette,
+            typo: typo,
             entries: filteredEntries,
             manualJournals: manualJournals,
             isClosed: isClosed,
@@ -290,6 +296,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
         else
           _buildGeneralLedgerSection(
             palette: palette,
+            typo: typo,
             entries: entries,
             opening: opening,
             isCorporate: isCorporate,
@@ -300,6 +307,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
 
   Widget _buildTwoPaneMaster({
     required AppThemePalette palette,
+    required SohoTypography typo,
     required int fiscalYear,
     required int fiscalEndMonth,
     required FinancialStatements statements,
@@ -313,14 +321,13 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
       children: [
         _buildHeaderControls(
           palette: palette,
+          typo: typo,
           fiscalYear: fiscalYear,
           fiscalEndMonth: fiscalEndMonth,
           isTaxExcluded: isTaxExcluded,
           isClosed: isClosed,
         ),
         const SizedBox(height: 14),
-
-        // 経営指標クイックサマリー
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
@@ -333,40 +340,36 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
             children: [
               Text(
                 '📊 $fiscalYear年度 決算クイック指標',
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.bold,
-                ),
+                style: typo.bodyMedium.copyWith(fontWeight: FontWeight.bold),
               ),
               Divider(height: 18, color: palette.border),
-              _buildAccountRow(palette, '売上高', statements.totalSales),
+              _buildAccountRow(palette, typo, '売上高', statements.totalSales),
               _buildAccountRow(
                 palette,
+                typo,
                 '当期純利益',
                 statements.netIncome,
                 isBold: true,
                 color: statements.netIncome >= 0
-                    ? AppColors.successGreen
-                    : AppColors.errorRed,
+                    ? palette.success
+                    : palette.critical,
               ),
-              _buildAccountRow(palette, '資産合計', statements.totalAssets),
+              _buildAccountRow(palette, typo, '資産合計', statements.totalAssets),
             ],
           ),
         ),
         const SizedBox(height: 14),
-
         Text(
           '帳票・元帳ビュー切替',
-          style: TextStyle(
+          style: typo.caption.copyWith(
             color: palette.textSecondary,
-            fontSize: 11,
             fontWeight: FontWeight.bold,
           ),
         ),
         const SizedBox(height: 8),
         _buildNavTile(
           palette: palette,
+          typo: typo,
           index: 0,
           icon: Icons.analytics_rounded,
           title: '損益計算書 (P/L) ＆ 貸借対照表 (B/S)',
@@ -375,6 +378,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
         const SizedBox(height: 8),
         _buildNavTile(
           palette: palette,
+          typo: typo,
           index: 1,
           icon: Icons.receipt_long_rounded,
           title: '仕訳帳 ($entriesCount件)',
@@ -383,6 +387,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
         const SizedBox(height: 8),
         _buildNavTile(
           palette: palette,
+          typo: typo,
           index: 2,
           icon: Icons.account_balance_wallet_rounded,
           title: '総勘定元帳',
@@ -394,6 +399,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
 
   Widget _buildNavTile({
     required AppThemePalette palette,
+    required SohoTypography typo,
     required int index,
     required IconData icon,
     required String title,
@@ -407,11 +413,11 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: isSelected
-              ? AppColors.flightOrange.withValues(alpha: 0.12)
+              ? palette.primary.withValues(alpha: 0.12)
               : palette.card,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: isSelected ? AppColors.flightOrange : palette.border,
+            color: isSelected ? palette.primary : palette.border,
             width: isSelected ? 1.5 : 1.0,
           ),
         ),
@@ -420,19 +426,14 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color:
-                    (isSelected
-                            ? AppColors.flightOrange
-                            : palette.textSecondary)
-                        .withValues(alpha: 0.14),
+                color: (isSelected ? palette.primary : palette.textSecondary)
+                    .withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Icon(
                 icon,
                 size: 18,
-                color: isSelected
-                    ? AppColors.flightOrange
-                    : palette.textPrimary,
+                color: isSelected ? palette.primary : palette.textPrimary,
               ),
             ),
             const SizedBox(width: 12),
@@ -442,19 +443,14 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                 children: [
                   Text(
                     title,
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 13,
+                    style: typo.bodyMedium.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     subtitle,
-                    style: TextStyle(
-                      color: palette.textSecondary,
-                      fontSize: 11,
-                    ),
+                    style: typo.caption.copyWith(color: palette.textSecondary),
                   ),
                 ],
               ),
@@ -465,8 +461,12 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/accounting/accounting_detail_page.dart (3/5)
+  // ==========================================
   Widget _buildTwoPaneDetail({
     required AppThemePalette palette,
+    required SohoTypography typo,
     required int fiscalYear,
     required FinancialStatements statements,
     required List entries,
@@ -493,9 +493,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
             badges: [
               SohoStatusBadge(
                 label: isClosed ? '決算確定・繰越済' : '期中進行中',
-                color: isClosed
-                    ? AppColors.successGreen
-                    : AppColors.flightOrange,
+                color: isClosed ? palette.success : palette.primary,
               ),
               SohoTagBadge(
                 label: isTaxExcluded ? '税抜経理' : '税込経理',
@@ -506,16 +504,16 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
               if (_selectedTab == 0 && !isClosed)
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.flightOrange,
-                    foregroundColor: Colors.white,
+                    backgroundColor: palette.primary,
+                    foregroundColor: palette.onPrimary,
                   ),
                   onPressed: () =>
-                      _confirmRollover(palette, fiscalYear, statements),
+                      _confirmRollover(palette, typo, fiscalYear, statements),
                   icon: const Icon(Icons.lock_clock_rounded, size: 16),
                   label: Text(
                     '$fiscalYear年度末 繰越を実行',
-                    style: const TextStyle(
-                      fontSize: 12,
+                    style: typo.bodySmall.copyWith(
+                      color: palette.onPrimary,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -526,6 +524,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
           if (_selectedTab == 0)
             _buildPlBsSection(
               palette: palette,
+              typo: typo,
               fiscalYear: fiscalYear,
               statements: statements,
               isCorporate: isCorporate,
@@ -534,6 +533,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
           else if (_selectedTab == 1)
             _buildJournalSection(
               palette: palette,
+              typo: typo,
               entries: filteredEntries,
               manualJournals: manualJournals,
               isClosed: isClosed,
@@ -541,6 +541,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
           else
             _buildGeneralLedgerSection(
               palette: palette,
+              typo: typo,
               entries: entries,
               opening: opening,
               isCorporate: isCorporate,
@@ -552,14 +553,13 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
 
   Widget _buildHeaderControls({
     required AppThemePalette palette,
+    required SohoTypography typo,
     required int fiscalYear,
     required int fiscalEndMonth,
     required bool isTaxExcluded,
     required bool isClosed,
   }) {
-    final statusColor = isClosed
-        ? AppColors.successGreen
-        : AppColors.flightOrange;
+    final statusColor = isClosed ? palette.success : palette.primary;
     final statusText = isClosed ? '🔒 決算確定・繰越済' : '📝 期中進行中（リアルタイム合成）';
 
     return Column(
@@ -580,7 +580,8 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
         ),
         if (isClosed) ...[
           const SizedBox(height: 10),
-          const SohoLockBanner(
+          SohoLockBanner(
+            palette: palette,
             message: '年度末繰越済みの確定年度のため、新規仕訳・編集・再繰越はロックされています（設定画面から管理者解除可能）。',
           ),
         ],
@@ -590,7 +591,6 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
           runSpacing: 6,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            // 1. 期中進行中バッジ（maxWidth制限をなくし、等倍フォントでくっきり表示）
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(
@@ -603,14 +603,12 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
               ),
               child: Text(
                 statusText,
-                style: TextStyle(
-                  fontSize: 12,
+                style: typo.bodySmall.copyWith(
                   fontWeight: FontWeight.bold,
                   color: statusColor,
                 ),
               ),
             ),
-            // 2. 経理方式タグ（横幅をコンテンツ幅にフィット）
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(
@@ -623,8 +621,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
               ),
               child: Text(
                 isTaxExcluded ? '適用: 税抜経理' : '適用: 税込経理',
-                style: TextStyle(
-                  fontSize: 12,
+                style: typo.bodySmall.copyWith(
                   fontWeight: FontWeight.w600,
                   fontFamily: 'Monospace',
                   color: palette.textSecondary,
@@ -639,6 +636,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
 
   Widget _buildPlBsSection({
     required AppThemePalette palette,
+    required SohoTypography typo,
     required int fiscalYear,
     required FinancialStatements statements,
     required bool isCorporate,
@@ -676,8 +674,8 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
           label: '当期純利益（税引前・税引後自動反映）',
           value: CurrencyFormatter.format(statements.netIncome),
           valueColor: statements.netIncome >= 0
-              ? AppColors.successGreen
-              : AppColors.errorRed,
+              ? palette.success
+              : palette.critical,
           isHighlighted: true,
         ),
         const SizedBox(height: 14),
@@ -693,43 +691,43 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
             children: [
               Text(
                 '📈 損益計算書 (P/L) サマリー',
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontSize: 14,
-                  fontWeight: FontWeight.bold,
-                ),
+                style: typo.titleMedium.copyWith(fontWeight: FontWeight.bold),
               ),
               Divider(color: palette.border),
-              _buildAccountRow(palette, '売上高', statements.totalSales),
+              _buildAccountRow(palette, typo, '売上高', statements.totalSales),
               _buildAccountRow(
                 palette,
+                typo,
                 isCorporate ? '役員報酬・給与高' : '給料手当高',
                 -statements.totalPayroll,
               ),
               ...statements.plExpenseBreakdown.entries.map(
-                (e) => _buildAccountRow(palette, '  ・${e.key}', -e.value),
+                (e) => _buildAccountRow(palette, typo, '  ・${e.key}', -e.value),
               ),
               if (statements.nonOperatingNet.abs() > 0.01)
                 _buildAccountRow(
                   palette,
+                  typo,
                   '営業外損益・貸倒等',
                   statements.nonOperatingNet,
                 ),
               if (statements.corporateTaxes.abs() > 0.01)
                 _buildAccountRow(
                   palette,
+                  typo,
                   '法人税、住民税及び事業税',
                   -statements.corporateTaxes,
                 ),
               Divider(color: palette.border),
               _buildAccountRow(
                 palette,
+                typo,
                 '当期純利益',
                 statements.netIncome,
                 isBold: true,
                 color: statements.netIncome >= 0
-                    ? AppColors.successGreen
-                    : AppColors.errorRed,
+                    ? palette.success
+                    : palette.critical,
               ),
             ],
           ),
@@ -750,34 +748,32 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                 children: [
                   Text(
                     '⚖️ 貸借対照表 (B/S) 期末残高',
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 14,
+                    style: typo.titleMedium.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   SohoStatusBadge(
                     label: statements.isBalanced ? '貸借一致 OK' : '貸借不一致',
                     color: statements.isBalanced
-                        ? AppColors.successGreen
-                        : AppColors.errorRed,
+                        ? palette.success
+                        : palette.critical,
                   ),
                 ],
               ),
               Divider(color: palette.border),
               Text(
                 '【資産の部】',
-                style: TextStyle(
+                style: typo.caption.copyWith(
                   color: palette.textSecondary,
-                  fontSize: 11,
                   fontWeight: FontWeight.bold,
                 ),
               ),
               ...statements.bsAssets.entries.map(
-                (e) => _buildAccountRow(palette, '  ${e.key}', e.value),
+                (e) => _buildAccountRow(palette, typo, '  ${e.key}', e.value),
               ),
               _buildAccountRow(
                 palette,
+                typo,
                 '資産合計',
                 statements.totalAssets,
                 isBold: true,
@@ -785,33 +781,32 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
               const SizedBox(height: 8),
               Text(
                 '【負債の部】',
-                style: TextStyle(
+                style: typo.caption.copyWith(
                   color: palette.textSecondary,
-                  fontSize: 11,
                   fontWeight: FontWeight.bold,
                 ),
               ),
               if (statements.bsLiabilities.isEmpty)
-                _buildAccountRow(palette, '  (負債残高なし)', 0.0)
+                _buildAccountRow(palette, typo, '  (負債残高なし)', 0.0)
               else
                 ...statements.bsLiabilities.entries.map(
-                  (e) => _buildAccountRow(palette, '  ${e.key}', e.value),
+                  (e) => _buildAccountRow(palette, typo, '  ${e.key}', e.value),
                 ),
               const SizedBox(height: 8),
               Text(
                 '【純資産の部】',
-                style: TextStyle(
+                style: typo.caption.copyWith(
                   color: palette.textSecondary,
-                  fontSize: 11,
                   fontWeight: FontWeight.bold,
                 ),
               ),
               ...statements.bsEquity.entries.map(
-                (e) => _buildAccountRow(palette, '  ${e.key}', e.value),
+                (e) => _buildAccountRow(palette, typo, '  ${e.key}', e.value),
               ),
               Divider(color: palette.border),
               _buildAccountRow(
                 palette,
+                typo,
                 '負債・純資産合計',
                 statements.totalLiabilitiesAndEquity,
                 isBold: true,
@@ -825,21 +820,21 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
             width: double.infinity,
             child: ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.flightOrange,
-                foregroundColor: Colors.white,
+                backgroundColor: palette.primary,
+                foregroundColor: palette.onPrimary,
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
               ),
               onPressed: () =>
-                  _confirmRollover(palette, fiscalYear, statements),
+                  _confirmRollover(palette, typo, fiscalYear, statements),
               icon: const Icon(Icons.lock_clock_rounded),
               label: Text(
                 '$fiscalYear年度末 繰越を実行（確定ロック）',
-                style: const TextStyle(
+                style: typo.bodyMedium.copyWith(
+                  color: palette.onPrimary,
                   fontWeight: FontWeight.bold,
-                  fontSize: 13,
                 ),
               ),
             ),
@@ -848,9 +843,13 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/accounting/accounting_detail_page.dart (4/5)
+  // ==========================================
   /// タブ2：仕訳帳（全取引の時系列一覧）
   Widget _buildJournalSection({
     required AppThemePalette palette,
+    required SohoTypography typo,
     required List entries,
     required List manualJournals,
     required bool isClosed,
@@ -861,10 +860,11 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
         TextField(
           decoration: _buildInputDecoration(
             palette,
+            typo,
             hintText: '勘定科目・摘要・伝票番号で仕訳を検索',
             prefixIcon: const Icon(Icons.search_rounded, size: 18),
           ),
-          style: TextStyle(fontSize: 12, color: palette.textPrimary),
+          style: typo.bodySmall,
           onChanged: (v) => setState(() => _searchQuery = v),
         ),
         const SizedBox(height: 12),
@@ -873,7 +873,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
             padding: const EdgeInsets.all(24),
             child: Text(
               '該当する仕訳データはありません',
-              style: TextStyle(color: palette.textSecondary, fontSize: 12),
+              style: typo.bodySmall.copyWith(color: palette.textSecondary),
             ),
           )
         else
@@ -904,7 +904,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
                     color: e.isReversal
-                        ? AppColors.errorRed.withValues(alpha: 0.6)
+                        ? palette.critical.withValues(alpha: 0.6)
                         : palette.border,
                   ),
                 ),
@@ -916,15 +916,14 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                       children: [
                         Text(
                           '${df.format(e.date)}  [${e.sourceModule.toUpperCase()}]',
-                          style: TextStyle(
+                          style: typo.caption.copyWith(
                             color: palette.textSecondary,
-                            fontSize: 10,
                             fontFamily: 'Monospace',
                           ),
                         ),
                         SohoTagBadge(
                           label: e.taxCategory,
-                          color: AppColors.flightOrange,
+                          color: palette.primary,
                         ),
                       ],
                     ),
@@ -934,9 +933,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                         Expanded(
                           child: Text(
                             '借) ${e.debitAccount}',
-                            style: TextStyle(
-                              color: palette.textPrimary,
-                              fontSize: 12.5,
+                            style: typo.bodySmall.copyWith(
                               fontWeight: FontWeight.bold,
                             ),
                           ),
@@ -944,18 +941,15 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                         Expanded(
                           child: Text(
                             '貸) ${e.creditAccount}',
-                            style: TextStyle(
-                              color: palette.textPrimary,
-                              fontSize: 12.5,
+                            style: typo.bodySmall.copyWith(
                               fontWeight: FontWeight.bold,
                             ),
                           ),
                         ),
                         Text(
                           CurrencyFormatter.format(e.debitAmount),
-                          style: const TextStyle(
-                            color: AppColors.flightOrange,
-                            fontSize: 12.5,
+                          style: typo.bodySmall.copyWith(
+                            color: palette.primary,
                             fontWeight: FontWeight.bold,
                             fontFamily: 'Monospace',
                           ),
@@ -965,9 +959,8 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                     const SizedBox(height: 4),
                     Text(
                       e.description,
-                      style: TextStyle(
+                      style: typo.caption.copyWith(
                         color: palette.textSecondary,
-                        fontSize: 11,
                       ),
                     ),
                   ],
@@ -982,6 +975,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
   /// タブ3：総勘定元帳（勘定科目別の取引明細・差引残高推移）
   Widget _buildGeneralLedgerSection({
     required AppThemePalette palette,
+    required SohoTypography typo,
     required List entries,
     required FiscalYearOpeningBalance opening,
     required bool isCorporate,
@@ -1047,19 +1041,17 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
           key: ValueKey('gl_$targetAccount'),
           initialValue: targetAccount,
           dropdownColor: palette.card,
-          style: TextStyle(color: palette.textPrimary, fontSize: 13),
+          style: typo.bodyMedium,
           decoration: _buildInputDecoration(
             palette,
+            typo,
             labelText: '勘定科目を選択（総勘定元帳）',
           ),
           items: accounts
               .map(
                 (a) => DropdownMenuItem(
                   value: a,
-                  child: Text(
-                    a,
-                    style: TextStyle(fontSize: 13, color: palette.textPrimary),
-                  ),
+                  child: Text(a, style: typo.bodyMedium),
                 ),
               )
               .toList(),
@@ -1082,16 +1074,11 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                 children: [
                   Text(
                     '期首繰越残高',
-                    style: TextStyle(
-                      color: palette.textSecondary,
-                      fontSize: 11,
-                    ),
+                    style: typo.caption.copyWith(color: palette.textSecondary),
                   ),
                   Text(
                     CurrencyFormatter.format(openingBal),
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 12,
+                    style: typo.bodySmall.copyWith(
                       fontWeight: FontWeight.bold,
                       fontFamily: 'Monospace',
                     ),
@@ -1104,17 +1091,15 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                 children: [
                   Text(
                     '借方合計: ${CurrencyFormatter.format(totalDebit)} / 貸方合計: ${CurrencyFormatter.format(totalCredit)}',
-                    style: TextStyle(
+                    style: typo.caption.copyWith(
                       color: palette.textSecondary,
-                      fontSize: 10.5,
                       fontFamily: 'Monospace',
                     ),
                   ),
                   Text(
                     '現在残高: ${CurrencyFormatter.format(running)}',
-                    style: const TextStyle(
-                      color: AppColors.flightOrange,
-                      fontSize: 12.5,
+                    style: typo.bodySmall.copyWith(
+                      color: palette.primary,
                       fontWeight: FontWeight.bold,
                       fontFamily: 'Monospace',
                     ),
@@ -1131,7 +1116,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
             child: Center(
               child: Text(
                 '「$targetAccount」の当期取引はありません',
-                style: TextStyle(color: palette.textSecondary, fontSize: 12),
+                style: typo.bodySmall.copyWith(color: palette.textSecondary),
               ),
             ),
           )
@@ -1153,17 +1138,14 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                     children: [
                       Text(
                         '${df.format(r.entry.date)}  相手科目: ${r.counterAccount}',
-                        style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 11.5,
+                        style: typo.bodySmall.copyWith(
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                       Text(
                         '残高: ${CurrencyFormatter.format(r.balance)}',
-                        style: const TextStyle(
-                          color: AppColors.flightOrange,
-                          fontSize: 11.5,
+                        style: typo.bodySmall.copyWith(
+                          color: palette.primary,
                           fontWeight: FontWeight.bold,
                           fontFamily: 'Monospace',
                         ),
@@ -1178,11 +1160,10 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                           r.debit > 0
                               ? '借方: ${CurrencyFormatter.format(r.debit)}'
                               : '借方: -',
-                          style: TextStyle(
+                          style: typo.bodySmall.copyWith(
                             color: r.debit > 0
-                                ? AppColors.successGreen
+                                ? palette.success
                                 : palette.textSecondary,
-                            fontSize: 11.5,
                             fontFamily: 'Monospace',
                           ),
                         ),
@@ -1192,11 +1173,10 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                           r.credit > 0
                               ? '貸方: ${CurrencyFormatter.format(r.credit)}'
                               : '貸方: -',
-                          style: TextStyle(
+                          style: typo.bodySmall.copyWith(
                             color: r.credit > 0
                                 ? palette.textPrimary
                                 : palette.textSecondary,
-                            fontSize: 11.5,
                             fontFamily: 'Monospace',
                           ),
                         ),
@@ -1206,10 +1186,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                   const SizedBox(height: 4),
                   Text(
                     r.entry.description,
-                    style: TextStyle(
-                      color: palette.textSecondary,
-                      fontSize: 11,
-                    ),
+                    style: typo.caption.copyWith(color: palette.textSecondary),
                   ),
                 ],
               ),
@@ -1219,6 +1196,9 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/accounting/accounting_detail_page.dart (5/5)
+  // ==========================================
   bool _isCreditNormalAccount(String account) {
     const creditAccounts = {
       '未払金',
@@ -1271,6 +1251,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
 
   Widget _buildAccountRow(
     AppThemePalette palette,
+    SohoTypography typo,
     String label,
     double amount, {
     bool isBold = false,
@@ -1283,17 +1264,15 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
         children: [
           Text(
             label,
-            style: TextStyle(
+            style: typo.bodySmall.copyWith(
               color: isBold ? palette.textPrimary : palette.textSecondary,
-              fontSize: 12,
               fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
             ),
           ),
           Text(
             CurrencyFormatter.format(amount),
-            style: TextStyle(
+            style: typo.bodySmall.copyWith(
               color: color ?? palette.textPrimary,
-              fontSize: 12,
               fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
               fontFamily: 'Monospace',
             ),
@@ -1305,6 +1284,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
 
   Future<void> _confirmRollover(
     AppThemePalette palette,
+    SohoTypography typo,
     int fiscalYear,
     FinancialStatements statements,
   ) async {
@@ -1319,17 +1299,12 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
           children: [
             Text(
               '$fiscalYear年度末 繰越確定の確認',
-              style: TextStyle(
-                color: palette.textPrimary,
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-              ),
+              style: typo.titleMedium.copyWith(fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 10),
             Text(
               '$fiscalYear年度の全業務データ（売上・経費・給与・仕訳）を編集不可として確定ロックし、期末BS残高を ${fiscalYear + 1}年度の期首残高へ自動引き継ぎします。\n実行してよろしいですか？',
-              style: TextStyle(
-                fontSize: 12.5,
+              style: typo.bodySmall.copyWith(
                 color: palette.textSecondary,
                 height: 1.4,
               ),
@@ -1342,17 +1317,25 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                   onPressed: () => Navigator.pop(sheetCtx, false),
                   child: Text(
                     'キャンセル',
-                    style: TextStyle(color: palette.textSecondary),
+                    style: typo.bodySmall.copyWith(
+                      color: palette.textSecondary,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.flightOrange,
-                    foregroundColor: Colors.white,
+                    backgroundColor: palette.primary,
+                    foregroundColor: palette.onPrimary,
                   ),
                   onPressed: () => Navigator.pop(sheetCtx, true),
-                  child: const Text('繰越確定を実行'),
+                  child: Text(
+                    '繰越確定を実行',
+                    style: typo.bodySmall.copyWith(
+                      color: palette.onPrimary,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -1382,7 +1365,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     }
   }
 
-  void _showExportSheet(AppThemePalette palette) {
+  void _showExportSheet(AppThemePalette palette, SohoTypography typo) {
     AccountingExportFormat selectedFormat = AccountingExportFormat.generic;
     showSohoAdaptiveSheet<void>(
       context: context,
@@ -1401,17 +1384,14 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                 children: [
                   Text(
                     '📤 決算書 PDF ＆ 会計データ出力',
-                    style: TextStyle(
-                      fontSize: 15,
+                    style: typo.titleMedium.copyWith(
                       fontWeight: FontWeight.bold,
-                      color: palette.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 12),
                   Text(
                     '■ PDF レポート出力（印刷・保存・共有）',
-                    style: TextStyle(
-                      fontSize: 11.5,
+                    style: typo.caption.copyWith(
                       fontWeight: FontWeight.bold,
                       color: palette.textSecondary,
                     ),
@@ -1455,8 +1435,8 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                         CupertinoPageRoute(
                           builder: (_) => SohoDocumentPreviewPage(
                             title: '決算報告書_${fiscalYear}年度',
-                            pdfFileName: '決算報告書_${fiscalYear}年度.pdf',
-                            buildPdf: (_) =>
+                            fileName: '決算報告書_${fiscalYear}年度.pdf',
+                            buildPdf: () =>
                                 pdfService.generateFinancialStatementPdf(
                                   fiscalYear: fiscalYear,
                                   fiscalEndMonth: fiscalEndMonth,
@@ -1470,15 +1450,12 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                         ),
                       );
                     },
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.picture_as_pdf_rounded,
-                      color: AppColors.flightOrange,
+                      color: palette.primary,
                       size: 18,
                     ),
-                    label: const Text(
-                      '決算報告書 PDF（P/L・B/S・資金繰り）',
-                      style: TextStyle(fontSize: 11.5),
-                    ),
+                    label: Text('決算報告書 PDF（P/L・B/S・資金繰り）', style: typo.caption),
                   ),
                   const SizedBox(height: 6),
                   OutlinedButton.icon(
@@ -1513,8 +1490,8 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                         CupertinoPageRoute(
                           builder: (_) => SohoDocumentPreviewPage(
                             title: '仕訳帳_${fiscalYear}年度',
-                            pdfFileName: '仕訳帳_${fiscalYear}年度.pdf',
-                            buildPdf: (_) => pdfService.generateJournalPdf(
+                            fileName: '仕訳帳_${fiscalYear}年度.pdf',
+                            buildPdf: () => pdfService.generateJournalPdf(
                               fiscalYear: fiscalYear,
                               fiscalEndMonth: fiscalEndMonth,
                               entries: latestEntries,
@@ -1525,21 +1502,20 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                         ),
                       );
                     },
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.picture_as_pdf_rounded,
-                      color: AppColors.flightOrange,
+                      color: palette.primary,
                       size: 18,
                     ),
                     label: Text(
                       '仕訳帳 PDF（全 ${currentEntries.length} 件）',
-                      style: const TextStyle(fontSize: 11.5),
+                      style: typo.caption,
                     ),
                   ),
                   Divider(height: 22, color: palette.border),
                   Text(
                     '■ 会計ソフト互換 CSV コピー',
-                    style: TextStyle(
-                      fontSize: 11.5,
+                    style: typo.caption.copyWith(
                       fontWeight: FontWeight.bold,
                       color: palette.textSecondary,
                     ),
@@ -1555,17 +1531,11 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                             ? Icons.radio_button_checked_rounded
                             : Icons.radio_button_unchecked_rounded,
                         color: isSelected
-                            ? AppColors.flightOrange
+                            ? palette.primary
                             : palette.textSecondary,
                         size: 18,
                       ),
-                      title: Text(
-                        fmt.label,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: palette.textPrimary,
-                        ),
-                      ),
+                      title: Text(fmt.label, style: typo.bodySmall),
                       onTap: () => setSheetState(() => selectedFormat = fmt),
                     );
                   }),
@@ -1577,14 +1547,16 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                         onPressed: () => Navigator.pop(sheetCtx),
                         child: Text(
                           '閉じる',
-                          style: TextStyle(color: palette.textSecondary),
+                          style: typo.bodySmall.copyWith(
+                            color: palette.textSecondary,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
                       ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.flightOrange,
-                          foregroundColor: Colors.white,
+                          backgroundColor: palette.primary,
+                          foregroundColor: palette.onPrimary,
                         ),
                         onPressed: () async {
                           await _refreshAccountingData();
@@ -1610,9 +1582,11 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                           }
                         },
                         icon: const Icon(Icons.copy_rounded, size: 16),
-                        label: const Text(
+                        label: Text(
                           'CSVをコピー',
-                          style: TextStyle(fontSize: 12),
+                          style: typo.bodySmall.copyWith(
+                            color: palette.onPrimary,
+                          ),
                         ),
                       ),
                     ],

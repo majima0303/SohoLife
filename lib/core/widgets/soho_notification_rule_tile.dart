@@ -1,3 +1,6 @@
+// ==========================================
+// FILE: lib/core/widgets/soho_notification_rule_tile.dart (1/2)
+// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +9,7 @@ import '../../features/settings/settings_provider.dart';
 import '../constants/module_type.dart';
 import '../services/notification_service.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_typography.dart';
 
 /// 🔔 共通・OSローカル通知ルール設定タイル (SohoNotificationRuleTile)
 /// - 必須モジュールがすべてONの場合のみスイッチ・営業日数の操作を許可する
@@ -19,7 +23,12 @@ class SohoNotificationRuleTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
-    final palette = AppThemePalette.of(context, settings.themeMode);
+    final palette = AppThemePalette.of(
+      context,
+      settings.themeMode,
+      colorTheme: settings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
 
     final rule = settings.getNotificationRule(descriptor.ruleId);
     final isModuleActive = descriptor.areRequiredModulesEnabled(
@@ -40,7 +49,7 @@ class SohoNotificationRuleTile extends ConsumerWidget {
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: isEffectiveEnabled
-              ? AppColors.flightOrange.withValues(alpha: 0.5)
+              ? palette.primary.withValues(alpha: 0.55)
               : palette.border,
         ),
       ),
@@ -52,8 +61,7 @@ class SohoNotificationRuleTile extends ConsumerWidget {
               Expanded(
                 child: Text(
                   displayTitle,
-                  style: TextStyle(
-                    fontSize: 12,
+                  style: typo.bodySmall.copyWith(
                     fontWeight: FontWeight.bold,
                     color: isModuleActive
                         ? palette.textPrimary
@@ -63,7 +71,7 @@ class SohoNotificationRuleTile extends ConsumerWidget {
               ),
               CupertinoSwitch(
                 value: isEffectiveEnabled,
-                activeTrackColor: AppColors.flightOrange,
+                activeTrackColor: palette.primary,
                 onChanged: isModuleActive
                     ? (val) async {
                         final updated = rule.copyWith(isEnabled: val);
@@ -85,26 +93,23 @@ class SohoNotificationRuleTile extends ConsumerWidget {
             const SizedBox(height: 4),
             Text(
               descriptor.buildDisabledModuleHint(settings.activeModules),
-              style: TextStyle(fontSize: 10.5, color: palette.textSecondary),
+              style: typo.caption,
             ),
           ] else if (isEffectiveEnabled) ...[
             const SizedBox(height: 6),
             if (descriptor.fixedConditionText != null)
               Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.schedule_rounded,
                     size: 14,
-                    color: AppColors.flightOrange,
+                    color: palette.primary,
                   ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       descriptor.fixedConditionText!,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: palette.textSecondary,
-                      ),
+                      style: typo.caption,
                     ),
                   ),
                 ],
@@ -112,19 +117,13 @@ class SohoNotificationRuleTile extends ConsumerWidget {
             else
               Row(
                 children: [
-                  Text(
-                    '通知開始: 基準日の',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: palette.textSecondary,
-                    ),
-                  ),
+                  Text('通知開始: 基準日の', style: typo.caption),
                   IconButton(
                     visualDensity: VisualDensity.compact,
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.remove_circle_outline,
                       size: 18,
-                      color: AppColors.flightOrange,
+                      color: palette.primary,
                     ),
                     onPressed: rule.daysBefore > 1
                         ? () => notifier.updateNotificationRule(
@@ -132,21 +131,24 @@ class SohoNotificationRuleTile extends ConsumerWidget {
                           )
                         : null,
                   ),
+
+                  // ==========================================
+                  // FILE: lib/core/widgets/soho_notification_rule_tile.dart (2/2)
+                  // ==========================================
                   Text(
                     '${rule.daysBefore}営業日前',
-                    style: const TextStyle(
+                    style: typo.bodySmall.copyWith(
                       fontFamily: 'Monospace',
                       fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                      color: AppColors.flightOrange,
+                      color: palette.primary,
                     ),
                   ),
                   IconButton(
                     visualDensity: VisualDensity.compact,
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.add_circle_outline,
                       size: 18,
-                      color: AppColors.flightOrange,
+                      color: palette.primary,
                     ),
                     onPressed: rule.daysBefore < 30
                         ? () => notifier.updateNotificationRule(
@@ -155,14 +157,7 @@ class SohoNotificationRuleTile extends ConsumerWidget {
                         : null,
                   ),
                   const Spacer(),
-                  Text(
-                    '時刻: $timeStr',
-                    style: TextStyle(
-                      fontFamily: 'Monospace',
-                      fontSize: 11,
-                      color: palette.textSecondary,
-                    ),
-                  ),
+                  Text('時刻: $timeStr', style: typo.caption),
                 ],
               ),
           ],

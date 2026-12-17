@@ -1,18 +1,24 @@
+// ==========================================
+// FILE: lib/features/year_end_tax/year_end_tax_edit_sheet.dart (1/3)
+// ==========================================
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/vault/receipt_storage_repository.dart';
 import '../../core/widgets/soho_common_widgets.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
+import '../../core/widgets/soho_responsive_widgets.dart';
 import '../settings/settings_provider.dart';
+import 'year_end_tax_detail_page.dart';
 import 'year_end_tax_model.dart';
 import 'year_end_tax_provider.dart';
-import 'year_end_tax_detail_page.dart';
 
 class YearEndTaxEditSheet extends ConsumerStatefulWidget {
   final YearEndTaxRecord record;
@@ -256,10 +262,18 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
     });
   }
 
+  // ==========================================
+  // FILE: lib/features/year_end_tax/year_end_tax_edit_sheet.dart (2/3)
+  // ==========================================
   @override
   Widget build(BuildContext context) {
     final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(context, appSettings.themeMode);
+    final palette = AppThemePalette.of(
+      context,
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final notifier = ref.read(yearEndTaxProvider.notifier);
 
     return SohoGlassBottomSheet(
@@ -279,7 +293,7 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
                 await notifier.saveDraft(_buildEditedRecord());
                 if (context.mounted) Navigator.pop(context);
               },
-              child: const Text('下書き保存'),
+              child: Text('下書き保存', style: typo.bodyMedium),
             ),
           ),
           const SizedBox(width: 10),
@@ -287,17 +301,20 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
             flex: 2,
             child: ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.flightOrange,
-                foregroundColor: Colors.white,
+                backgroundColor: palette.primary,
+                foregroundColor: palette.onPrimary,
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
                 ),
               ),
               icon: const Icon(Icons.send_rounded, size: 17),
-              label: const Text(
+              label: Text(
                 '入力完了・提出する',
-                style: TextStyle(fontWeight: FontWeight.bold),
+                style: typo.bodyMedium.copyWith(
+                  color: palette.onPrimary,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               onPressed: () async {
                 await notifier.submitForApproval(_buildEditedRecord());
@@ -316,11 +333,14 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
             palette: palette,
             child: TextField(
               controller: _nameCtrl,
-              style: TextStyle(color: palette.textPrimary, fontSize: 13.5),
-              decoration: const InputDecoration(
+              style: typo.bodyMedium,
+              decoration: InputDecoration(
                 labelText: '受給者氏名（源泉徴収票・源泉徴収簿印字）',
+                labelStyle: typo.bodySmall.copyWith(
+                  color: palette.textSecondary,
+                ),
                 isDense: true,
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
               ),
             ),
           ),
@@ -332,27 +352,53 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
             palette: palette,
             child: Column(
               children: [
-                _yenField(palette, '一般生命保険料（新契約）支払額', _lifeGeneralNewCtrl),
+                _yenField(
+                  palette,
+                  typo,
+                  '一般生命保険料（新契約）支払額',
+                  _lifeGeneralNewCtrl,
+                ),
                 const SizedBox(height: 8),
-                _yenField(palette, '一般生命保険料（旧契約）支払額', _lifeGeneralOldCtrl),
+                _yenField(
+                  palette,
+                  typo,
+                  '一般生命保険料（旧契約）支払額',
+                  _lifeGeneralOldCtrl,
+                ),
                 const SizedBox(height: 8),
-                _yenField(palette, '介護医療保険料 支払額', _lifeMedicalCtrl),
+                _yenField(palette, typo, '介護医療保険料 支払額', _lifeMedicalCtrl),
                 const SizedBox(height: 8),
-                _yenField(palette, '個人年金保険料（新契約）支払額', _lifePensionNewCtrl),
+                _yenField(
+                  palette,
+                  typo,
+                  '個人年金保険料（新契約）支払額',
+                  _lifePensionNewCtrl,
+                ),
                 const SizedBox(height: 8),
-                _yenField(palette, '個人年金保険料（旧契約）支払額', _lifePensionOldCtrl),
+                _yenField(
+                  palette,
+                  typo,
+                  '個人年金保険料（旧契約）支払額',
+                  _lifePensionOldCtrl,
+                ),
                 const SizedBox(height: 8),
-                _yenField(palette, '地震保険料 支払額', _earthquakeCtrl),
+                _yenField(palette, typo, '地震保険料 支払額', _earthquakeCtrl),
                 const SizedBox(height: 8),
-                _yenField(palette, '旧長期損害保険料 支払額', _oldLongTermCtrl),
+                _yenField(palette, typo, '旧長期損害保険料 支払額', _oldLongTermCtrl),
                 const SizedBox(height: 8),
-                _yenField(palette, 'iDeCo・小規模企業共済等掛金', _idecoCtrl),
+                _yenField(palette, typo, 'iDeCo・小規模企業共済等掛金', _idecoCtrl),
                 const SizedBox(height: 8),
-                _yenField(palette, '給与天引外の国民年金・国民健康保険料', _otherSocialCtrl),
+                _yenField(
+                  palette,
+                  typo,
+                  '給与天引外の国民年金・国民健康保険料',
+                  _otherSocialCtrl,
+                ),
               ],
             ),
           ),
           const SizedBox(height: 12),
+
           // 3. 配偶者・扶養親族・特定親族特別控除（令和7年税制改正対応）
           SohoSectionHeader(
             palette: palette,
@@ -365,36 +411,34 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      '控除対象配偶者の有無',
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontSize: 13,
-                      ),
-                    ),
+                    Text('控除対象配偶者の有無', style: typo.bodyMedium),
                     CupertinoSwitch(
                       value: _hasSpouse,
-                      activeTrackColor: AppColors.flightOrange,
+                      activeTrackColor: palette.primary,
                       onChanged: (v) => setState(() => _hasSpouse = v),
                     ),
                   ],
                 ),
                 if (_hasSpouse) ...[
                   const SizedBox(height: 8),
-                  _yenField(palette, '配偶者の本年中の合計所得金額見積額', _spouseIncomeCtrl),
+                  _yenField(
+                    palette,
+                    typo,
+                    '配偶者の本年中の合計所得金額見積額',
+                    _spouseIncomeCtrl,
+                  ),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
                         '老人控除対象配偶者（70歳以上）',
-                        style: TextStyle(
+                        style: typo.bodySmall.copyWith(
                           color: palette.textSecondary,
-                          fontSize: 12,
                         ),
                       ),
                       CupertinoSwitch(
                         value: _isElderlySpouse,
-                        activeTrackColor: AppColors.flightOrange,
+                        activeTrackColor: palette.primary,
                         onChanged: (v) => setState(() => _isElderlySpouse = v),
                       ),
                     ],
@@ -403,19 +447,19 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
                   DropdownButtonFormField<DisabilityCategory>(
                     key: ValueKey('spouse_dis_${_spouseDisability.code}'),
                     initialValue: _spouseDisability,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: '配偶者の障害者区分',
+                      labelStyle: typo.bodySmall.copyWith(
+                        color: palette.textSecondary,
+                      ),
                       isDense: true,
-                      border: OutlineInputBorder(),
+                      border: const OutlineInputBorder(),
                     ),
                     items: DisabilityCategory.values
                         .map(
                           (d) => DropdownMenuItem(
                             value: d,
-                            child: Text(
-                              d.label,
-                              style: const TextStyle(fontSize: 12),
-                            ),
+                            child: Text(d.label, style: typo.bodySmall),
                           ),
                         )
                         .toList(),
@@ -429,41 +473,52 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
                 Divider(color: palette.border, height: 16),
                 _counterRow(
                   palette,
+                  typo,
                   '一般の控除対象扶養親族（16歳以上）',
                   _generalDepCount,
                   (v) => setState(() => _generalDepCount = v),
                 ),
                 _counterRow(
                   palette,
+                  typo,
                   '特定扶養親族（19〜22歳・所得58万円以下）',
                   _specificDepCount,
                   (v) => setState(() => _specificDepCount = v),
                 ),
                 _counterRow(
                   palette,
+                  typo,
                   '特定親族特別控除対象（19〜22歳・所得58万超〜123万以下）',
                   _specialRelCount,
                   (v) => setState(() => _specialRelCount = v),
                 ),
                 if (_specialRelCount > 0) ...[
                   const SizedBox(height: 6),
-                  _yenField(palette, '特定親族の合計所得金額（合計）', _specialRelIncomeCtrl),
+                  _yenField(
+                    palette,
+                    typo,
+                    '特定親族の合計所得金額（合計）',
+                    _specialRelIncomeCtrl,
+                  ),
                   const SizedBox(height: 6),
                 ],
                 _counterRow(
                   palette,
+                  typo,
                   '同居老親等（70歳以上・同居）',
                   _cohabitingElderlyDepCount,
                   (v) => setState(() => _cohabitingElderlyDepCount = v),
                 ),
                 _counterRow(
                   palette,
+                  typo,
                   'その他老人扶養親族（70歳以上・別居）',
                   _otherElderlyDepCount,
                   (v) => setState(() => _otherElderlyDepCount = v),
                 ),
                 _counterRow(
                   palette,
+                  typo,
                   '16歳未満の年少扶養親族（住民税非課税枠用）',
                   _under16DepCount,
                   (v) => setState(() => _under16DepCount = v),
@@ -472,6 +527,9 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
             ),
           ),
           const SizedBox(height: 12),
+          // ==========================================
+          // FILE: lib/features/year_end_tax/year_end_tax_edit_sheet.dart (3/3)
+          // ==========================================
           // 4. 本人の人的控除（ひとり親・寡婦・勤労学生・障害者）
           SohoSectionHeader(palette: palette, title: '4. 本人・家族の人的控除'),
           SohoGroupedCard(
@@ -481,19 +539,19 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
                 DropdownButtonFormField<DisabilityCategory>(
                   key: ValueKey('self_dis_${_selfDisability.code}'),
                   initialValue: _selfDisability,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: '本人の障害者区分',
+                    labelStyle: typo.bodySmall.copyWith(
+                      color: palette.textSecondary,
+                    ),
                     isDense: true,
-                    border: OutlineInputBorder(),
+                    border: const OutlineInputBorder(),
                   ),
                   items: DisabilityCategory.values
                       .map(
                         (d) => DropdownMenuItem(
                           value: d,
-                          child: Text(
-                            d.label,
-                            style: const TextStyle(fontSize: 12),
-                          ),
+                          child: Text(d.label, style: typo.bodySmall),
                         ),
                       )
                       .toList(),
@@ -504,18 +562,21 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
                 const SizedBox(height: 6),
                 _switchRow(
                   palette,
+                  typo,
                   'ひとり親に該当',
                   _isSingleParent,
                   (v) => setState(() => _isSingleParent = v),
                 ),
                 _switchRow(
                   palette,
+                  typo,
                   '寡婦に該当',
                   _isWidow,
                   (v) => setState(() => _isWidow = v),
                 ),
                 _switchRow(
                   palette,
+                  typo,
                   '勤労学生に該当',
                   _isWorkingStudent,
                   (v) => setState(() => _isWorkingStudent = v),
@@ -523,18 +584,21 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
                 Divider(color: palette.border, height: 14),
                 _counterRow(
                   palette,
+                  typo,
                   '一般障害者（扶養親族）の人数',
                   _generalDisabledDepCount,
                   (v) => setState(() => _generalDisabledDepCount = v),
                 ),
                 _counterRow(
                   palette,
+                  typo,
                   '特別障害者（扶養親族）の人数',
                   _specialDisabledDepCount,
                   (v) => setState(() => _specialDisabledDepCount = v),
                 ),
                 _counterRow(
                   palette,
+                  typo,
                   '同居特別障害者（扶養親族）の人数',
                   _cohabitingSpecialDisabledDepCount,
                   (v) => setState(() => _cohabitingSpecialDisabledDepCount = v),
@@ -553,19 +617,19 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
                 DropdownButtonFormField<HousingLoanCategory>(
                   key: ValueKey('housing_cat_${_housingLoanCategory.code}'),
                   initialValue: _housingLoanCategory,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: '住宅借入金等特別控除区分',
+                    labelStyle: typo.bodySmall.copyWith(
+                      color: palette.textSecondary,
+                    ),
                     isDense: true,
-                    border: OutlineInputBorder(),
+                    border: const OutlineInputBorder(),
                   ),
                   items: HousingLoanCategory.values
                       .map(
                         (c) => DropdownMenuItem(
                           value: c,
-                          child: Text(
-                            c.label,
-                            style: const TextStyle(fontSize: 12),
-                          ),
+                          child: Text(c.label, style: typo.bodySmall),
                         ),
                       )
                       .toList(),
@@ -576,43 +640,58 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
                   },
                 ),
                 const SizedBox(height: 8),
-                _yenField(palette, '住宅借入金等 年末残高', _housingBalanceCtrl),
+                _yenField(palette, typo, '住宅借入金等 年末残高', _housingBalanceCtrl),
                 const SizedBox(height: 8),
-                _yenField(palette, '住宅借入金等特別控除限度額', _housingLimitCtrl),
+                _yenField(palette, typo, '住宅借入金等特別控除限度額', _housingLimitCtrl),
                 const SizedBox(height: 8),
                 _yenField(
                   palette,
+                  typo,
                   '住宅借入金等特別控除額（2年目以降証明書額）',
                   _housingCreditCtrl,
                 ),
                 Divider(color: palette.border, height: 16),
                 TextField(
                   controller: _prevPayerCtrl,
-                  style: TextStyle(color: palette.textPrimary, fontSize: 13),
-                  decoration: const InputDecoration(
+                  style: typo.bodyMedium,
+                  decoration: InputDecoration(
                     labelText: '前職の会社名・支払者名称（中途入社時）',
+                    labelStyle: typo.bodySmall.copyWith(
+                      color: palette.textSecondary,
+                    ),
                     isDense: true,
-                    border: OutlineInputBorder(),
+                    border: const OutlineInputBorder(),
                   ),
                 ),
                 const SizedBox(height: 8),
-                _yenField(palette, '前職 支払金額（税込年収）', _prevGrossCtrl),
+                _yenField(palette, typo, '前職 支払金額（税込年収）', _prevGrossCtrl),
                 const SizedBox(height: 8),
-                _yenField(palette, '前職 社会保険料等の金額', _prevSocialCtrl),
+                _yenField(palette, typo, '前職 社会保険料等の金額', _prevSocialCtrl),
                 const SizedBox(height: 8),
-                _yenField(palette, '前職 源泉徴収税額', _prevTaxCtrl),
+                _yenField(palette, typo, '前職 源泉徴収税額', _prevTaxCtrl),
               ],
             ),
           ),
           const SizedBox(height: 12),
+
           // 6. 控除証明書・前職源泉徴収票の添付
           SohoSectionHeader(
             palette: palette,
             title: '6. 控除証明書・源泉徴収票の添付（${_imageIds.length}件）',
             trailing: TextButton.icon(
               onPressed: _pickAndAttachCertificate,
-              icon: const Icon(Icons.attach_file_rounded, size: 16),
-              label: const Text('証明書を追加', style: TextStyle(fontSize: 12)),
+              icon: Icon(
+                Icons.attach_file_rounded,
+                size: 16,
+                color: palette.primary,
+              ),
+              label: Text(
+                '証明書を追加',
+                style: typo.caption.copyWith(
+                  color: palette.primary,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ),
           ),
           if (_imageIds.isNotEmpty)
@@ -631,25 +710,22 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
                       imageIds: _imageIds,
                       initialIndex: idx,
                     ),
-                    leading: const Icon(
+                    leading: Icon(
                       Icons.description_outlined,
-                      color: AppColors.flightOrange,
+                      color: palette.primary,
                     ),
                     title: Text(
                       '添付証明書 #${idx + 1}（タップで拡大確認）',
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontSize: 12,
-                      ),
+                      style: typo.bodySmall,
                     ),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         IconButton(
                           tooltip: 'プレビュー',
-                          icon: const Icon(
+                          icon: Icon(
                             Icons.visibility_outlined,
-                            color: AppColors.flightOrange,
+                            color: palette.primary,
                             size: 18,
                           ),
                           onPressed: () => showCertificatePreviewDialog(
@@ -662,9 +738,9 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
                         ),
                         IconButton(
                           tooltip: '削除',
-                          icon: const Icon(
+                          icon: Icon(
                             Icons.delete_outline,
-                            color: AppColors.errorRed,
+                            color: palette.critical,
                             size: 18,
                           ),
                           onPressed: () async {
@@ -693,6 +769,7 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
 
   Widget _yenField(
     AppThemePalette palette,
+    SohoTypography typo,
     String label,
     TextEditingController ctrl,
   ) {
@@ -707,14 +784,13 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
           extentOffset: ctrl.text.length,
         );
       },
-      style: TextStyle(
-        color: palette.textPrimary,
+      style: typo.bodyMedium.copyWith(
         fontFamily: 'Monospace',
         fontWeight: FontWeight.bold,
-        fontSize: 13,
       ),
       decoration: InputDecoration(
         labelText: label,
+        labelStyle: typo.bodySmall.copyWith(color: palette.textSecondary),
         suffixText: '円',
         isDense: true,
         border: const OutlineInputBorder(),
@@ -724,6 +800,7 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
 
   Widget _switchRow(
     AppThemePalette palette,
+    SohoTypography typo,
     String label,
     bool value,
     ValueChanged<bool> onChanged,
@@ -731,13 +808,10 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          label,
-          style: TextStyle(color: palette.textPrimary, fontSize: 12.5),
-        ),
+        Text(label, style: typo.bodySmall),
         CupertinoSwitch(
           value: value,
-          activeTrackColor: AppColors.flightOrange,
+          activeTrackColor: palette.primary,
           onChanged: onChanged,
         ),
       ],
@@ -746,6 +820,7 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
 
   Widget _counterRow(
     AppThemePalette palette,
+    SohoTypography typo,
     String label,
     int value,
     ValueChanged<int> onChanged,
@@ -753,12 +828,7 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Expanded(
-          child: Text(
-            label,
-            style: TextStyle(color: palette.textPrimary, fontSize: 12),
-          ),
-        ),
+        Expanded(child: Text(label, style: typo.bodySmall)),
         Row(
           children: [
             IconButton(
@@ -767,8 +837,7 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
             ),
             Text(
               '$value人',
-              style: TextStyle(
-                color: palette.textPrimary,
+              style: typo.bodyMedium.copyWith(
                 fontWeight: FontWeight.bold,
                 fontFamily: 'Monospace',
               ),

@@ -1,28 +1,36 @@
+// ==========================================
+// FILE: lib/features/year_end_tax/year_end_tax_detail_page.dart (1/6)
+// ==========================================
 import 'dart:typed_data';
-import 'dart:ui';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../core/constants/module_type.dart';
 import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
+import '../../core/utils/responsive_helper.dart';
 import '../../core/vault/receipt_storage_repository.dart';
-import '../../core/widgets/soho_common_widgets.dart';
+import '../../core/widgets/soho_common_widgets.dart' hide SohoStatusBadge;
 import '../../core/widgets/soho_glass_app_bar.dart';
-import '../../core/widgets/soho_responsive_widgets.dart' hide SohoStatusBadge;
+import '../../core/widgets/soho_responsive_widgets.dart';
 import '../../core/widgets/soho_target_user_selector_pill.dart';
 import '../accounting/accounting_provider.dart';
+import '../payroll/payroll_model.dart';
 import '../payroll/payroll_provider.dart';
 import '../settings/settings_provider.dart';
+import 'year_end_tax_calculator.dart';
 import 'year_end_tax_edit_sheet.dart';
 import 'year_end_tax_model.dart';
 import 'year_end_tax_pdf_generator.dart';
 import 'year_end_tax_provider.dart';
 
+/// 🧾 年末調整・源泉徴収票 詳細・計算根拠・法定帳票プレビュー画面 (`YearEndTaxDetailPage`)
 class YearEndTaxDetailPage extends ConsumerStatefulWidget {
   const YearEndTaxDetailPage({super.key});
 
@@ -36,1020 +44,1251 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final appSettings = ref.read(settingsProvider);
-      final notifier = ref.read(yearEndTaxProvider.notifier);
-      if (!appSettings.canApproveAndManagePayroll) {
-        notifier.selectUser(appSettings.userId);
-      } else {
-        notifier.syncCurrentYearWithPayroll();
-      }
+      if (!mounted) return;
+      ref.read(yearEndTaxProvider.notifier).syncCurrentYearWithPayroll();
     });
   }
 
+  String _resolveUserDisplayName(AppSettings settings, String userId) {
+    for (final m in settings.members) {
+      if (m.userId == userId) {
+        if (m.employeeName.trim().isNotEmpty) return m.employeeName;
+        if (m.displayName.trim().isNotEmpty) return m.displayName;
+      }
+    }
+    if (userId == settings.userId && settings.employeeName.trim().isNotEmpty) {
+      return settings.employeeName;
+    }
+    return '管理者';
+  }
+
+  String _resolveUserRoleLabel(AppSettings settings, String userId) {
+    for (final m in settings.members) {
+      if (m.userId == userId) {
+        return m.role.label;
+      }
+    }
+    if (userId == settings.userId) {
+      return settings.userRole.label;
+    }
+    return '管理者';
+  }
+
+  Widget _buildStatusBadge(YearEndTaxStatus status, AppThemePalette palette) {
+    switch (status) {
+      case YearEndTaxStatus.draft:
+        return SohoStatusBadge(
+          label: status.label,
+          color: palette.textSecondary,
+        );
+      case YearEndTaxStatus.pendingApproval:
+        return SohoStatusBadge(label: status.label, color: palette.primary);
+      case YearEndTaxStatus.rejected:
+        return SohoStatusBadge(label: status.label, color: palette.critical);
+      case YearEndTaxStatus.completed:
+        return SohoStatusBadge(label: status.label, color: palette.success);
+    }
+  }
+
+  Future<void> _openWithholdingSlipPdf(
+    BuildContext context,
+    YearEndTaxRecord record,
+    AppSettings appSettings,
+  ) async {
+    final pdfBytes = await YearEndTaxPdfGenerator.generateWithholdingSlipPdf(
+      record: record,
+      settings: appSettings,
+    );
+    if (!context.mounted) return;
+    await Navigator.of(context).push(
+      CupertinoPageRoute<void>(
+        builder: (_) => SohoDocumentPreviewPage(
+          title: '${record.yearKey}年分 給与所得の源泉徴収票',
+          fileName: 'withholding_slip_${record.yearKey}.pdf',
+          buildPdf: () async => pdfBytes,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openWithholdingLedgerPdf(
+    BuildContext context,
+    YearEndTaxRecord record,
+    List<PayrollRecord> yearlyPayrolls,
+    AppSettings appSettings,
+  ) async {
+    final pdfBytes = await YearEndTaxPdfGenerator.generateWithholdingLedgerPdf(
+      record: record,
+      yearlyPayrolls: yearlyPayrolls,
+      settings: appSettings,
+    );
+    if (!context.mounted) return;
+    await Navigator.of(context).push(
+      CupertinoPageRoute<void>(
+        builder: (_) => SohoDocumentPreviewPage(
+          title: '${record.yearKey}年分 給与所得・退職所得に対する源泉徴収簿',
+          fileName: 'withholding_ledger_${record.yearKey}.pdf',
+          buildPdf: () async => pdfBytes,
+        ),
+      ),
+    );
+  }
+
+  // ==========================================
+  // FILE: lib/features/year_end_tax/year_end_tax_detail_page.dart (2/6)
+  // ==========================================
   @override
   Widget build(BuildContext context) {
-    final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(context, appSettings.themeMode);
-    final state = ref.watch(yearEndTaxProvider);
+    final yetState = ref.watch(yearEndTaxProvider);
     final notifier = ref.read(yearEndTaxProvider.notifier);
     final payrollState = ref.watch(payrollProvider);
+    final appSettings = ref.watch(settingsProvider);
     final accSettings = ref.watch(accountingSettingsProvider);
+    final palette = AppThemePalette.of(
+      context,
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
 
-    final canManagePayroll = appSettings.canApproveAndManagePayroll;
-    final activeMembers = appSettings.members.where((m) => m.isActive).toList();
-    final canSwitchUser = canManagePayroll && activeMembers.length >= 2;
+    final bool canEditRole = appSettings.canApproveAndManagePayroll;
+    final int selectedYear = yetState.selectedYear;
+    final String selectedYearKey = selectedYear.toString();
+    final String activeUserId = canEditRole
+        ? yetState.selectedUserId
+        : appSettings.userId;
 
-    final record = state.activeRecord;
+    final List<String> allUserIds = <String>[appSettings.userId];
+    if (canEditRole) {
+      for (final m in appSettings.members) {
+        if (m.isActive && !allUserIds.contains(m.userId)) {
+          allUserIds.add(m.userId);
+        }
+      }
+      for (final r in yetState.records) {
+        if (!r.isDeleted &&
+            r.yearKey == selectedYearKey &&
+            !allUserIds.contains(r.userId)) {
+          allUserIds.add(r.userId);
+        }
+      }
+    }
 
-    if (record == null) {
-      return Scaffold(
-        backgroundColor: palette.background,
-        appBar: SohoGlassAppBar(
-          moduleType: ModuleType.yearEndTax,
-          title: '年末調整 (${state.selectedYear}年分)',
+    YearEndTaxRecord buildFallbackRecord(String uid) {
+      final userPayrolls = payrollState.records
+          .where(
+            (p) =>
+                !p.isDeleted &&
+                p.userId == uid &&
+                (p.monthKey.startsWith('$selectedYear-') ||
+                    p.scheduledPayDate.year == selectedYear),
+          )
+          .toList();
+      final grossSum = userPayrolls.fold<double>(0.0, (s, p) => s + p.grossPay);
+      final socialSum = userPayrolls.fold<double>(
+        0.0,
+        (s, p) => s + p.totalSocialInsurance,
+      );
+      final taxSum = userPayrolls.fold<double>(0.0, (s, p) => s + p.incomeTax);
+      return YearEndTaxCalculator.calculate(
+        YearEndTaxRecord(
+          tenantId: appSettings.tenantId,
+          yearKey: selectedYearKey,
+          userId: uid,
+          employeeName: _resolveUserDisplayName(appSettings, uid),
+          totalGrossIncome: grossSum,
+          totalSocialInsurance: socialSum,
+          totalWithheldTax: taxSum,
         ),
-        body: const Center(child: CircularProgressIndicator()),
       );
     }
 
-    final isRefund = record.adjustmentAmount >= 0;
-    final isClosedYear = BusinessDayHelper.isClosedFiscalYear(
-      targetDate: DateTime(state.selectedYear, 12, 31),
-      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-      closedFiscalYears: accSettings.closedFiscalYears,
-    );
+    final List<YearEndTaxRecord> yearRecords = allUserIds.map((uid) {
+      for (final r in yetState.records) {
+        if (!r.isDeleted && r.yearKey == selectedYearKey && r.userId == uid) {
+          return r;
+        }
+      }
+      return buildFallbackRecord(uid);
+    }).toList();
 
-    String? approverDisplayName;
-    if (record.approvedByUserId != null &&
-        record.approvedByUserId!.isNotEmpty) {
-      final approver = appSettings.members
-          .where((m) => m.userId == record.approvedByUserId)
-          .firstOrNull;
-      approverDisplayName = approver?.displayName ?? '管理者';
+    YearEndTaxRecord selectedRecord = yearRecords.first;
+    for (final r in yearRecords) {
+      if (r.userId == activeUserId) {
+        selectedRecord = r;
+        break;
+      }
     }
 
-    final maxYear = DateTime.now().year + 1;
-    final availableYears = <int>{
-      for (int y = 2024; y <= maxYear; y++) y,
-      state.selectedYear,
-    }.toList()..sort();
-    // 左ペイン構成要素（サマリー・ワークフロー・PDF出力・証明書ギャラリー）
-    final summaryAndActionsPane = <Widget>[
-      Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          DropdownButton<int>(
-            value: state.selectedYear,
-            dropdownColor: palette.card,
-            style: TextStyle(
-              color: palette.textPrimary,
-              fontWeight: FontWeight.bold,
-              fontSize: 14,
-            ),
-            items: availableYears
-                .map((y) => DropdownMenuItem(value: y, child: Text('$y年分')))
-                .toList(),
-            onChanged: (y) {
-              if (y != null) notifier.selectYear(y);
-            },
-          ),
-          _statusBadge(record.workflowStatus, palette),
-        ],
-      ),
-      if (canSwitchUser) ...[
-        const SizedBox(height: 10),
-        SohoTargetUserSelectorPill(
-          palette: palette,
-          includeAllOption: false,
-          selectedUserId: state.selectedUserId,
-          onSelected: (newUserId) {
-            if (newUserId != null) notifier.selectUser(newUserId);
-          },
-        ),
-      ],
+    final List<int> closedFiscalYears = List<int>.from(
+      accSettings.closedFiscalYears,
+    );
+    final bool isClosedYear = BusinessDayHelper.isClosedFiscalYear(
+      targetDate: DateTime(selectedYear, 12, 31),
+      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
+      closedFiscalYears: closedFiscalYears,
+    );
 
-      if (record.workflowStatus == YearEndTaxStatus.rejected &&
-          record.rejectionReason != null) ...[
-        const SizedBox(height: 8),
-        SohoLockBanner(message: '【差し戻し理由】${record.rejectionReason}'),
-      ],
-      if (record.combinedGrossIncome <= 0) ...[
-        const SizedBox(height: 8),
-        SohoLockBanner(
-          message:
-              '対象年の給与支給実績が0円のため、基礎控除枠（${CurrencyFormatter.format(record.basicDeduction)}）のみ試算表示されています。',
-        ),
-      ],
-      const SizedBox(height: 12),
+    final List<PayrollRecord> targetYearPayrolls =
+        payrollState.records
+            .where(
+              (p) =>
+                  !p.isDeleted &&
+                  p.userId == selectedRecord.userId &&
+                  (p.monthKey.startsWith('$selectedYear-') ||
+                      p.scheduledPayDate.year == selectedYear),
+            )
+            .toList()
+          ..sort((a, b) => a.scheduledPayDate.compareTo(b.scheduledPayDate));
 
-      // 過不足精算ヒーローカード
-      // 過不足精算ヒーローカード ＋ 年調年税額サマリー（SohoSummaryMetricCard 統一版）
-      SohoSummaryMetricCard(
-        palette: palette,
-        label: isRefund
-            ? '年末調整 超過還付額（還流先: ${record.targetMonth.label}）'
-            : '年末調整 不足追加徴収額（還流先: ${record.targetMonth.label}）',
-        value:
-            '${isRefund ? "+" : ""}${CurrencyFormatter.format(record.adjustmentAmount)}',
-        valueColor: isRefund ? AppColors.successGreen : AppColors.errorRed,
-        isHighlighted: true,
-      ),
-      const SizedBox(height: 8),
-      Row(
-        children: [
-          Expanded(
-            child: SohoSummaryMetricCard(
-              palette: palette,
-              label: '年調年税額（確定税額）',
-              value: CurrencyFormatter.format(record.calculatedAnnualTax),
-              valueColor: palette.textPrimary,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: SohoSummaryMetricCard(
-              palette: palette,
-              label: '既源泉徴収税額合計',
-              value: CurrencyFormatter.format(record.combinedWithheldTax),
-              valueColor: AppColors.infoBlue,
-            ),
-          ),
-        ],
-      ),
-      if (record.isCompleted && approverDisplayName != null) ...[
-        const SizedBox(height: 6),
-        Text(
-          '承認済（承認者: $approverDisplayName ／ 既反映済: ${CurrencyFormatter.format(record.alreadyReflectedAmount)}）',
-          textAlign: TextAlign.right,
-          style: TextStyle(color: palette.textSecondary, fontSize: 11),
-        ),
-      ],
-      const SizedBox(height: 14),
-      const SizedBox(height: 14),
+    final double totalAnnualPaymentAll = yearRecords.fold<double>(
+      0.0,
+      (sum, r) => sum + r.combinedGrossIncome,
+    );
+    final double totalAnnualWithholdingAll = yearRecords.fold<double>(
+      0.0,
+      (sum, r) => sum + r.combinedWithheldTax,
+    );
+    final double totalAdjustmentDiffAll = yearRecords.fold<double>(
+      0.0,
+      (sum, r) => sum + r.adjustmentAmount,
+    );
+    final int completedCount = yearRecords
+        .where((r) => r.workflowStatus == YearEndTaxStatus.completed)
+        .length;
 
-      // No.4: 添付控除証明書・源泉徴収票プレビューギャラリー
-      _buildCertificateGalleryCard(
-        context: context,
-        palette: palette,
-        tenantId: appSettings.tenantId,
-        imageIds: record.certificateImageIds,
-      ),
-      const SizedBox(height: 16),
-      // ワークフロー操作ボタン
-      ..._buildWorkflowActionWidgets(
-        context: context,
-        palette: palette,
-        appSettings: appSettings,
-        notifier: notifier,
-        record: record,
-        isClosedYear: isClosedYear,
-        canManagePayroll: canManagePayroll,
-      ),
-      const SizedBox(height: 12),
-
-      // 帳票PDF出力ボタン（源泉徴収票 / 源泉徴収簿）
-      _buildPdfButtonsRow(
-        context: context,
-        appSettings: appSettings,
-        state: state,
-        payrollState: payrollState,
-        record: record,
-      ),
-    ];
-
-    // 右ペイン構成要素（源泉徴収簿 算出明細）
-    final breakdownDetailPane = <Widget>[
-      SohoSectionHeader(
-        palette: palette,
-        title: '源泉徴収簿 算出明細（適用税制: ${record.appliedTaxRuleVersion}）',
-      ),
-      SohoGroupedCard(
-        palette: palette,
-        child: Column(
-          children: [
-            SohoKeyValueRow(
-              palette: palette,
-              label: '支払金額合計（本社＋前職）',
-              amount: record.combinedGrossIncome,
-            ),
-            SohoKeyValueRow(
-              palette: palette,
-              label: '給与所得控除後の給与等の金額',
-              amount: record.afterEmploymentIncomeDeduction,
-            ),
-            Divider(color: palette.border, height: 14),
-            SohoKeyValueRow(
-              palette: palette,
-              label: '基礎控除額',
-              amount: record.basicDeduction,
-            ),
-            SohoKeyValueRow(
-              palette: palette,
-              label: '社会保険料等控除（iDeCo含）',
-              amount: record.socialInsuranceTotalDeduction,
-            ),
-            SohoKeyValueRow(
-              palette: palette,
-              label: '生命保険料控除額',
-              amount: record.lifeInsuranceDeduction,
-            ),
-            SohoKeyValueRow(
-              palette: palette,
-              label: '地震保険料控除額',
-              amount: record.earthquakeInsuranceDeduction,
-            ),
-            SohoKeyValueRow(
-              palette: palette,
-              label: '配偶者（特別）控除額',
-              amount: record.spouseDeduction,
-            ),
-            SohoKeyValueRow(
-              palette: palette,
-              label: '扶養・特定親族控除額',
-              amount: record.dependentDeduction,
-            ),
-            SohoKeyValueRow(
-              palette: palette,
-              label: '障害者・ひとり親等人的控除',
-              amount: record.personalAttributeDeduction,
-            ),
-            SohoKeyValueRow(
-              palette: palette,
-              label: '所得控除の額の合計額',
-              amount: record.totalIncomeDeductions,
-              isEmphasized: true,
-            ),
-            Divider(color: palette.border, height: 14),
-            SohoKeyValueRow(
-              palette: palette,
-              label: '課税給与所得金額（千円未満切捨）',
-              amount: record.taxableIncome,
-            ),
-            SohoKeyValueRow(
-              palette: palette,
-              label: '住宅借入金等特別控除額',
-              amount: record.housingLoanTaxCredit,
-            ),
-            SohoKeyValueRow(
-              palette: palette,
-              label: '年調年税額（復興特別所得税102.1%含）',
-              amount: record.calculatedAnnualTax,
-              isEmphasized: true,
-            ),
-            SohoKeyValueRow(
-              palette: palette,
-              label: '既源泉徴収税額合計（本社＋前職）',
-              amount: record.combinedWithheldTax,
-            ),
-          ],
-        ),
-      ),
-    ];
     return Scaffold(
       backgroundColor: palette.background,
       appBar: SohoGlassAppBar(
         moduleType: ModuleType.yearEndTax,
-        title: '年末調整・源泉徴収簿 (${state.selectedYear}年分)',
+        title: '年末調整・源泉徴収票',
         actions: [
-          IconButton(
-            tooltip: '給与実績と再同期',
-            icon: const Icon(Icons.sync_rounded, color: AppColors.flightOrange),
-            onPressed: () => notifier.syncCurrentYearWithPayroll(),
+          TextButton.icon(
+            onPressed: () => _openWithholdingLedgerPdf(
+              context,
+              selectedRecord,
+              targetYearPayrolls,
+              appSettings,
+            ),
+            icon: Icon(
+              Icons.description_outlined,
+              size: 16,
+              color: palette.primary,
+            ),
+            label: Text(
+              '源泉徴収簿PDF',
+              style: typo.bodySmall.copyWith(
+                color: palette.primary,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
           ),
         ],
       ),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          // PC・タブレット横長画面 (width >= 760pt)：左ペイン固定幅（400pt）＋ 右ペイン全幅展開（上寄せ）
-          if (constraints.maxWidth >= 760) {
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // 左ペイン：固定幅（サイズ変更なし）
-                SizedBox(
-                  width: 400.0,
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: summaryAndActionsPane,
-                    ),
-                  ),
-                ),
-                // 中央仕切り線（SohoMasterDetailLayout と統一）
-                Container(width: 1.0, color: palette.border),
-                // 右ペイン：残りの横幅いっぱいを使用して算出明細を表示
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: breakdownDetailPane,
-                    ),
-                  ),
-                ),
-              ],
-            );
-          }
-
-          // モバイル縦1カラムレイアウト
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              ...summaryAndActionsPane,
-              const SizedBox(height: 16),
-              ...breakdownDetailPane,
-              const SizedBox(height: 24),
-            ],
-          );
-        },
+      body: SohoMasterDetailLayout(
+        palette: palette,
+        masterWidth: 420,
+        maxDetailWidth: 780,
+        masterPane: _buildMasterPane(
+          context: context,
+          palette: palette,
+          typo: typo,
+          appSettings: appSettings,
+          notifier: notifier,
+          selectedYear: selectedYear,
+          yearRecords: yearRecords,
+          selectedRecord: selectedRecord,
+          totalAnnualPaymentAll: totalAnnualPaymentAll,
+          totalAnnualWithholdingAll: totalAnnualWithholdingAll,
+          totalAdjustmentDiffAll: totalAdjustmentDiffAll,
+          completedCount: completedCount,
+          isClosedYear: isClosedYear,
+        ),
+        detailPane: _buildDetailPane(
+          context: context,
+          palette: palette,
+          typo: typo,
+          appSettings: appSettings,
+          notifier: notifier,
+          selectedRecord: selectedRecord,
+          targetYearPayrolls: targetYearPayrolls,
+          isClosedYear: isClosedYear,
+          canEditRole: canEditRole,
+        ),
       ),
     );
   }
 
-  /// No.4: 添付控除証明書・源泉徴収票サムネイル＆拡大プレビューカード
-  Widget _buildCertificateGalleryCard({
+  // ==========================================
+  // FILE: lib/features/year_end_tax/year_end_tax_detail_page.dart (3/6)
+  // ==========================================
+  Widget _buildMasterPane({
     required BuildContext context,
     required AppThemePalette palette,
-    required String tenantId,
-    required List<String> imageIds,
-  }) {
-    return SohoGroupedCard(
-      palette: palette,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                '添付控除証明書・前職源泉徴収票',
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              Text(
-                '${imageIds.length} 件添付済',
-                style: TextStyle(
-                  color: imageIds.isNotEmpty
-                      ? AppColors.flightOrange
-                      : palette.textSecondary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-          if (imageIds.isEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              '控除証明書や前職源泉徴収票の画像はまだ添付されていません。',
-              style: TextStyle(color: palette.textSecondary, fontSize: 11.5),
-            ),
-          ] else ...[
-            const SizedBox(height: 10),
-            SizedBox(
-              height: 82,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: imageIds.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 10),
-                itemBuilder: (context, idx) {
-                  final blobId = imageIds[idx];
-                  return _CertificateThumbnailTile(
-                    palette: palette,
-                    tenantId: tenantId,
-                    blobId: blobId,
-                    index: idx,
-                    onTap: () => showCertificatePreviewDialog(
-                      context: context,
-                      palette: palette,
-                      tenantId: tenantId,
-                      imageIds: imageIds,
-                      initialIndex: idx,
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  List<Widget> _buildWorkflowActionWidgets({
-    required BuildContext context,
-    required AppThemePalette palette,
+    required SohoTypography typo,
     required AppSettings appSettings,
     required YearEndTaxNotifier notifier,
-    required YearEndTaxRecord record,
+    required int selectedYear,
+    required List<YearEndTaxRecord> yearRecords,
+    required YearEndTaxRecord selectedRecord,
+    required double totalAnnualPaymentAll,
+    required double totalAnnualWithholdingAll,
+    required double totalAdjustmentDiffAll,
+    required int completedCount,
     required bool isClosedYear,
-    required bool canManagePayroll,
   }) {
-    if (isClosedYear) {
-      return [
-        const SohoLockBanner(
-          message: '会計モジュールで年度末繰越が確定済みの過年度のため、年末調整の編集・承認・ロック解除はできません。',
-        ),
-      ];
-    }
+    final bool isWide = ResponsiveHelper.isTwoPane(context);
 
-    if (!record.isCompleted) {
-      return [
-        if (!canManagePayroll &&
-            record.workflowStatus == YearEndTaxStatus.pendingApproval)
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: palette.card,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: AppColors.flightOrange.withValues(alpha: 0.6),
-              ),
-            ),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.hourglass_top_rounded,
-                  color: AppColors.flightOrange,
-                  size: 18,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '入力完了・提出済みです。管理者または経理担当者の確認・承認をお待ちください。',
-                    style: TextStyle(
-                      color: palette.textSecondary,
-                      fontSize: 12.5,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          )
-        else
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.flightOrange,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 13),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-              icon: const Icon(Icons.edit_note_rounded, size: 19),
-              label: const Text(
-                '控除申告・証明書を入力 / 編集する',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              onPressed: () {
-                showModalBottomSheet(
-                  context: context,
-                  isScrollControlled: true,
-                  backgroundColor: Colors.transparent,
-                  builder: (_) => YearEndTaxEditSheet(record: record),
-                );
-              },
-            ),
-          ),
-        if (canManagePayroll) ...[
-          const SizedBox(height: 10),
-          Row(
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 28),
+      children: [
+        SohoGroupedCard(
+          palette: palette,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.errorRed,
-                    side: const BorderSide(color: AppColors.errorRed),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  icon: const Icon(Icons.undo_rounded, size: 17),
-                  label: const Text('差し戻し'),
-                  onPressed: () => _showRejectDialog(context, notifier, record),
-                ),
+              IconButton(
+                icon: const Icon(Icons.chevron_left_rounded),
+                color: palette.textPrimary,
+                onPressed: () => notifier.selectYear(selectedYear - 1),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                flex: 2,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.successGreen,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
+              Column(
+                children: [
+                  Text(
+                    '$selectedYear年分（令和${selectedYear - 2018}年分）年末調整',
+                    style: typo.bodyMedium.copyWith(
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
-                  icon: const Icon(Icons.check_circle_rounded, size: 18),
-                  label: const Text(
-                    '承認して完了・給与へ反映',
-                    style: TextStyle(fontWeight: FontWeight.bold),
+                  Text(
+                    '対象期間: $selectedYear/01/01 〜 $selectedYear/12/31 支給分',
+                    style: typo.caption.copyWith(
+                      color: palette.textSecondary,
+                      fontFamily: 'Monospace',
+                    ),
                   ),
-                  onPressed: () async {
-                    await notifier.approveAndReflectToPayroll(
-                      record,
-                      approverUserId: appSettings.userId,
-                    );
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('年末調整を承認し、対象月の給与計算へ反映しました'),
-                          backgroundColor: AppColors.successGreen,
-                        ),
-                      );
-                    }
-                  },
-                ),
+                ],
+              ),
+              IconButton(
+                icon: const Icon(Icons.chevron_right_rounded),
+                color: palette.textPrimary,
+                onPressed: () => notifier.selectYear(selectedYear + 1),
               ),
             ],
           ),
-        ],
-      ];
-    }
-
-    if (canManagePayroll) {
-      return [
-        SizedBox(
-          width: double.infinity,
-          child: OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
+        ),
+        if (appSettings.canSwitchTargetUser) ...[
+          const SizedBox(height: 8),
+          SohoTargetUserSelectorPill(
+            key: ValueKey(
+              'yet_target_${appSettings.activeMemberId}_${appSettings.activeMembers.length}_$selectedYear',
             ),
-            icon: const Icon(Icons.lock_open_rounded, size: 17),
-            label: const Text('確定内容を修正する（ロック解除・再年調）'),
-            onPressed: () async {
-              final err = await notifier.unlockForReAdjustment(record);
-              if (!context.mounted) return;
-              if (err != null) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(err),
-                    backgroundColor: AppColors.errorRed,
-                  ),
+            palette: palette,
+            includeAllOption: false,
+            selectedUserId: selectedRecord.userId,
+            memberStatusBuilder: (member) {
+              YearEndTaxRecord? rec;
+              for (final r in yearRecords) {
+                if (r.userId == member.userId) {
+                  rec = r;
+                  break;
+                }
+              }
+              if (rec == null || rec.workflowStatus == YearEndTaxStatus.draft) {
+                return MemberSelectorStatusInfo(
+                  dotColor: palette.textSecondary,
+                  statusLabel: '入力中',
                 );
-              } else {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('再年調モードでロックを解除しました（差額は翌年1月給与へ還流されます）'),
-                  ),
+              }
+              if (rec.workflowStatus == YearEndTaxStatus.pendingApproval) {
+                return MemberSelectorStatusInfo(
+                  dotColor: palette.primary,
+                  statusLabel: '承認待ち',
                 );
+              }
+              if (rec.workflowStatus == YearEndTaxStatus.rejected) {
+                return MemberSelectorStatusInfo(
+                  dotColor: palette.critical,
+                  statusLabel: '差戻し',
+                );
+              }
+              return MemberSelectorStatusInfo(
+                dotColor: palette.success,
+                statusLabel: '完了',
+              );
+            },
+            onSelected: (String? newUserId) {
+              if (newUserId != null) {
+                notifier.selectUser(newUserId);
               }
             },
           ),
-        ),
-      ];
-    }
-
-    return const [];
-  }
-
-  Widget _buildPdfButtonsRow({
-    required BuildContext context,
-    required AppSettings appSettings,
-    required YearEndTaxState state,
-    required PayrollState payrollState,
-    required YearEndTaxRecord record,
-  }) {
-    return Row(
-      children: [
-        Expanded(
-          child: OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.flightOrange,
-              side: const BorderSide(color: AppColors.flightOrange),
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
-            label: const Text(
-              '源泉徴収票 PDF',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-            onPressed: () {
-              Navigator.push(
-                context,
-                CupertinoPageRoute(
-                  builder: (_) => SohoDocumentPreviewPage(
-                    title: '給与所得の源泉徴収票_${state.selectedYear}年分',
-                    pdfFileName: '源泉徴収票_${state.selectedYear}年分.pdf',
-                    buildPdf: (_) async {
-                      Uint8List? sealBytes;
-                      final sealId = appSettings.companySealId;
-                      if (sealId != null && sealId.isNotEmpty) {
-                        sealBytes = await ref
-                            .read(receiptStorageRepositoryProvider)
-                            .loadBinary(
-                              tenantId: appSettings.tenantId,
-                              blobId: sealId,
-                            );
-                      }
-                      return YearEndTaxPdfGenerator.generateWithholdingSlipPdf(
-                        record: record,
-                        settings: appSettings,
-                        sealImageBytes: sealBytes,
-                      );
-                    },
+        ],
+        if (isClosedYear) ...[
+          const SizedBox(height: 8),
+          SohoLockBanner(
+            palette: palette,
+            message: '会計年度繰越済みの確定年度のため、年調データ・還付/徴収確定の編集はできません。',
+          ),
+        ],
+        const SizedBox(height: 10),
+        SohoGroupedCard(
+          palette: palette,
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: _buildKpiTile(
+                      palette: palette,
+                      label: '受給者 支払金額計',
+                      valueText: CurrencyFormatter.format(
+                        totalAnnualPaymentAll,
+                      ),
+                      color: palette.textPrimary,
+                    ),
                   ),
-                ),
-              );
-            },
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _buildKpiTile(
+                      palette: palette,
+                      label: '年調完了人数',
+                      valueText: '$completedCount / ${yearRecords.length}名',
+                      color: completedCount == yearRecords.length
+                          ? palette.success
+                          : palette.primary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: _buildKpiTile(
+                      palette: palette,
+                      label: '年調前 源泉徴収累計',
+                      valueText: CurrencyFormatter.format(
+                        totalAnnualWithholdingAll,
+                      ),
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _buildKpiTile(
+                      palette: palette,
+                      label: '還付・追加徴収純額',
+                      valueText:
+                          '${totalAdjustmentDiffAll > 0 ? '+' : ''}${CurrencyFormatter.format(totalAdjustmentDiffAll)}',
+                      color: totalAdjustmentDiffAll >= 0
+                          ? palette.success
+                          : palette.critical,
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.flightOrange,
-              side: const BorderSide(color: AppColors.flightOrange),
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            icon: const Icon(Icons.table_chart_outlined, size: 18),
-            label: const Text(
-              '源泉徴収簿 PDF',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-            onPressed: () {
-              final yearlyPayrolls = payrollState.records
-                  .where(
-                    (p) =>
-                        !p.isDeleted &&
-                        p.userId == record.userId &&
-                        p.scheduledPayDate.year == state.selectedYear,
-                  )
-                  .toList();
-              Navigator.push(
-                context,
-                CupertinoPageRoute(
-                  builder: (_) => SohoDocumentPreviewPage(
-                    title: '源泉徴収簿${state.selectedYear}年分',
-                    pdfFileName: '源泉徴収簿_${state.selectedYear}年分.pdf',
-                    buildPdf: (_) async {
-                      Uint8List? sealBytes;
-                      final sealId = appSettings.companySealId;
-                      if (sealId != null && sealId.isNotEmpty) {
-                        sealBytes = await ref
-                            .read(receiptStorageRepositoryProvider)
-                            .loadBinary(
-                              tenantId: appSettings.tenantId,
-                              blobId: sealId,
-                            );
-                      }
-                      return YearEndTaxPdfGenerator.generateWithholdingLedgerPdf(
-                        record: record,
-                        yearlyPayrolls: yearlyPayrolls,
-                        settings: appSettings,
-                        sealImageBytes: sealBytes,
-                      );
-                    },
-                  ),
-                ),
-              );
-            },
-          ),
+        const SizedBox(height: 12),
+        SohoSectionHeader(
+          palette: palette,
+          title: '受給者別 年末調整ステータス (${yearRecords.length}名)',
         ),
+        ...yearRecords.map((rec) {
+          final isSelected = isWide && (rec.userId == selectedRecord.userId);
+          final userName = _resolveUserDisplayName(appSettings, rec.userId);
+          final roleLabel = _resolveUserRoleLabel(appSettings, rec.userId);
+          final diff = rec.adjustmentAmount;
+
+          String diffLabel = '過不足なし (±¥0)';
+          if (diff > 0) {
+            diffLabel = '還付額 +${CurrencyFormatter.format(diff)}';
+          } else if (diff < 0) {
+            diffLabel = '追加徴収 ${CurrencyFormatter.format(diff)}';
+          }
+
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: SohoAdaptiveRecordTile(
+              palette: palette,
+              dateLabel: '$userName ($roleLabel)',
+              displayCode: rec.displayCode,
+              statusBadge: _buildStatusBadge(rec.workflowStatus, palette),
+              title:
+                  '支払金額 ${CurrencyFormatter.format(rec.combinedGrossIncome)}',
+              amountText: CurrencyFormatter.format(rec.calculatedAnnualTax),
+              subtitle:
+                  '控除計 ${CurrencyFormatter.format(rec.totalIncomeDeductions)} ｜ $diffLabel',
+              isSelected: isSelected,
+              warningMessage:
+                  rec.workflowStatus == YearEndTaxStatus.rejected &&
+                      (rec.rejectionReason ?? '').isNotEmpty
+                  ? '差戻し理由: ${rec.rejectionReason}'
+                  : null,
+              onTap: () async {
+                notifier.selectUser(rec.userId);
+                if (!isWide) {
+                  await showSohoAdaptiveSheet<void>(
+                    context: context,
+                    palette: palette,
+                    isWide: true,
+                    builder: (_) => YearEndTaxEditSheet(record: rec),
+                  );
+                }
+              },
+            ),
+          );
+        }),
       ],
     );
   }
 
-  Widget _buildTargetUserSelectorPill({
+  Widget _buildKpiTile({
     required AppThemePalette palette,
-    required List members,
-    required String selectedUserId,
-    required ValueChanged onChanged,
+    required String label,
+    required String valueText,
+    required Color color,
   }) {
+    return SohoSummaryMetricCard(
+      palette: palette,
+      label: label,
+      value: valueText,
+      valueColor: color,
+    );
+  }
+
+  // ==========================================
+  // FILE: lib/features/year_end_tax/year_end_tax_detail_page.dart (4/6)
+  // ==========================================
+  Widget _buildDetailPane({
+    required BuildContext context,
+    required AppThemePalette palette,
+    required SohoTypography typo,
+    required AppSettings appSettings,
+    required YearEndTaxNotifier notifier,
+    required YearEndTaxRecord selectedRecord,
+    required List<PayrollRecord> targetYearPayrolls,
+    required bool isClosedYear,
+    required bool canEditRole,
+  }) {
+    final userName = _resolveUserDisplayName(
+      appSettings,
+      selectedRecord.userId,
+    );
+    final roleLabel = _resolveUserRoleLabel(appSettings, selectedRecord.userId);
+
+    final bool isCompleted = selectedRecord.isCompleted;
+    final bool canEdit =
+        !isClosedYear &&
+        !isCompleted &&
+        (canEditRole || selectedRecord.userId == appSettings.userId);
+    final double diff = selectedRecord.adjustmentAmount;
+
+    final Color diffColor = diff > 0
+        ? palette.success
+        : (diff < 0 ? palette.critical : palette.textPrimary);
+    final String diffTitle = diff > 0
+        ? '年末調整 還付金額（従業員・役員へ返還）'
+        : (diff < 0 ? '年末調整 追加徴収税額（給与から控除）' : '年末調整 過不足税額（差引ゼロ）');
+
+    final double salaryDeductionAmount =
+        selectedRecord.combinedGrossIncome -
+        selectedRecord.afterEmploymentIncomeDeduction;
+
     return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: members.map((m) {
-          final isSelected = m.userId == selectedUserId;
-          final label = (m.displayName as String).isNotEmpty
-              ? m.displayName as String
-              : 'メンバー';
-          return Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: ChoiceChip(
-              selected: isSelected,
-              showCheckmark: false,
-              avatar: Icon(
-                Icons.person_rounded,
-                size: 16,
-                color: isSelected ? Colors.white : AppColors.flightOrange,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (isClosedYear)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: SohoLockBanner(
+                palette: palette,
+                message: '確定済みの会計年度のため、年末調整の編集・確定解除はできません。',
               ),
-              label: Text(
-                label,
-                style: TextStyle(
-                  color: isSelected ? Colors.white : palette.textPrimary,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 12.5,
+            ),
+          if (selectedRecord.workflowStatus == YearEndTaxStatus.rejected &&
+              (selectedRecord.rejectionReason ?? '').isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: SohoGroupedCard(
+                palette: palette,
+                borderColor: palette.critical,
+                borderWidth: 1.2,
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.error_outline_rounded,
+                      color: palette.critical,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '差し戻し理由: ${selectedRecord.rejectionReason}',
+                        style: typo.bodySmall.copyWith(
+                          color: palette.critical,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              selectedColor: AppColors.flightOrange,
-              backgroundColor: palette.card,
-              side: BorderSide(
-                color: isSelected ? AppColors.flightOrange : palette.border,
-              ),
-              onSelected: (_) => onChanged(m.userId as String),
             ),
-          );
-        }).toList(),
-      ),
-    );
-  }
-
-  Widget _statusBadge(YearEndTaxStatus status, AppThemePalette palette) {
-    switch (status) {
-      case YearEndTaxStatus.completed:
-        return SohoStatusBadge.success(status.label);
-      case YearEndTaxStatus.pendingApproval:
-      case YearEndTaxStatus.rejected:
-        return SohoStatusBadge.warning(status.label);
-      case YearEndTaxStatus.draft:
-        return SohoStatusBadge.neutral(status.label, palette);
-    }
-  }
-
-  void _showRejectDialog(
-    BuildContext context,
-    YearEndTaxNotifier notifier,
-    YearEndTaxRecord record,
-  ) {
-    final ctrl = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (ctx) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-        child: AlertDialog(
-          title: const Text('年末調整の差し戻し'),
-          content: TextField(
-            controller: ctrl,
-            decoration: const InputDecoration(
-              labelText: '差し戻し理由（控除証明書の不備など）',
-              border: OutlineInputBorder(),
-            ),
-            maxLines: 2,
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('キャンセル'),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                await notifier.rejectRecord(record, ctrl.text.trim());
-                if (ctx.mounted) Navigator.pop(ctx);
-              },
-              child: const Text('差し戻す'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// 控除証明書フルスクリーン拡大プレビューダイアログ呼び出しヘルパー（EditSheetからも共有利用）
-void showCertificatePreviewDialog({
-  required BuildContext context,
-  required AppThemePalette palette,
-  required String tenantId,
-  required List imageIds,
-  required int initialIndex,
-}) {
-  showDialog(
-    context: context,
-    builder: (ctx) => _CertificateViewerDialog(
-      palette: palette,
-      tenantId: tenantId,
-      imageIds: imageIds,
-      initialIndex: initialIndex,
-    ),
-  );
-}
-
-class _CertificateThumbnailTile extends ConsumerWidget {
-  final AppThemePalette palette;
-  final String tenantId;
-  final String blobId;
-  final int index;
-  final VoidCallback onTap;
-  const _CertificateThumbnailTile({
-    required this.palette,
-    required this.tenantId,
-    required this.blobId,
-    required this.index,
-    required this.onTap,
-  });
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final storage = ref.watch(receiptStorageRepositoryProvider);
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 82,
-        height: 82,
-        decoration: BoxDecoration(
-          color: palette.background,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: palette.border),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: FutureBuilder<Uint8List?>(
-          future: storage.loadBinary(tenantId: tenantId, blobId: blobId),
-          builder: (context, snap) {
-            final bytes = snap.data;
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                if (bytes != null && bytes.isNotEmpty)
-                  Image.memory(
-                    bytes,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => const Icon(
-                      Icons.description_outlined,
-                      color: AppColors.flightOrange,
-                    ),
-                  )
-                else
-                  const Center(
-                    child: Icon(
-                      Icons.image_outlined,
-                      color: AppColors.flightOrange,
-                      size: 24,
+          SohoDetailPaneHeader(
+            palette: palette,
+            badges: [
+              _buildStatusBadge(selectedRecord.workflowStatus, palette),
+              if (selectedRecord.alreadyReflectedAmount != 0)
+                SohoTagBadge(
+                  label: selectedRecord.targetMonth.label,
+                  color: palette.success,
+                ),
+            ],
+            title: '${selectedRecord.yearKey}年分 年末調整計算書（$userName）',
+            subtitle:
+                '受給者区分: $roleLabel  ｜  対象期間: ${selectedRecord.yearKey}/01/01 〜 ${selectedRecord.yearKey}/12/31 支給分',
+            displayCode: selectedRecord.displayCode,
+            actions: [
+              if (canEdit)
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: palette.primary,
+                    foregroundColor: palette.onPrimary,
+                    minimumSize: const Size(0, 38),
+                  ),
+                  icon: const Icon(Icons.edit_rounded, size: 16),
+                  label: Text(
+                    '控除入力・年調計算',
+                    style: typo.bodySmall.copyWith(
+                      color: palette.onPrimary,
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 4,
-                      vertical: 2,
+                  onPressed: () async {
+                    await showSohoAdaptiveSheet<void>(
+                      context: context,
+                      palette: palette,
+                      isWide: true,
+                      builder: (_) =>
+                          YearEndTaxEditSheet(record: selectedRecord),
+                    );
+                  },
+                ),
+              if (canEditRole &&
+                  !isClosedYear &&
+                  !isCompleted &&
+                  selectedRecord.workflowStatus ==
+                      YearEndTaxStatus.pendingApproval) ...[
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: palette.success,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(0, 38),
+                  ),
+                  icon: const Icon(
+                    Icons.check_circle_outline_rounded,
+                    size: 16,
+                  ),
+                  label: Text(
+                    '承認・給与反映',
+                    style: typo.bodySmall.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
                     ),
-                    color: Colors.black.withValues(alpha: 0.65),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          '#${index + 1}',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const Icon(
-                          Icons.zoom_in_rounded,
-                          color: Colors.white,
-                          size: 13,
-                        ),
-                      ],
+                  ),
+                  onPressed: () async {
+                    await notifier.approveAndReflectToPayroll(selectedRecord);
+                  },
+                ),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: palette.critical,
+                    side: BorderSide(color: palette.critical),
+                    minimumSize: const Size(0, 38),
+                  ),
+                  icon: const Icon(Icons.undo_rounded, size: 16),
+                  label: Text(
+                    '差し戻し',
+                    style: typo.bodySmall.copyWith(
+                      color: palette.critical,
+                      fontWeight: FontWeight.bold,
                     ),
+                  ),
+                  onPressed: () => _showRejectDialog(
+                    context,
+                    palette,
+                    typo,
+                    notifier,
+                    selectedRecord,
                   ),
                 ),
               ],
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
-
-class _CertificateViewerDialog extends ConsumerStatefulWidget {
-  final AppThemePalette palette;
-  final String tenantId;
-  final List imageIds;
-  final int initialIndex;
-  const _CertificateViewerDialog({
-    required this.palette,
-    required this.tenantId,
-    required this.imageIds,
-    required this.initialIndex,
-  });
-  @override
-  ConsumerState<_CertificateViewerDialog> createState() =>
-      _CertificateViewerDialogState();
-}
-
-class _CertificateViewerDialogState
-    extends ConsumerState<_CertificateViewerDialog> {
-  late int _currentIndex;
-  @override
-  void initState() {
-    super.initState();
-    _currentIndex = widget.initialIndex;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final storage = ref.watch(receiptStorageRepositoryProvider);
-    final blobId = widget.imageIds[_currentIndex];
-    return Dialog(
-      backgroundColor: widget.palette.card,
-      insetPadding: const EdgeInsets.all(16),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 880, maxHeight: 720),
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    '添付控除証明書 #${_currentIndex + 1} / ${widget.imageIds.length}',
-                    style: TextStyle(
-                      color: widget.palette.textPrimary,
+              if (canEditRole && !isClosedYear && isCompleted)
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: palette.critical,
+                    side: BorderSide(color: palette.critical),
+                    minimumSize: const Size(0, 38),
+                  ),
+                  icon: const Icon(Icons.lock_open_rounded, size: 16),
+                  label: Text(
+                    'ロック解除・再年調',
+                    style: typo.bodySmall.copyWith(
+                      color: palette.critical,
                       fontWeight: FontWeight.bold,
-                      fontSize: 14,
                     ),
                   ),
-                  Row(
-                    children: [
-                      if (widget.imageIds.length > 1) ...[
-                        IconButton(
-                          tooltip: '前の証明書',
-                          icon: const Icon(Icons.chevron_left_rounded),
-                          onPressed: _currentIndex > 0
-                              ? () => setState(() => _currentIndex--)
-                              : null,
-                        ),
-                        IconButton(
-                          tooltip: '次の証明書',
-                          icon: const Icon(Icons.chevron_right_rounded),
-                          onPressed: _currentIndex < widget.imageIds.length - 1
-                              ? () => setState(() => _currentIndex++)
-                              : null,
-                        ),
-                      ],
-                      IconButton(
-                        tooltip: '閉じる',
-                        icon: const Icon(Icons.close_rounded),
-                        onPressed: () => Navigator.pop(context),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            Divider(color: widget.palette.border, height: 1),
-            Expanded(
-              child: FutureBuilder<Uint8List?>(
-                future: storage.loadBinary(
-                  tenantId: widget.tenantId,
-                  blobId: blobId,
-                ),
-                builder: (context, snap) {
-                  if (snap.connectionState == ConnectionState.waiting) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-                  final bytes = snap.data;
-                  if (bytes == null || bytes.isEmpty) {
-                    return Center(
-                      child: Text(
-                        '証明書画像データが見つかりませんでした。',
-                        style: TextStyle(color: widget.palette.textSecondary),
-                      ),
+                  onPressed: () async {
+                    final err = await notifier.unlockForReAdjustment(
+                      selectedRecord,
                     );
-                  }
-                  return InteractiveViewer(
-                    minScale: 0.8,
-                    maxScale: 4.5,
-                    child: Center(
-                      child: Image.memory(
-                        bytes,
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, __, ___) => Text(
-                          '画像をプレビューできませんでした。',
-                          style: TextStyle(color: widget.palette.textSecondary),
-                        ),
+                    if (err != null && context.mounted) {
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(SnackBar(content: Text(err)));
+                    }
+                  },
+                ),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 38)),
+                icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
+                label: Text('源泉徴収票 PDF', style: typo.bodySmall),
+                onPressed: () => _openWithholdingSlipPdf(
+                  context,
+                  selectedRecord,
+                  appSettings,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          SohoGroupedCard(
+            palette: palette,
+            borderColor: diffColor,
+            borderWidth: 1.4,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SohoKeyValueRow(
+                  palette: palette,
+                  label: diffTitle,
+                  amount: diff.abs(),
+                  isEmphasized: true,
+                  showPlusSign: diff != 0,
+                  valueColor: diffColor,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '計算式: 年間源泉徴収済税額 (${CurrencyFormatter.format(selectedRecord.combinedWithheldTax)}) − 年調年税額 (${CurrencyFormatter.format(selectedRecord.calculatedAnnualTax)})',
+                  style: typo.caption.copyWith(
+                    color: palette.textSecondary,
+                    fontFamily: 'Monospace',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SohoSectionHeader(
+                      palette: palette,
+                      title: '① 収入・給与所得金額の計算',
+                    ),
+                    SohoGroupedCard(
+                      palette: palette,
+                      child: Column(
+                        children: [
+                          SohoKeyValueRow(
+                            palette: palette,
+                            label: '自社 課税支給総額',
+                            amount: selectedRecord.totalGrossIncome,
+                          ),
+                          SohoKeyValueRow(
+                            palette: palette,
+                            label: '前職分 支払金額合算',
+                            amount: selectedRecord.previousJobGrossIncome,
+                          ),
+                          SohoKeyValueRow(
+                            palette: palette,
+                            label: '給与所得控除額等（国税庁速算表）',
+                            amount: -salaryDeductionAmount,
+                            showPlusSign: true,
+                          ),
+                          Divider(color: palette.border, height: 14),
+                          SohoKeyValueRow(
+                            palette: palette,
+                            label: '給与所得控除後の金額',
+                            amount:
+                                selectedRecord.afterEmploymentIncomeDeduction,
+                            isEmphasized: true,
+                          ),
+                        ],
                       ),
                     ),
-                  );
-                },
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SohoSectionHeader(
+                      palette: palette,
+                      title: '③ 課税所得・年調年税額の算定',
+                    ),
+                    SohoGroupedCard(
+                      palette: palette,
+                      child: Column(
+                        children: [
+                          SohoKeyValueRow(
+                            palette: palette,
+                            label: '課税給与所得金額（千円未満切捨）',
+                            amount: selectedRecord.taxableIncome,
+                          ),
+                          SohoKeyValueRow(
+                            palette: palette,
+                            label: '住宅借入金等特別控除（税額控除）',
+                            amount: -selectedRecord.housingLoanTaxCredit,
+                            showPlusSign: true,
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  '適用税制ルール',
+                                  style: typo.bodySmall.copyWith(
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                                Text(
+                                  selectedRecord.appliedTaxRuleVersion,
+                                  style: typo.bodySmall.copyWith(
+                                    fontFamily: 'Monospace',
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+
+                          Divider(color: palette.border, height: 14),
+                          SohoKeyValueRow(
+                            palette: palette,
+                            label: '年調年税額（復興税込・百円未満切捨）',
+                            amount: selectedRecord.calculatedAnnualTax,
+                            isEmphasized: true,
+                            valueColor: palette.primary,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          // ==========================================
+          // FILE: lib/features/year_end_tax/year_end_tax_detail_page.dart (5/6)
+          // ==========================================
+          const SizedBox(height: 14),
+          SohoSectionHeader(
+            palette: palette,
+            title: '② 所得控除の内訳明細（基礎控除・配偶者・扶養・保険料）',
+          ),
+          SohoGroupedCard(
+            palette: palette,
+            child: Column(
+              children: [
+                SohoKeyValueRow(
+                  palette: palette,
+                  label: '社会保険料等の金額（給与天引き＋国民年金/国保＋iDeCo）',
+                  amount: selectedRecord.socialInsuranceTotalDeduction,
+                ),
+                SohoKeyValueRow(
+                  palette: palette,
+                  label: '生命保険料控除額（新旧合算上限12万円）',
+                  amount: selectedRecord.lifeInsuranceDeduction,
+                ),
+                SohoKeyValueRow(
+                  palette: palette,
+                  label: '地震保険料控除額（上限5万円）',
+                  amount: selectedRecord.earthquakeInsuranceDeduction,
+                ),
+                SohoKeyValueRow(
+                  palette: palette,
+                  label: '基礎控除額（合計所得金額判定）',
+                  amount: selectedRecord.basicDeduction,
+                ),
+                SohoKeyValueRow(
+                  palette: palette,
+                  label: '配偶者（特別）控除額',
+                  amount: selectedRecord.spouseDeduction,
+                ),
+                SohoKeyValueRow(
+                  palette: palette,
+                  label: '扶養控除・特定親族特別控除額',
+                  amount: selectedRecord.dependentDeduction,
+                ),
+                SohoKeyValueRow(
+                  palette: palette,
+                  label: '本人・障害者・ひとり親・寡婦・勤労学生控除',
+                  amount: selectedRecord.personalAttributeDeduction,
+                ),
+                Divider(color: palette.border, height: 14),
+                SohoKeyValueRow(
+                  palette: palette,
+                  label: '所得控除の額の合計額',
+                  amount: selectedRecord.totalIncomeDeductions,
+                  isEmphasized: true,
+                ),
+              ],
+            ),
+          ),
+          if (selectedRecord.certificateImageIds.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            SohoSectionHeader(
+              palette: palette,
+              title:
+                  '📎 添付された控除証明書・源泉徴収票 (${selectedRecord.certificateImageIds.length}件)',
+            ),
+            SohoGroupedCard(
+              palette: palette,
+              child: Column(
+                children: selectedRecord.certificateImageIds
+                    .asMap()
+                    .entries
+                    .map((entry) {
+                      final idx = entry.key;
+                      return ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          Icons.description_outlined,
+                          color: palette.primary,
+                        ),
+                        title: Text(
+                          '添付証明書 #${idx + 1}（タップで拡大確認）',
+                          style: typo.bodySmall,
+                        ),
+                        trailing: Icon(
+                          Icons.visibility_outlined,
+                          color: palette.primary,
+                          size: 18,
+                        ),
+                        onTap: () => showCertificatePreviewDialog(
+                          context: context,
+                          palette: palette,
+                          tenantId: appSettings.tenantId,
+                          imageIds: selectedRecord.certificateImageIds,
+                          initialIndex: idx,
+                        ),
+                      );
+                    })
+                    .toList(),
               ),
             ),
           ],
-        ),
+          const SizedBox(height: 14),
+          SohoSectionHeader(
+            palette: palette,
+            title:
+                '📅 ${selectedRecord.yearKey}年中 支給給与明細の集計根拠 (${targetYearPayrolls.length}ヶ月分)',
+            trailing: canEdit
+                ? GestureDetector(
+                    onTap: () async {
+                      await notifier.syncCurrentYearWithPayroll(
+                        isUserTriggered: true,
+                      );
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('最新の給与台帳（1〜12月支給分）から集計値を再同期しました'),
+                        ),
+                      );
+                    },
+                    child: Text(
+                      '[ 🔄 給与台帳から再集計 ]',
+                      style: typo.caption.copyWith(
+                        color: palette.primary,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  )
+                : null,
+          ),
+          SohoGroupedCard(
+            palette: palette,
+            child: targetYearPayrolls.isEmpty
+                ? Text(
+                    '対象年（${selectedRecord.yearKey}年1月〜12月支給日）の給与明細がまだ登録されていません。',
+                    style: typo.bodySmall.copyWith(
+                      color: palette.textSecondary,
+                    ),
+                  )
+                : Column(
+                    children: [
+                      ...targetYearPayrolls.map((p) {
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                flex: 3,
+                                child: Text(
+                                  '${p.monthKey.replaceAll('-', '年')}月分 (支給 ${DateFormat('MM/dd').format(p.scheduledPayDate)})',
+                                  style: typo.bodySmall,
+                                ),
+                              ),
+                              Expanded(
+                                flex: 2,
+                                child: Text(
+                                  '支給 ${CurrencyFormatter.format(p.grossPay)}',
+                                  textAlign: TextAlign.right,
+                                  style: typo.caption.copyWith(
+                                    fontFamily: 'Monospace',
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                flex: 2,
+                                child: Text(
+                                  '社保 ${CurrencyFormatter.format(p.totalSocialInsurance)}',
+                                  textAlign: TextAlign.right,
+                                  style: typo.caption.copyWith(
+                                    fontFamily: 'Monospace',
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                flex: 2,
+                                child: Text(
+                                  '源泉 ${CurrencyFormatter.format(p.incomeTax)}',
+                                  textAlign: TextAlign.right,
+                                  style: typo.caption.copyWith(
+                                    fontFamily: 'Monospace',
+                                    color: palette.primary,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                      Divider(color: palette.border, height: 14),
+                      SohoKeyValueRow(
+                        palette: palette,
+                        label: '給与台帳 源泉所得税 合計',
+                        amount: targetYearPayrolls.fold(
+                          0.0,
+                          (sum, p) => sum + p.incomeTax,
+                        ),
+                        isEmphasized: true,
+                      ),
+                    ],
+                  ),
+          ),
+          if ((selectedRecord.memo ?? '').trim().isNotEmpty) ...[
+            const SizedBox(height: 14),
+            SohoSectionHeader(palette: palette, title: '備考・特記事項（源泉徴収票摘要欄）'),
+            SohoGroupedCard(
+              palette: palette,
+              child: Text(selectedRecord.memo!, style: typo.bodyMedium),
+            ),
+          ],
+        ],
       ),
     );
   }
+
+  // ==========================================
+  // FILE: lib/features/year_end_tax/year_end_tax_detail_page.dart (6/6)
+  // ==========================================
+  Future<void> _showRejectDialog(
+    BuildContext context,
+    AppThemePalette palette,
+    SohoTypography typo,
+    YearEndTaxNotifier notifier,
+    YearEndTaxRecord record,
+  ) async {
+    final reasonCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: palette.card,
+        title: Text('年末調整の差し戻し', style: typo.titleMedium),
+        content: TextField(
+          controller: reasonCtrl,
+          style: typo.bodyMedium,
+          maxLines: 3,
+          decoration: InputDecoration(
+            labelText: '差し戻し理由',
+            labelStyle: typo.bodySmall.copyWith(color: palette.textSecondary),
+            hintText: '例: 生命保険料控除証明書の添付が不足しています',
+            border: const OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, false),
+            child: Text(
+              'キャンセル',
+              style: typo.bodySmall.copyWith(color: palette.textSecondary),
+            ),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: palette.critical,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(dialogCtx, true),
+            child: Text(
+              '差し戻す',
+              style: typo.bodySmall.copyWith(
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && reasonCtrl.text.trim().isNotEmpty) {
+      await notifier.rejectRecord(record, reasonCtrl.text.trim());
+    }
+    reasonCtrl.dispose();
+  }
+}
+
+/// 📎 控除証明書・源泉徴収票 拡大プレビューダイアログ（`YearEndTaxEditSheet` からも共通利用）
+Future<void> showCertificatePreviewDialog({
+  required BuildContext context,
+  required AppThemePalette palette,
+  required String tenantId,
+  required List<String> imageIds,
+  int initialIndex = 0,
+}) async {
+  if (imageIds.isEmpty) return;
+  int currentIndex = initialIndex.clamp(0, imageIds.length - 1);
+
+  await showDialog<void>(
+    context: context,
+    builder: (dialogCtx) {
+      return StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final currentBlobId = imageIds[currentIndex];
+          return Consumer(
+            builder: (consumerCtx, ref, _) {
+              final appSettings = ref.watch(settingsProvider);
+              final typo = SohoTypography(
+                palette: palette,
+                scale: appSettings.fontScale,
+              );
+              final storage = ref.read(receiptStorageRepositoryProvider);
+
+              return Dialog(
+                backgroundColor: palette.card,
+                insetPadding: const EdgeInsets.all(20),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: 680,
+                    maxHeight: 760,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '添付証明書プレビュー (${currentIndex + 1} / ${imageIds.length})',
+                                style: typo.titleMedium,
+                              ),
+                            ),
+                            if (imageIds.length > 1) ...[
+                              IconButton(
+                                icon: const Icon(Icons.chevron_left_rounded),
+                                onPressed: currentIndex > 0
+                                    ? () => setDialogState(() => currentIndex--)
+                                    : null,
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.chevron_right_rounded),
+                                onPressed: currentIndex < imageIds.length - 1
+                                    ? () => setDialogState(() => currentIndex++)
+                                    : null,
+                              ),
+                            ],
+                            IconButton(
+                              icon: const Icon(Icons.close_rounded),
+                              onPressed: () => Navigator.pop(dialogCtx),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Divider(height: 1, color: palette.border),
+                      Expanded(
+                        child: FutureBuilder<Uint8List?>(
+                          future: storage.loadBinary(
+                            tenantId: tenantId,
+                            blobId: currentBlobId,
+                          ),
+                          builder: (context, snapshot) {
+                            if (snapshot.connectionState ==
+                                ConnectionState.waiting) {
+                              return const Center(
+                                child: CircularProgressIndicator(),
+                              );
+                            }
+                            final bytes = snapshot.data;
+                            if (bytes == null || bytes.isEmpty) {
+                              return Center(
+                                child: Text(
+                                  '画像データを読み込めませんでした',
+                                  style: typo.bodyMedium.copyWith(
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                              );
+                            }
+                            return InteractiveViewer(
+                              minScale: 0.5,
+                              maxScale: 4.0,
+                              child: Center(
+                                child: Image.memory(bytes, fit: BoxFit.contain),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      );
+    },
+  );
 }

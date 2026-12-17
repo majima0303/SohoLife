@@ -1,9 +1,13 @@
+// ==========================================
+// FILE: lib/features/payroll/payroll_settings_section.dart (1/2)
+// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/base_record.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
 import '../../core/widgets/soho_common_widgets.dart';
@@ -143,10 +147,15 @@ class _PayrollSettingsSectionState
     final payrollState = ref.watch(payrollProvider);
     final payrollNotifier = ref.read(payrollProvider.notifier);
     final settingsNotifier = ref.read(settingsProvider.notifier);
-    final palette = AppThemePalette.of(context, appSettings.themeMode);
+    final palette = AppThemePalette.of(
+      context,
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
 
     if (payrollState.isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return Center(child: CircularProgressIndicator(color: palette.primary));
     }
 
     final targetUserId = ref.watch(effectivePayrollTargetUserIdProvider);
@@ -190,7 +199,8 @@ class _PayrollSettingsSectionState
         children: [
           const SizedBox(height: 8),
           if (!canManagePayroll) ...[
-            const SohoLockBanner(
+            SohoLockBanner(
+              palette: palette,
               message: '一般メンバー権限では会社支給ルール・基本給・社保・住民税マスタの編集はできません（閲覧のみ）。',
             ),
             const SizedBox(height: 10),
@@ -210,9 +220,7 @@ class _PayrollSettingsSectionState
                   children: [
                     Text(
                       '自動採番プレフィックス',
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontSize: 13,
+                      style: typo.bodyMedium.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -221,11 +229,9 @@ class _PayrollSettingsSectionState
                       child: TextField(
                         controller: _prefixController,
                         enabled: canManagePayroll,
-                        style: TextStyle(
-                          color: palette.textPrimary,
+                        style: typo.bodyMedium.copyWith(
                           fontFamily: 'Monospace',
                           fontWeight: FontWeight.bold,
-                          fontSize: 13,
                         ),
                         decoration: InputDecoration(
                           isDense: true,
@@ -252,21 +258,19 @@ class _PayrollSettingsSectionState
                   children: [
                     Text(
                       '支給月区分',
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontSize: 13,
+                      style: typo.bodyMedium.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                     SegmentedButton<PayrollPayMonthType>(
-                      segments: const [
+                      segments: [
                         ButtonSegment(
                           value: PayrollPayMonthType.currentMonth,
-                          label: Text('当月払い', style: TextStyle(fontSize: 11)),
+                          label: Text('当月払い', style: typo.caption),
                         ),
                         ButtonSegment(
                           value: PayrollPayMonthType.nextMonth,
-                          label: Text('翌月払い', style: TextStyle(fontSize: 11)),
+                          label: Text('翌月払い', style: typo.caption),
                         ),
                       ],
                       selected: {payrollState.settings.payMonthType},
@@ -290,21 +294,28 @@ class _PayrollSettingsSectionState
                   children: [
                     Text(
                       '毎月支給日',
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontSize: 13,
+                      style: typo.bodyMedium.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                     SegmentedButton<int>(
-                      segments: const [
-                        ButtonSegment(value: 10, label: Text('10日')),
-                        ButtonSegment(value: 25, label: Text('25日')),
-                        ButtonSegment(value: 31, label: Text('末日')),
+                      segments: [
+                        ButtonSegment<int>(
+                          value: 10,
+                          label: Text('10日', style: typo.caption),
+                        ),
+                        ButtonSegment<int>(
+                          value: 25,
+                          label: Text('25日', style: typo.caption),
+                        ),
+                        ButtonSegment<int>(
+                          value: 31,
+                          label: Text('末日', style: typo.caption),
+                        ),
                       ],
-                      selected: {payrollState.settings.payDay},
+                      selected: <int>{payrollState.settings.payDay},
                       onSelectionChanged: canManagePayroll
-                          ? (setVal) {
+                          ? (Set<int> setVal) {
                               if (setVal.isNotEmpty) {
                                 payrollNotifier.updateSettings(
                                   payrollState.settings.copyWith(
@@ -327,17 +338,14 @@ class _PayrollSettingsSectionState
                         children: [
                           Text(
                             '土日祝の前倒し自動補正',
-                            style: TextStyle(
-                              color: palette.textPrimary,
-                              fontSize: 13,
+                            style: typo.bodyMedium.copyWith(
                               fontWeight: FontWeight.bold,
                             ),
                           ),
                           Text(
                             '休日該当時、直前の営業日へ自動前倒し',
-                            style: TextStyle(
+                            style: typo.caption.copyWith(
                               color: palette.textSecondary,
-                              fontSize: 11,
                             ),
                           ),
                         ],
@@ -345,7 +353,7 @@ class _PayrollSettingsSectionState
                     ),
                     CupertinoSwitch(
                       value: payrollState.settings.autoShiftWeekend,
-                      activeTrackColor: AppColors.flightOrange,
+                      activeTrackColor: palette.primary,
                       onChanged: canManagePayroll
                           ? (val) => payrollNotifier.updateSettings(
                               payrollState.settings.copyWith(
@@ -366,17 +374,14 @@ class _PayrollSettingsSectionState
                         children: [
                           Text(
                             '源泉所得税の自動計算（電算機計算の特例）',
-                            style: TextStyle(
-                              color: palette.textPrimary,
-                              fontSize: 13,
+                            style: typo.bodyMedium.copyWith(
                               fontWeight: FontWeight.bold,
                             ),
                           ),
                           Text(
                             '全受給者の総支給額・社保・扶養人数から月額甲欄を自動算出',
-                            style: TextStyle(
+                            style: typo.caption.copyWith(
                               color: palette.textSecondary,
-                              fontSize: 11,
                             ),
                           ),
                         ],
@@ -384,7 +389,7 @@ class _PayrollSettingsSectionState
                     ),
                     CupertinoSwitch(
                       value: payrollState.settings.useAutoIncomeTax,
-                      activeTrackColor: AppColors.flightOrange,
+                      activeTrackColor: palette.primary,
                       onChanged: canManagePayroll
                           ? (val) => payrollNotifier.updateSettings(
                               payrollState.settings.copyWith(
@@ -420,18 +425,17 @@ class _PayrollSettingsSectionState
                       child: ChoiceChip(
                         label: Text(
                           label,
-                          style: TextStyle(
-                            fontSize: 12,
+                          style: typo.bodySmall.copyWith(
                             fontWeight: isSelected
                                 ? FontWeight.bold
                                 : FontWeight.normal,
                             color: isSelected
-                                ? Colors.white
+                                ? palette.onPrimary
                                 : palette.textPrimary,
                           ),
                         ),
                         selected: isSelected,
-                        selectedColor: AppColors.flightOrange,
+                        selectedColor: palette.primary,
                         backgroundColor: palette.card,
                         onSelected: (_) {
                           ref
@@ -461,11 +465,10 @@ class _PayrollSettingsSectionState
                           await payrollNotifier.saveMaster(reset);
                           setState(() => _applyMasterToControllers(reset));
                         },
-                        child: const Text(
+                        child: Text(
                           '[ 初期値復元 ]',
-                          style: TextStyle(
-                            color: AppColors.flightOrange,
-                            fontSize: 11,
+                          style: typo.caption.copyWith(
+                            color: palette.primary,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -479,9 +482,8 @@ class _PayrollSettingsSectionState
                         },
                         child: Text(
                           '[ 0円クリア ]',
-                          style: TextStyle(
+                          style: typo.caption.copyWith(
                             color: palette.textSecondary,
-                            fontSize: 11,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -490,7 +492,6 @@ class _PayrollSettingsSectionState
                   )
                 : null,
           ),
-
           // 👤-1. 受給者プロフィール・扶養情報
           SohoGroupedCard(
             palette: palette,
@@ -499,19 +500,18 @@ class _PayrollSettingsSectionState
               children: [
                 Text(
                   '受給者プロフィール・扶養情報（年調・帳票共通）',
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: typo.bodyMedium.copyWith(fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: _employeeNameController,
                   enabled: targetUserId == appSettings.userId,
-                  style: TextStyle(color: palette.textPrimary, fontSize: 14),
+                  style: typo.bodyMedium,
                   decoration: InputDecoration(
                     labelText: '受給者氏名（明細書・源泉徴収票印字）',
+                    labelStyle: typo.bodySmall.copyWith(
+                      color: palette.textSecondary,
+                    ),
                     isDense: true,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(8),
@@ -531,9 +531,7 @@ class _PayrollSettingsSectionState
                   children: [
                     Text(
                       '税法上の扶養親族等の数（甲欄）',
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontSize: 13,
+                      style: typo.bodyMedium.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -551,11 +549,10 @@ class _PayrollSettingsSectionState
                         ),
                         Text(
                           '$resolvedDependentsCount 人',
-                          style: const TextStyle(
-                            color: AppColors.flightOrange,
+                          style: typo.titleMedium.copyWith(
+                            color: palette.primary,
                             fontFamily: 'Monospace',
                             fontWeight: FontWeight.bold,
-                            fontSize: 15,
                           ),
                         ),
                         IconButton(
@@ -582,15 +579,12 @@ class _PayrollSettingsSectionState
               children: [
                 Text(
                   '標準支給月額（定期同額給与・基本給マスタ）',
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: typo.bodyMedium.copyWith(fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 10),
                 _buildAmountField(
                   palette: palette,
+                  typo: typo,
                   label: '役員報酬 / 基本給',
                   controller: _baseSalaryController,
                   enabled: canManagePayroll,
@@ -601,6 +595,7 @@ class _PayrollSettingsSectionState
                 const SizedBox(height: 8),
                 _buildAmountField(
                   palette: palette,
+                  typo: typo,
                   label: '標準各種手当',
                   controller: _allowancesController,
                   enabled: canManagePayroll,
@@ -612,7 +607,7 @@ class _PayrollSettingsSectionState
             ),
           ),
           const SizedBox(height: 12),
-          // 👤-3. 社会保険料マスタ（＋会社設定が手動時のみ個人別固定源泉税を表示）
+          // 👤-3. 社会保険料マスタ
           SohoGroupedCard(
             palette: palette,
             child: Column(
@@ -620,15 +615,12 @@ class _PayrollSettingsSectionState
               children: [
                 Text(
                   '社会保険料マスタ（標準月額）',
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: typo.bodyMedium.copyWith(fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 10),
                 _buildAmountField(
                   palette: palette,
+                  typo: typo,
                   label: '健康保険料',
                   controller: _healthController,
                   enabled: canManagePayroll,
@@ -639,6 +631,7 @@ class _PayrollSettingsSectionState
                 const SizedBox(height: 8),
                 _buildAmountField(
                   palette: palette,
+                  typo: typo,
                   label: '介護保険料（40歳以上）',
                   controller: _nursingController,
                   enabled: canManagePayroll,
@@ -649,6 +642,7 @@ class _PayrollSettingsSectionState
                 const SizedBox(height: 8),
                 _buildAmountField(
                   palette: palette,
+                  typo: typo,
                   label: '厚生年金保険料',
                   controller: _pensionController,
                   enabled: canManagePayroll,
@@ -659,6 +653,7 @@ class _PayrollSettingsSectionState
                 const SizedBox(height: 8),
                 _buildAmountField(
                   palette: palette,
+                  typo: typo,
                   label: '雇用保険料',
                   controller: _employmentController,
                   enabled: canManagePayroll,
@@ -670,6 +665,7 @@ class _PayrollSettingsSectionState
                   Divider(color: palette.border, height: 18),
                   _buildAmountField(
                     palette: palette,
+                    typo: typo,
                     label: '手動固定 源泉所得税（個人別）',
                     controller: _manualTaxController,
                     enabled: canManagePayroll,
@@ -682,22 +678,22 @@ class _PayrollSettingsSectionState
             ),
           ),
           const SizedBox(height: 12),
-          // 👤-4. 住民税（特別徴収税額通知書準拠：前年1〜5月読み取り専用 ＋ 当年度6月〜翌年5月ブランク入力）
+          // 👤-4. 住民税
           _buildResidentTaxNoticeCard(
             palette: palette,
+            typo: typo,
             master: master,
             payrollNotifier: payrollNotifier,
             canManagePayroll: canManagePayroll,
           ),
           if (canManagePayroll) ...[
             const SizedBox(height: 14),
-            // 👤-5. すべての基本情報・社保・住民税入力完了後に押下する一括生成アクション
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.flightOrange,
-                  foregroundColor: Colors.white,
+                  backgroundColor: palette.primary,
+                  foregroundColor: palette.onPrimary,
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
@@ -706,8 +702,8 @@ class _PayrollSettingsSectionState
                 icon: const Icon(Icons.bolt_rounded, size: 18),
                 label: Text(
                   '当期12ヶ月分の給与枠を一括生成（${appSettings.effectiveFiscalEndMonth}月決算基準）',
-                  style: const TextStyle(
-                    fontSize: 12,
+                  style: typo.bodySmall.copyWith(
+                    color: palette.onPrimary,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -730,7 +726,7 @@ class _PayrollSettingsSectionState
                               ? '$fy年度（$endMonth月決算）の給与枠を $count ヶ月分一括生成しました'
                               : '$fy年度（$endMonth月決算）の給与枠はすでに全月作成済みです',
                         ),
-                        backgroundColor: AppColors.successGreen,
+                        backgroundColor: palette.success,
                       ),
                     );
                   }
@@ -744,8 +740,12 @@ class _PayrollSettingsSectionState
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/payroll/payroll_settings_section.dart (2/2)
+  // ==========================================
   Widget _buildResidentTaxNoticeCard({
     required AppThemePalette palette,
+    required SohoTypography typo,
     required UserPayrollMaster master,
     required PayrollNotifier payrollNotifier,
     required bool canManagePayroll,
@@ -766,11 +766,7 @@ class _PayrollSettingsSectionState
               Expanded(
                 child: Text(
                   '住民税 特別徴収税額通知書入力',
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: typo.bodyMedium.copyWith(fontWeight: FontWeight.bold),
                 ),
               ),
               Row(
@@ -783,11 +779,10 @@ class _PayrollSettingsSectionState
                   ),
                   Text(
                     '$_taxNoticeYear年度通知',
-                    style: const TextStyle(
-                      color: AppColors.flightOrange,
+                    style: typo.bodySmall.copyWith(
+                      color: palette.primary,
                       fontFamily: 'Monospace',
                       fontWeight: FontWeight.bold,
-                      fontSize: 12,
                     ),
                   ),
                   IconButton(
@@ -821,9 +816,8 @@ class _PayrollSettingsSectionState
                     const SizedBox(width: 4),
                     Text(
                       '$_taxNoticeYear年1月〜5月分（前年通知登録済・変更不可）',
-                      style: TextStyle(
+                      style: typo.caption.copyWith(
                         color: palette.textSecondary,
-                        fontSize: 10,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -848,9 +842,8 @@ class _PayrollSettingsSectionState
                       ),
                       child: Text(
                         '$m月: ${val == null ? '未登録' : CurrencyFormatter.format(val)}',
-                        style: TextStyle(
+                        style: typo.caption.copyWith(
                           color: palette.textSecondary,
-                          fontSize: 10,
                           fontFamily: 'Monospace',
                         ),
                       ),
@@ -866,11 +859,7 @@ class _PayrollSettingsSectionState
             children: [
               Text(
                 '$_taxNoticeYear年6月〜${_taxNoticeYear + 1}年5月分（未入力は空白）',
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                ),
+                style: typo.caption.copyWith(fontWeight: FontWeight.bold),
               ),
               if (canManagePayroll)
                 GestureDetector(
@@ -894,11 +883,10 @@ class _PayrollSettingsSectionState
                       master.copyWith(residentTaxByYearMonth: updatedMap),
                     );
                   },
-                  child: const Text(
+                  child: Text(
                     '[ 7月〜5月へ6月分をコピー ]',
-                    style: TextStyle(
-                      color: AppColors.flightOrange,
-                      fontSize: 10,
+                    style: typo.caption.copyWith(
+                      color: palette.primary,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -913,6 +901,7 @@ class _PayrollSettingsSectionState
                 Expanded(
                   child: _buildCompactResidentTaxCell(
                     palette: palette,
+                    typo: typo,
                     ymKey: currentNoticeMonths[row * 2],
                     master: master,
                     payrollNotifier: payrollNotifier,
@@ -923,6 +912,7 @@ class _PayrollSettingsSectionState
                 Expanded(
                   child: _buildCompactResidentTaxCell(
                     palette: palette,
+                    typo: typo,
                     ymKey: currentNoticeMonths[row * 2 + 1],
                     master: master,
                     payrollNotifier: payrollNotifier,
@@ -939,6 +929,7 @@ class _PayrollSettingsSectionState
 
   Widget _buildCompactResidentTaxCell({
     required AppThemePalette palette,
+    required SohoTypography typo,
     required String ymKey,
     required UserPayrollMaster master,
     required PayrollNotifier payrollNotifier,
@@ -953,9 +944,8 @@ class _PayrollSettingsSectionState
           width: 48,
           child: Text(
             shortLabel,
-            style: TextStyle(
+            style: typo.caption.copyWith(
               color: palette.textSecondary,
-              fontSize: 11,
               fontFamily: 'Monospace',
               fontWeight: FontWeight.bold,
             ),
@@ -976,17 +966,15 @@ class _PayrollSettingsSectionState
                   extentOffset: ctrl.text.length,
                 );
               },
-              style: TextStyle(
+              style: typo.bodySmall.copyWith(
                 color: enabled ? palette.textPrimary : palette.textSecondary,
                 fontFamily: 'Monospace',
-                fontSize: 12,
                 fontWeight: FontWeight.bold,
               ),
               decoration: InputDecoration(
                 hintText: '未入力',
-                hintStyle: TextStyle(
+                hintStyle: typo.caption.copyWith(
                   color: palette.textSecondary.withValues(alpha: 0.45),
-                  fontSize: 10,
                 ),
                 isDense: true,
                 contentPadding: const EdgeInsets.symmetric(
@@ -1020,9 +1008,10 @@ class _PayrollSettingsSectionState
 
   Widget _buildAmountField({
     required AppThemePalette palette,
+    required SohoTypography typo,
     required String label,
     required TextEditingController controller,
-    required ValueChanged onChanged,
+    required ValueChanged<double> onChanged,
     bool enabled = true,
   }) {
     return Row(
@@ -1031,7 +1020,7 @@ class _PayrollSettingsSectionState
         Expanded(
           child: Text(
             label,
-            style: TextStyle(color: palette.textSecondary, fontSize: 12),
+            style: typo.bodySmall.copyWith(color: palette.textSecondary),
           ),
         ),
         SizedBox(
@@ -1049,10 +1038,9 @@ class _PayrollSettingsSectionState
                 extentOffset: controller.text.length,
               );
             },
-            style: TextStyle(
+            style: typo.bodyMedium.copyWith(
               color: enabled ? palette.textPrimary : palette.textSecondary,
               fontFamily: 'Monospace',
-              fontSize: 13,
               fontWeight: FontWeight.bold,
             ),
             decoration: InputDecoration(

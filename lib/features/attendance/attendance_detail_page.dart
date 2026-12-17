@@ -1,3 +1,6 @@
+// ==========================================
+// FILE: lib/features/attendance/attendance_detail_page.dart (1/7)
+// ==========================================
 import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
@@ -8,11 +11,13 @@ import 'package:intl/intl.dart';
 import '../../core/constants/module_type.dart';
 import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../core/widgets/soho_common_widgets.dart' show SohoLockBanner;
 import '../../core/widgets/soho_glass_app_bar.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
+import '../../core/widgets/soho_target_user_selector_pill.dart';
 import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import 'attendance_edit_sheet.dart';
@@ -20,7 +25,7 @@ import 'attendance_model.dart';
 import 'attendance_provider.dart';
 import 'batch_schedule_dialog.dart';
 
-/// 📅 勤怠明細 ＆ 月次集計詳細画面 UI (1カラム / 2ペイン ＋ GPSジオフェンス稼働マップ対応)
+/// 📅 勤怠明細 ＆ 月次集計詳細画面 UI (1カラム / 2ペイン ＋ メンバー切替対応)
 class AttendanceDetailPage extends ConsumerStatefulWidget {
   const AttendanceDetailPage({super.key});
 
@@ -63,70 +68,107 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     });
   }
 
+  AttendanceRecord? _findRecordForDate({
+    required Map<String, AttendanceRecord> rawAttendanceMap,
+    required String? effectiveTargetUserId,
+    required String fallbackUserId,
+    required String dateKey,
+  }) {
+    final targetId = effectiveTargetUserId ?? fallbackUserId;
+    return rawAttendanceMap[AttendanceNotifier.composeRecordKey(
+      targetId,
+      dateKey,
+    )];
+  }
+
+  // ==========================================
+  // FILE: lib/features/attendance/attendance_detail_page.dart (2/7)
+  // ==========================================
   @override
   Widget build(BuildContext context) {
-    final attendanceMap = ref.watch(attendanceProvider);
+    final rawAttendanceMap = ref.watch(attendanceProvider);
     final settings = ref.watch(attendanceSettingsProvider);
     final appSettings = ref.watch(settingsProvider);
     final accSettings = ref.watch(accountingSettingsProvider);
-    final palette = AppThemePalette.of(context, appSettings.themeMode);
+    final palette = AppThemePalette.of(
+      context,
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final isTwoPane = ResponsiveHelper.isTwoPane(context);
 
     final year = _selectedMonth.year;
     final month = _selectedMonth.month;
     final daysInMonth = DateTime(year, month + 1, 0).day;
+    final monthPrefix = '$year-${month.toString().padLeft(2, '0')}-';
 
     final isClosedYear = BusinessDayHelper.isClosedFiscalYear(
       targetDate: DateTime(year, month, 15),
       fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
       closedFiscalYears: accSettings.closedFiscalYears,
     );
+    final currentActorUserId = appSettings.activeMemberId.isNotEmpty
+        ? appSettings.activeMemberId
+        : appSettings.userId;
+    final rawTargetUserId = ref.watch(rawTargetUserIdProvider);
+    final isAllSelected =
+        appSettings.canSwitchTargetUser && rawTargetUserId == 'ALL';
+    final filterUserId = isAllSelected
+        ? null
+        : (appSettings.canSwitchTargetUser &&
+                  rawTargetUserId != null &&
+                  rawTargetUserId.isNotEmpty
+              ? rawTargetUserId
+              : currentActorUserId);
 
-    // 月間有効レコードの抽出 ＆ 正確な集計計算 (isDeleted == true は完全除外)
+    final filteredMonthRecords = rawAttendanceMap.values
+        .where(
+          (r) =>
+              !r.isDeleted &&
+              r.dateKey.startsWith(monthPrefix) &&
+              (filterUserId == null || r.userId == filterUserId),
+        )
+        .toList();
+
     double totalExpectedHours = 0.0;
     double totalActualNetHours = 0.0;
     int totalWorkDays = 0;
     double totalPaidLeaveDays = 0.0;
     double totalBillableHours = 0.0;
 
-    for (int day = 1; day <= daysInMonth; day++) {
-      final dateKey =
-          '$year-${month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
-      final record = attendanceMap[dateKey];
+    for (final record in filteredMonthRecords) {
+      totalExpectedHours += record.expectedHours;
+      final net = record.calculateNetWorkHours(
+        roundingUnit: settings.roundingUnit,
+      );
+      if (net > 0) {
+        totalActualNetHours += net;
+        totalWorkDays++;
 
-      if (record != null && !record.isDeleted) {
-        totalExpectedHours += record.expectedHours;
-        final net = record.calculateNetWorkHours(
-          roundingUnit: settings.roundingUnit,
-        );
-        if (net > 0) {
-          totalActualNetHours += net;
-          totalWorkDays++;
-
-          for (final alloc in record.allocations) {
-            final preset = settings.taskPresets.firstWhere(
-              (p) => p.id == alloc.taskPresetId,
-              orElse: () => TaskPreset(id: '', name: '', isBillable: false),
-            );
-            if (preset.isBillable || alloc.isBillable) {
-              totalBillableHours += alloc.hours;
-            }
+        for (final alloc in record.allocations) {
+          final preset = settings.taskPresets.firstWhere(
+            (p) => p.id == alloc.taskPresetId,
+            orElse: () => TaskPreset(id: '', name: '', isBillable: false),
+          );
+          if (preset.isBillable || alloc.isBillable) {
+            totalBillableHours += alloc.hours;
           }
         }
+      }
 
-        if (record.dayType == AttendanceDayType.paidLeave) {
-          totalPaidLeaveDays += 1.0;
-        } else if (record.dayType == AttendanceDayType.halfPaidLeave) {
-          totalPaidLeaveDays += 0.5;
-        }
+      if (record.dayType == AttendanceDayType.paidLeave) {
+        totalPaidLeaveDays += 1.0;
+      } else if (record.dayType == AttendanceDayType.halfPaidLeave) {
+        totalPaidLeaveDays += 0.5;
       }
     }
+
     final diffHours = totalActualNetHours - totalExpectedHours;
     final billableRatio = totalActualNetHours > 0
         ? (totalBillableHours / totalActualNetHours * 100)
         : 0.0;
 
-    final monthPrefix = '$year-${month.toString().padLeft(2, '0')}-';
     final effectiveDateKey =
         (_selectedDateKey != null && _selectedDateKey!.startsWith(monthPrefix))
         ? _selectedDateKey
@@ -135,7 +177,9 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     final masterPane = _buildMasterPane(
       context: context,
       palette: palette,
-      attendanceMap: attendanceMap,
+      typo: typo,
+      rawAttendanceMap: rawAttendanceMap,
+      effectiveTargetUserId: filterUserId,
       settings: settings,
       year: year,
       month: month,
@@ -151,14 +195,30 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
       selectedDateKey: effectiveDateKey,
     );
 
+    final selectedRecord = effectiveDateKey != null
+        ? _findRecordForDate(
+            rawAttendanceMap: rawAttendanceMap,
+            effectiveTargetUserId: filterUserId,
+            fallbackUserId: currentActorUserId,
+            dateKey: effectiveDateKey,
+          )
+        : null;
+
     final detailPane = _buildDetailPane(
       context: context,
       palette: palette,
+      typo: typo,
+      fontScaleFactor: appSettings.fontScale.factor,
       dateKey: effectiveDateKey,
-      record: effectiveDateKey != null ? attendanceMap[effectiveDateKey] : null,
+      record: selectedRecord,
       settings: settings,
       isClosedYear: isClosedYear,
+      targetUserId: filterUserId ?? currentActorUserId,
     );
+
+    final filteredAttendanceMap = <String, AttendanceRecord>{
+      for (final r in filteredMonthRecords) r.dateKey: r,
+    };
 
     return Scaffold(
       backgroundColor: palette.background,
@@ -167,24 +227,25 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
         title: '勤怠詳細',
         actions: [
           IconButton(
-            icon: const Icon(
+            icon: Icon(
               Icons.picture_as_pdf_rounded,
-              color: AppColors.flightOrange,
+              color: palette.primary,
               size: 22,
             ),
             tooltip: '月次勤務表・作業報告書PDF',
             onPressed: () => _showPdfReportDialog(
               context: context,
               palette: palette,
-              attendanceMap: attendanceMap,
+              typo: typo,
+              attendanceMap: filteredAttendanceMap,
               settings: settings,
             ),
           ),
           if (!isClosedYear)
             IconButton(
-              icon: const Icon(
+              icon: Icon(
                 Icons.flash_on_rounded,
-                color: AppColors.flightOrange,
+                color: palette.primary,
                 size: 22,
               ),
               tooltip: '平日予定一括セット',
@@ -208,10 +269,15 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/attendance/attendance_detail_page.dart (3/7)
+  // ==========================================
   Widget _buildMasterPane({
     required BuildContext context,
     required AppThemePalette palette,
-    required Map<String, AttendanceRecord> attendanceMap,
+    required SohoTypography typo,
+    required Map<String, AttendanceRecord> rawAttendanceMap,
+    required String? effectiveTargetUserId,
     required AttendanceSettings settings,
     required int year,
     required int month,
@@ -226,10 +292,16 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     required bool isTwoPane,
     required String? selectedDateKey,
   }) {
+    final appSettings = ref.watch(settingsProvider);
+    final currentActorUserId = appSettings.activeMemberId.isNotEmpty
+        ? appSettings.activeMemberId
+        : appSettings.userId;
+    final todayKey = DateFormat('yyyy-MM-dd').format(DateTime.now());
+    final monthPrefix = '$year-${month.toString().padLeft(2, '0')}-';
+
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       children: [
-        // 1. 月選択ヘッダーバー
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
@@ -247,7 +319,7 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                 tooltip: '前月へ',
               ),
               InkWell(
-                onTap: () => _showMonthPicker(context, palette),
+                onTap: () => _showMonthPicker(context, palette, typo),
                 borderRadius: BorderRadius.circular(8),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
@@ -256,18 +328,15 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                   ),
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.calendar_month_rounded,
-                        color: AppColors.flightOrange,
+                        color: palette.primary,
                         size: 20,
                       ),
                       const SizedBox(width: 8),
                       Text(
                         DateFormat('yyyy年 MM月度').format(_selectedMonth),
-                        style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
+                        style: typo.titleMedium.copyWith(
                           fontFamily: 'Monospace',
                         ),
                       ),
@@ -289,15 +358,51 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
             ],
           ),
         ),
+        if (appSettings.canSwitchTargetUser) ...[
+          const SizedBox(height: 8),
+          SohoTargetUserSelectorPill(
+            key: ValueKey(
+              'att_target${appSettings.activeMemberId}${appSettings.activeMembers.length}',
+            ),
+            palette: palette,
+            includeAllOption: true,
+            allOptionLabel: '全員',
+            selectedUserId:
+                ref.watch(rawTargetUserIdProvider) ?? currentActorUserId,
+            memberStatusBuilder: (member) {
+              final forgotCount = rawAttendanceMap.values
+                  .where(
+                    (r) =>
+                        !r.isDeleted &&
+                        r.userId == member.userId &&
+                        r.dateKey.startsWith(monthPrefix) &&
+                        r.isClockedIn &&
+                        r.dateKey != todayKey,
+                  )
+                  .length;
+              if (forgotCount > 0) {
+                return MemberSelectorStatusInfo(
+                  dotColor: palette.critical,
+                  statusLabel: '未打刻$forgotCount',
+                );
+              }
+              return MemberSelectorStatusInfo(dotColor: palette.success);
+            },
+            onSelected: (String? newUserId) {
+              ref.read(rawTargetUserIdProvider.notifier).state =
+                  newUserId ?? 'ALL';
+              setState(() => _selectedDateKey = null);
+            },
+          ),
+        ],
         if (isClosedYear) ...[
           const SizedBox(height: 10),
-          const SohoLockBanner(
+          SohoLockBanner(
+            palette: palette,
             message: '会計モジュールで年度末繰越が確定済みの過年度のため、勤怠の編集・一括予定セット・削除はロックされています。',
           ),
         ],
         const SizedBox(height: 14),
-
-        // 2. 月次統計 KPI 集計カード
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
@@ -313,18 +418,16 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                 children: [
                   Text(
                     '月次サマリー (出勤切上・退勤切捨試算)',
-                    style: TextStyle(
+                    style: typo.caption.copyWith(
                       color: palette.textSecondary,
-                      fontSize: 11.5,
                       fontFamily: 'Monospace',
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   Text(
                     '丸め: ${settings.roundingUnit.label}',
-                    style: const TextStyle(
-                      color: AppColors.flightOrange,
-                      fontSize: 11,
+                    style: typo.caption.copyWith(
+                      color: palette.primary,
                       fontFamily: 'Monospace',
                       fontWeight: FontWeight.bold,
                     ),
@@ -360,8 +463,8 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                           '${diffHours >= 0 ? "+" : ""}${diffHours.toStringAsFixed(1)}h',
                       isPrimary: false,
                       customColor: diffHours >= 0
-                          ? AppColors.successGreen
-                          : AppColors.flightOrange,
+                          ? palette.success
+                          : palette.warning,
                     ),
                   ),
                 ],
@@ -401,39 +504,38 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
           ),
         ),
         const SizedBox(height: 16),
-
-        // 3. 日別予実統合明細リスト (1日〜末日)
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
               '📅 日別勤怠明細一覧',
-              style: TextStyle(
-                color: palette.textPrimary,
-                fontSize: 14,
+              style: typo.bodyMedium.copyWith(
                 fontWeight: FontWeight.bold,
                 fontFamily: 'Monospace',
               ),
             ),
             Text(
               '全 $daysInMonth 日間',
-              style: TextStyle(
+              style: typo.bodySmall.copyWith(
                 color: palette.textSecondary,
-                fontSize: 12,
                 fontFamily: 'Monospace',
               ),
             ),
           ],
         ),
         const SizedBox(height: 10),
-
         ...List.generate(daysInMonth, (index) {
           final day = index + 1;
           final dateObj = DateTime(year, month, day);
           final dateKey =
               '$year-${month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
 
-          final record = attendanceMap[dateKey];
+          final record = _findRecordForDate(
+            rawAttendanceMap: rawAttendanceMap,
+            effectiveTargetUserId: effectiveTargetUserId,
+            fallbackUserId: currentActorUserId,
+            dateKey: dateKey,
+          );
           if (record != null && record.isDeleted) {
             return const SizedBox.shrink();
           }
@@ -441,12 +543,14 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
           return _buildDailyAttendanceTile(
             context: context,
             palette: palette,
+            typo: typo,
             settings: settings,
             dateObj: dateObj,
             dateKey: dateKey,
             record: record,
             isTwoPane: isTwoPane,
             isSelected: isTwoPane && selectedDateKey == dateKey,
+            targetUserId: effectiveTargetUserId ?? currentActorUserId,
           );
         }),
         const SizedBox(height: 40),
@@ -454,15 +558,20 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/attendance/attendance_detail_page.dart (4/7)
+  // ==========================================
   Widget _buildDailyAttendanceTile({
     required BuildContext context,
     required AppThemePalette palette,
+    required SohoTypography typo,
     required AttendanceSettings settings,
     required DateTime dateObj,
     required String dateKey,
     required AttendanceRecord? record,
     required bool isTwoPane,
     required bool isSelected,
+    required String targetUserId,
   }) {
     final exactNet =
         record?.calculateNetWorkHours(roundingUnit: settings.roundingUnit) ??
@@ -502,20 +611,27 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
         record?.id ??
         'ATT-${dateKey.replaceAll("-", "")}';
 
-    // オレンジ枠線は「明細選択中」専用にし、退勤打刻忘れのみ赤枠で警告表示
     final borderColor = isSelected
-        ? AppColors.flightOrange
+        ? palette.primary
         : (isForgotClockOut
-              ? AppColors.errorRed.withValues(alpha: 0.75)
+              ? palette.critical.withValues(alpha: 0.75)
               : (isWeekend
                     ? palette.border.withValues(alpha: 0.5)
                     : palette.border));
 
     final cardColor = isSelected
-        ? AppColors.flightOrange.withValues(alpha: 0.12)
+        ? palette.primaryContainer
         : (isForgotClockOut
-              ? AppColors.errorRed.withValues(alpha: 0.05)
+              ? palette.critical.withValues(alpha: 0.06)
               : palette.card);
+
+    final dayColor = isToday
+        ? palette.info
+        : (dateObj.weekday == DateTime.sunday
+              ? palette.critical
+              : (dateObj.weekday == DateTime.saturday
+                    ? palette.info
+                    : palette.textPrimary));
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -530,20 +646,20 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         leading: Container(
-          width: 42,
-          height: 42,
+          width: 44,
+          height: 44,
           decoration: BoxDecoration(
             color: isToday
-                ? AppColors.infoBlue.withValues(alpha: 0.12)
+                ? palette.info.withValues(alpha: 0.12)
                 : (isWeekend ? palette.background : palette.card),
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: isToday
-                  ? AppColors.infoBlue
+                  ? palette.info
                   : (dateObj.weekday == DateTime.sunday
-                        ? AppColors.errorRed.withValues(alpha: 0.5)
+                        ? palette.critical.withValues(alpha: 0.5)
                         : (dateObj.weekday == DateTime.saturday
-                              ? AppColors.infoBlue.withValues(alpha: 0.5)
+                              ? palette.info.withValues(alpha: 0.5)
                               : palette.border)),
               width: isToday ? 1.4 : 1.0,
             ),
@@ -553,30 +669,21 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
             children: [
               Text(
                 '${dateObj.day}',
-                style: TextStyle(
-                  color: isToday
-                      ? AppColors.infoBlue
-                      : (dateObj.weekday == DateTime.sunday
-                            ? AppColors.errorRed
-                            : (dateObj.weekday == DateTime.saturday
-                                  ? AppColors.infoBlue
-                                  : palette.textPrimary)),
-                  fontSize: 14,
+                style: typo.bodyMedium.copyWith(
+                  color: dayColor,
                   fontWeight: FontWeight.bold,
                   fontFamily: 'Monospace',
                 ),
               ),
               Text(
                 isToday ? '今日' : weekdayStr,
-                style: TextStyle(
-                  color: isToday
-                      ? AppColors.infoBlue
-                      : (dateObj.weekday == DateTime.sunday
-                            ? AppColors.errorRed
-                            : (dateObj.weekday == DateTime.saturday
-                                  ? AppColors.infoBlue
-                                  : palette.textSecondary)),
-                  fontSize: 10,
+                style: typo.caption.copyWith(
+                  color:
+                      isToday ||
+                          dateObj.weekday == DateTime.sunday ||
+                          dateObj.weekday == DateTime.saturday
+                      ? dayColor
+                      : palette.textSecondary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -593,11 +700,10 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                     child: Text(
                       timeRangeStr,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
+                      style: typo.bodySmall.copyWith(
                         color: record?.clockIn != null
                             ? palette.textPrimary
                             : palette.textSecondary,
-                        fontSize: 12.5,
                         fontFamily: 'Monospace',
                         fontWeight: FontWeight.bold,
                       ),
@@ -607,17 +713,12 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                     const SizedBox(width: 6),
                     SohoStatusBadge(
                       label: isToday ? '勤務中' : '退勤未打刻',
-                      color: isToday
-                          ? AppColors.successGreen
-                          : AppColors.errorRed,
+                      color: isToday ? palette.success : palette.critical,
                     ),
                   ],
                   if (record?.isAutoClockedIn ?? false) ...[
                     const SizedBox(width: 4),
-                    const SohoTagBadge(
-                      label: 'GPS',
-                      color: AppColors.successGreen,
-                    ),
+                    SohoTagBadge(label: 'GPS', color: palette.success),
                   ],
                 ],
               ),
@@ -633,19 +734,18 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
             children: [
               Text(
                 '${dayType.label} | 予定:${expectedH > 0 ? "${expectedH.toStringAsFixed(1)}h" : "-"}',
-                style: TextStyle(
+                style: typo.caption.copyWith(
                   color: palette.textSecondary,
-                  fontSize: 11,
                   fontFamily: 'Monospace',
                 ),
               ),
               if (record != null && record.allocations.isNotEmpty)
                 Text(
                   '工数:${record.allocations.length}件',
-                  style: const TextStyle(
-                    color: AppColors.flightOrange,
-                    fontSize: 10,
+                  style: typo.caption.copyWith(
+                    color: palette.primary,
                     fontFamily: 'Monospace',
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
             ],
@@ -656,11 +756,8 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
           children: [
             Text(
               '${exactNet.toStringAsFixed(1)}h',
-              style: TextStyle(
-                color: exactNet > 0
-                    ? AppColors.flightOrange
-                    : palette.textSecondary,
-                fontSize: 15,
+              style: typo.bodyMedium.copyWith(
+                color: exactNet > 0 ? palette.primary : palette.textSecondary,
                 fontWeight: FontWeight.bold,
                 fontFamily: 'Monospace',
               ),
@@ -683,7 +780,10 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
               context: context,
               isScrollControlled: true,
               backgroundColor: Colors.transparent,
-              builder: (context) => AttendanceBottomSheet(dateKey: dateKey),
+              builder: (context) => AttendanceBottomSheet(
+                dateKey: dateKey,
+                targetUserId: targetUserId,
+              ),
             );
           }
         },
@@ -691,23 +791,28 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/attendance/attendance_detail_page.dart (5/7)
+  // ==========================================
   Widget _buildDetailPane({
     required BuildContext context,
     required AppThemePalette palette,
+    required SohoTypography typo,
+    required double fontScaleFactor,
     required String? dateKey,
     required AttendanceRecord? record,
     required AttendanceSettings settings,
     required bool isClosedYear,
+    required String targetUserId,
   }) {
     if (dateKey == null) {
       return Center(
         child: Text(
           '左の一覧から日付を選択してください',
-          style: TextStyle(color: palette.textSecondary, fontSize: 13),
+          style: typo.bodyMedium.copyWith(color: palette.textSecondary),
         ),
       );
     }
-
     final parsedDate = DateTime.tryParse(dateKey) ?? _selectedMonth;
     final isWeekend = !BusinessDayHelper.isBusinessDay(parsedDate);
     final dayType =
@@ -719,7 +824,6 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
         record?.calculateNetWorkHours(roundingUnit: settings.roundingUnit) ??
         0.0;
     final expectedHours = record?.expectedHours ?? 0.0;
-
     final rawIn = record?.clockIn != null
         ? DateFormat('HH:mm:ss').format(record!.clockIn!)
         : '--:--:--';
@@ -743,7 +847,6 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
             ),
           )
         : '--:--';
-
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Column(
@@ -758,33 +861,29 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
               SohoStatusBadge(
                 label: dayType.label,
                 color: dayType == AttendanceDayType.work
-                    ? AppColors.infoBlue
-                    : AppColors.successGreen,
+                    ? palette.info
+                    : palette.success,
               ),
               if (record?.isClockedIn ?? false)
-                const SohoStatusBadge(
-                  label: '勤務中',
-                  color: AppColors.flightOrange,
-                ),
+                SohoStatusBadge(label: '勤務中', color: palette.primary),
               if (record?.isAutoClockedIn ?? false)
-                const SohoTagBadge(
-                  label: 'GPS打刻',
-                  color: AppColors.successGreen,
-                ),
+                SohoTagBadge(label: 'GPS打刻', color: palette.success),
             ],
             actions: [
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.flightOrange,
-                  foregroundColor: Colors.white,
+                  backgroundColor: palette.primary,
+                  foregroundColor: palette.onPrimary,
                 ),
                 onPressed: () {
                   showModalBottomSheet(
                     context: context,
                     isScrollControlled: true,
                     backgroundColor: Colors.transparent,
-                    builder: (context) =>
-                        AttendanceBottomSheet(dateKey: dateKey),
+                    builder: (context) => AttendanceBottomSheet(
+                      dateKey: dateKey,
+                      targetUserId: targetUserId,
+                    ),
                   );
                 },
                 icon: Icon(
@@ -793,8 +892,8 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                 ),
                 label: Text(
                   isClosedYear ? '詳細閲覧' : '打刻・工数を編集',
-                  style: const TextStyle(
-                    fontSize: 12,
+                  style: typo.bodySmall.copyWith(
+                    color: palette.onPrimary,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -802,8 +901,6 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
             ],
           ),
           const SizedBox(height: 16),
-
-          // 打刻実績・稼働時間サマリーカード
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -819,16 +916,14 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                   children: [
                     Text(
                       '純労働時間（丸め適用後）',
-                      style: TextStyle(
+                      style: typo.bodySmall.copyWith(
                         color: palette.textSecondary,
-                        fontSize: 12,
                       ),
                     ),
                     Text(
                       '予定工数: ${expectedHours.toStringAsFixed(1)}h',
-                      style: TextStyle(
+                      style: typo.bodySmall.copyWith(
                         color: palette.textSecondary,
-                        fontSize: 12,
                         fontFamily: 'Monospace',
                       ),
                     ),
@@ -837,24 +932,31 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                 const SizedBox(height: 4),
                 Text(
                   '${netHours.toStringAsFixed(1)} 時間',
-                  style: const TextStyle(
+                  style: typo.titleLarge.copyWith(
                     fontFamily: 'Monospace',
-                    fontSize: 26,
+                    fontSize: 26 * fontScaleFactor,
                     fontWeight: FontWeight.bold,
-                    color: AppColors.flightOrange,
+                    color: palette.primary,
                   ),
                 ),
                 Divider(height: 24, color: palette.border),
                 _buildDetailRow(
                   palette,
+                  typo,
                   '丸め後 出退勤時刻',
                   '$roundedIn 〜 ${record?.isOvernight == true ? "翌" : ""}$roundedOut',
                 ),
                 const SizedBox(height: 8),
-                _buildDetailRow(palette, '打刻生ログ (出勤 / 退勤)', '$rawIn / $rawOut'),
+                _buildDetailRow(
+                  palette,
+                  typo,
+                  '打刻生ログ (出勤 / 退勤)',
+                  '$rawIn / $rawOut',
+                ),
                 const SizedBox(height: 8),
                 _buildDetailRow(
                   palette,
+                  typo,
                   '休憩控除時間',
                   '${(record?.breakHours ?? 0.0).toStringAsFixed(1)} 時間',
                 ),
@@ -862,14 +964,12 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
             ),
           ),
           const SizedBox(height: 14),
-
-          // GPSジオフェンス稼働マップカード
           _GpsGeofenceRadarCard(
             palette: palette,
+            typo: typo,
             gpsPreset: settings.gpsLocation,
             record: record,
           ),
-          // 案件別工数配分内訳
           if (record != null && record.allocations.isNotEmpty) ...[
             const SizedBox(height: 14),
             Container(
@@ -884,9 +984,7 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                 children: [
                   Text(
                     '📊 案件別工数配分 (${record.allocations.length}件)',
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 13,
+                    style: typo.bodyMedium.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -904,7 +1002,6 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                         ? alloc.taskName
                         : preset.name;
                     final isBillable = preset.isBillable || alloc.isBillable;
-
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Row(
@@ -912,9 +1009,7 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                           Expanded(
                             child: Text(
                               name,
-                              style: TextStyle(
-                                color: palette.textPrimary,
-                                fontSize: 12.5,
+                              style: typo.bodySmall.copyWith(
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
@@ -922,15 +1017,14 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                           SohoTagBadge(
                             label: isBillable ? '課金対象' : '社内・非課金',
                             color: isBillable
-                                ? AppColors.successGreen
+                                ? palette.success
                                 : palette.textSecondary,
                           ),
                           const SizedBox(width: 10),
                           Text(
                             '${alloc.hours.toStringAsFixed(1)}h',
-                            style: const TextStyle(
-                              color: AppColors.flightOrange,
-                              fontSize: 13,
+                            style: typo.bodyMedium.copyWith(
+                              color: palette.primary,
                               fontWeight: FontWeight.bold,
                               fontFamily: 'Monospace',
                             ),
@@ -943,7 +1037,6 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
               ),
             ),
           ],
-
           if (record?.memo != null && record!.memo!.trim().isNotEmpty) ...[
             const SizedBox(height: 14),
             Container(
@@ -958,20 +1051,15 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                 children: [
                   Text(
                     '業務メモ・備考',
-                    style: TextStyle(
+                    style: typo.caption.copyWith(
                       color: palette.textSecondary,
-                      fontSize: 11,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   const SizedBox(height: 6),
                   Text(
                     record.memo!,
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 13,
-                      height: 1.4,
-                    ),
+                    style: typo.bodyMedium.copyWith(height: 1.4),
                   ),
                 ],
               ),
@@ -982,8 +1070,12 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/attendance/attendance_detail_page.dart (6/7)
+  // ==========================================
   Widget _buildDetailRow(
     AppThemePalette palette,
+    SohoTypography typo,
     String label,
     String value, {
     Color? valueColor,
@@ -993,13 +1085,12 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
       children: [
         Text(
           label,
-          style: TextStyle(color: palette.textSecondary, fontSize: 12),
+          style: typo.bodySmall.copyWith(color: palette.textSecondary),
         ),
         Text(
           value,
-          style: TextStyle(
+          style: typo.bodyMedium.copyWith(
             color: valueColor ?? palette.textPrimary,
-            fontSize: 13,
             fontWeight: FontWeight.bold,
             fontFamily: 'Monospace',
           ),
@@ -1024,8 +1115,12 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     );
   }
 
-  void _showMonthPicker(BuildContext context, AppThemePalette palette) {
-    showSohoAdaptiveSheet<void>(
+  void _showMonthPicker(
+    BuildContext context,
+    AppThemePalette palette,
+    SohoTypography typo,
+  ) {
+    showSohoAdaptiveSheet(
       context: context,
       palette: palette,
       builder: (ctx) {
@@ -1044,20 +1139,13 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      '対象月を選択',
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
+                    Text('対象月を選択', style: typo.titleMedium),
                     TextButton(
                       onPressed: () => Navigator.pop(ctx),
-                      child: const Text(
+                      child: Text(
                         '完了',
-                        style: TextStyle(
-                          color: AppColors.flightOrange,
+                        style: typo.bodyMedium.copyWith(
+                          color: palette.primary,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -1090,13 +1178,13 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
   void _showPdfReportDialog({
     required BuildContext context,
     required AppThemePalette palette,
+    required SohoTypography typo,
     required Map<String, AttendanceRecord> attendanceMap,
     required AttendanceSettings settings,
   }) {
     final year = _selectedMonth.year;
     final month = _selectedMonth.month;
     final ymLabel = '${year}年${month.toString().padLeft(2, '0')}月度';
-
     final Map<String, String> availableTasks = {
       for (final p in settings.taskPresets.where((p) => !p.isDeleted))
         p.id: p.name,
@@ -1114,7 +1202,6 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
         }
       }
     }
-
     void openPreview({String? taskId, String? taskName}) {
       Navigator.pop(context);
       final suffix = taskName != null ? '_$taskName' : '';
@@ -1123,9 +1210,9 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
         CupertinoPageRoute(
           builder: (_) => SohoDocumentPreviewPage(
             title: '月次勤務表・作業報告書 ($ymLabel)',
-            pdfFileName:
+            fileName:
                 'ATT_${year}${month.toString().padLeft(2, '0')}$suffix.pdf',
-            buildPdf: (_) => ref
+            buildPdf: () => ref
                 .read(attendancePdfGeneratorProvider)
                 .generateMonthlyReportPdf(
                   targetMonth: _selectedMonth,
@@ -1140,7 +1227,7 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
       );
     }
 
-    showSohoAdaptiveSheet<void>(
+    showSohoAdaptiveSheet(
       context: context,
       palette: palette,
       builder: (ctx) => SingleChildScrollView(
@@ -1149,36 +1236,34 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              '📄 月次勤務表・作業報告書PDF ($ymLabel)',
-              style: TextStyle(
-                color: palette.textPrimary,
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
+            Text('📄 月次勤務表・作業報告書PDF ($ymLabel)', style: typo.titleMedium),
             const SizedBox(height: 8),
             Text(
               '出力する対象を選択してください（取引先提出用は案件別抽出が便利です）。',
-              style: TextStyle(color: palette.textSecondary, fontSize: 12),
+              style: typo.bodySmall.copyWith(color: palette.textSecondary),
             ),
             const SizedBox(height: 14),
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.flightOrange,
-                foregroundColor: Colors.white,
+                backgroundColor: palette.primary,
+                foregroundColor: palette.onPrimary,
               ),
               onPressed: () => openPreview(),
               icon: const Icon(Icons.calendar_view_month_rounded, size: 16),
-              label: const Text('全稼働（月次勤務表）を出力'),
+              label: Text(
+                '全稼働（月次勤務表）を出力',
+                style: typo.bodyMedium.copyWith(
+                  color: palette.onPrimary,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ),
             if (availableTasks.isNotEmpty) ...[
               const SizedBox(height: 14),
               Text(
                 '案件別に絞り込んで作業報告書を出力:',
-                style: TextStyle(
+                style: typo.caption.copyWith(
                   color: palette.textSecondary,
-                  fontSize: 11,
                   fontWeight: FontWeight.bold,
                 ),
               ),
@@ -1194,10 +1279,7 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                     onPressed: () =>
                         openPreview(taskId: e.key, taskName: e.value),
                     icon: const Icon(Icons.work_outline_rounded, size: 15),
-                    label: Text(
-                      '${e.value} の作業報告書',
-                      style: const TextStyle(fontSize: 12),
-                    ),
+                    label: Text('${e.value} の作業報告書', style: typo.bodySmall),
                   ),
                 ),
               ),
@@ -1209,7 +1291,7 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                 onPressed: () => Navigator.pop(ctx),
                 child: Text(
                   'キャンセル',
-                  style: TextStyle(color: palette.textSecondary),
+                  style: typo.bodySmall.copyWith(color: palette.textSecondary),
                 ),
               ),
             ),
@@ -1220,18 +1302,21 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
   }
 }
 
+// ==========================================
+// FILE: lib/features/attendance/attendance_detail_page.dart (7/7)
+// ==========================================
 /// 📡 GPSジオフェンス稼働レーダーマップカード（外部地図SDK不要・ネイティブCustomPaint描画）
 class _GpsGeofenceRadarCard extends StatelessWidget {
   final AppThemePalette palette;
+  final SohoTypography typo;
   final GpsPreset? gpsPreset;
   final AttendanceRecord? record;
-
   const _GpsGeofenceRadarCard({
     required this.palette,
+    required this.typo,
     required this.gpsPreset,
     required this.record,
   });
-
   @override
   Widget build(BuildContext context) {
     final hasGpsSite = gpsPreset != null && gpsPreset!.isGpsEnabled;
@@ -1241,14 +1326,12 @@ class _GpsGeofenceRadarCard extends StatelessWidget {
         (record?.siteLabel != null && record!.siteLabel!.isNotEmpty)
         ? record!.siteLabel!
         : (gpsPreset?.name ?? '未登録（設定画面で拠点登録可）');
-
     final badgeColor = isAutoGps
-        ? AppColors.successGreen
-        : (hasGpsSite ? AppColors.infoBlue : palette.textSecondary);
+        ? palette.success
+        : (hasGpsSite ? palette.info : palette.textSecondary);
     final badgeLabel = isAutoGps
         ? 'GPS自動ジオフェンス打刻'
         : (hasClockIn ? '手動打刻 / リモート稼働' : '打刻記録なし');
-
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -1261,19 +1344,11 @@ class _GpsGeofenceRadarCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(
-                Icons.radar_rounded,
-                size: 18,
-                color: AppColors.flightOrange,
-              ),
+              Icon(Icons.radar_rounded, size: 18, color: palette.primary),
               const SizedBox(width: 6),
               Text(
                 'GPSジオフェンス稼働マップ',
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
-                ),
+                style: typo.bodyMedium.copyWith(fontWeight: FontWeight.bold),
               ),
               const Spacer(),
               SohoStatusBadge(
@@ -1306,15 +1381,11 @@ class _GpsGeofenceRadarCard extends StatelessWidget {
             children: [
               Text(
                 '登録・打刻拠点',
-                style: TextStyle(color: palette.textSecondary, fontSize: 11.5),
+                style: typo.bodySmall.copyWith(color: palette.textSecondary),
               ),
               Text(
                 siteName,
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                ),
+                style: typo.bodySmall.copyWith(fontWeight: FontWeight.bold),
               ),
             ],
           ),
@@ -1325,16 +1396,12 @@ class _GpsGeofenceRadarCard extends StatelessWidget {
               children: [
                 Text(
                   '基準座標 / 判定半径',
-                  style: TextStyle(
-                    color: palette.textSecondary,
-                    fontSize: 11.5,
-                  ),
+                  style: typo.bodySmall.copyWith(color: palette.textSecondary),
                 ),
                 Text(
                   '${gpsPreset!.latitude.toStringAsFixed(4)}, ${gpsPreset!.longitude.toStringAsFixed(4)} (半径 ${gpsPreset!.radiusMeters.round()}m)',
-                  style: TextStyle(
+                  style: typo.caption.copyWith(
                     color: palette.textSecondary,
-                    fontSize: 11,
                     fontFamily: 'Monospace',
                   ),
                 ),
@@ -1353,7 +1420,6 @@ class _GeofenceRadarPainter extends CustomPainter {
   final bool isAutoGps;
   final bool hasClockIn;
   final double radiusMeters;
-
   _GeofenceRadarPainter({
     required this.palette,
     required this.hasGpsSite,
@@ -1361,16 +1427,13 @@ class _GeofenceRadarPainter extends CustomPainter {
     required this.hasClockIn,
     required this.radiusMeters,
   });
-
   @override
   void paint(Canvas canvas, Size size) {
     final bgPaint = Paint()..color = palette.background;
     canvas.drawRect(Offset.zero & size, bgPaint);
-
     final gridPaint = Paint()
       ..color = palette.border.withValues(alpha: 0.6)
       ..strokeWidth = 0.8;
-
     const step = 24.0;
     for (double x = step; x < size.width; x += step) {
       canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
@@ -1378,15 +1441,11 @@ class _GeofenceRadarPainter extends CustomPainter {
     for (double y = step; y < size.height; y += step) {
       canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
     }
-
     final center = Offset(size.width / 2, size.height / 2);
     final maxR = math.min(size.width, size.height) * 0.42;
-
-    // ジオフェンス円
     final zoneColor = isAutoGps
-        ? AppColors.successGreen
-        : (hasGpsSite ? AppColors.flightOrange : palette.textSecondary);
-
+        ? palette.success
+        : (hasGpsSite ? palette.primary : palette.textSecondary);
     final fillPaint = Paint()..color = zoneColor.withValues(alpha: 0.14);
     final ringPaint = Paint()
       ..color = zoneColor.withValues(alpha: 0.7)
@@ -1399,15 +1458,13 @@ class _GeofenceRadarPainter extends CustomPainter {
       maxR * 0.55,
       ringPaint..color = zoneColor.withValues(alpha: 0.35),
     );
-    // 中心拠点マーカー
-    final sitePinPaint = Paint()..color = AppColors.flightOrange;
+    final sitePinPaint = Paint()..color = palette.primary;
     canvas.drawCircle(center, 6, sitePinPaint);
-    // 当日打刻ポイント
     if (hasClockIn) {
       final pointOffset = isAutoGps
           ? center + const Offset(14, -10)
           : center + Offset(maxR * 0.78, -maxR * 0.35);
-      final dotColor = isAutoGps ? AppColors.successGreen : AppColors.infoBlue;
+      final dotColor = isAutoGps ? palette.success : palette.info;
       canvas.drawCircle(
         pointOffset,
         9,

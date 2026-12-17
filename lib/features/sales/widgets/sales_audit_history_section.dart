@@ -1,3 +1,6 @@
+// ==========================================
+// FILE: lib/features/sales/widgets/sales_audit_history_section.dart
+// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +8,7 @@ import 'package:intl/intl.dart';
 
 import '../../../core/presentation/soho_document_preview_page.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../settings/settings_provider.dart';
 import '../sales_model.dart';
 import '../sales_provider.dart';
@@ -13,11 +17,13 @@ import '../sales_provider.dart';
 class SalesAuditHistorySection extends ConsumerWidget {
   final SalesRecord currentRecord;
   final AppThemePalette palette;
+  final SohoTypography? typo;
 
   const SalesAuditHistorySection({
     super.key,
     required this.currentRecord,
     required this.palette,
+    this.typo,
   });
 
   String _actionLabel(String action) {
@@ -51,6 +57,8 @@ class SalesAuditHistorySection extends ConsumerWidget {
     if (logs.isEmpty) return const SizedBox.shrink();
 
     final appSettings = ref.watch(settingsProvider);
+    final effectiveTypo =
+        typo ?? SohoTypography(palette: palette, scale: appSettings.fontScale);
     final totalVersions = logs.length + 1;
     final operatorName = _resolveOperatorDisplayName(appSettings);
 
@@ -65,16 +73,14 @@ class SalesAuditHistorySection extends ConsumerWidget {
         child: ExpansionTile(
           tilePadding: const EdgeInsets.symmetric(horizontal: 12),
           childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-          leading: const Icon(
+          leading: Icon(
             Icons.history_edu_rounded,
-            color: AppColors.flightOrange,
+            color: palette.primary,
             size: 18,
           ),
           title: Text(
             '電子帳簿保存法・改訂履歴（現行: 第$totalVersions版 / 過去${logs.length}件）',
-            style: TextStyle(
-              color: palette.textPrimary,
-              fontSize: 12,
+            style: effectiveTypo.bodySmall.copyWith(
               fontWeight: FontWeight.bold,
             ),
           ),
@@ -86,7 +92,7 @@ class SalesAuditHistorySection extends ConsumerWidget {
                 color: palette.card,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
-                  color: AppColors.flightOrange.withValues(alpha: 0.5),
+                  color: palette.primary.withValues(alpha: 0.5),
                 ),
               ),
               child: Row(
@@ -97,14 +103,13 @@ class SalesAuditHistorySection extends ConsumerWidget {
                       vertical: 2,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.flightOrange,
+                      color: palette.primary,
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
                       '第$totalVersions版 (現行)',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 10,
+                      style: effectiveTypo.caption.copyWith(
+                        color: palette.onPrimary,
                         fontWeight: FontWeight.bold,
                         fontFamily: 'Monospace',
                       ),
@@ -114,9 +119,8 @@ class SalesAuditHistorySection extends ConsumerWidget {
                   Expanded(
                     child: Text(
                       '最終更新: ${DateFormat('yyyy/MM/dd HH:mm').format(currentRecord.updatedAt)}',
-                      style: TextStyle(
+                      style: effectiveTypo.caption.copyWith(
                         color: palette.textSecondary,
-                        fontSize: 11,
                         fontFamily: 'Monospace',
                       ),
                     ),
@@ -158,9 +162,7 @@ class SalesAuditHistorySection extends ConsumerWidget {
                               ),
                               child: Text(
                                 '第$versionNum版',
-                                style: TextStyle(
-                                  color: palette.textPrimary,
-                                  fontSize: 10,
+                                style: effectiveTypo.caption.copyWith(
                                   fontWeight: FontWeight.bold,
                                   fontFamily: 'Monospace',
                                 ),
@@ -169,9 +171,7 @@ class SalesAuditHistorySection extends ConsumerWidget {
                             const SizedBox(width: 6),
                             Text(
                               _actionLabel(log.action),
-                              style: TextStyle(
-                                color: palette.textPrimary,
-                                fontSize: 11,
+                              style: effectiveTypo.caption.copyWith(
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
@@ -186,14 +186,14 @@ class SalesAuditHistorySection extends ConsumerWidget {
                             minimumSize: Size.zero,
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
-                          icon: const Icon(
+                          icon: Icon(
                             Icons.picture_as_pdf_rounded,
                             size: 13,
-                            color: AppColors.flightOrange,
+                            color: palette.primary,
                           ),
                           label: Text(
                             '第$versionNum版再現',
-                            style: const TextStyle(fontSize: 10),
+                            style: effectiveTypo.caption,
                           ),
                           onPressed: () {
                             final pastRecord = SalesRecord.fromJson(
@@ -204,13 +204,13 @@ class SalesAuditHistorySection extends ConsumerWidget {
                                 : '適格請求書';
                             Navigator.push(
                               context,
-                              CupertinoPageRoute(
+                              CupertinoPageRoute<void>(
                                 builder: (_) => SohoDocumentPreviewPage(
                                   title:
                                       '$docTitle (${pastRecord.displayCode} / 第$versionNum版)',
-                                  pdfFileName:
+                                  fileName:
                                       '${pastRecord.displayCode}_v$versionNum.pdf',
-                                  buildPdf: (_) => ref
+                                  buildPdf: () => ref
                                       .read(salesPdfGeneratorProvider)
                                       .generateDocumentPdf(
                                         record: pastRecord,
@@ -228,22 +228,15 @@ class SalesAuditHistorySection extends ConsumerWidget {
                     const SizedBox(height: 4),
                     Text(
                       '${DateFormat('yyyy/MM/dd HH:mm').format(log.timestamp)}  (操作者: $operatorName)',
-                      style: TextStyle(
+                      style: effectiveTypo.caption.copyWith(
                         color: palette.textSecondary,
-                        fontSize: 10,
                         fontFamily: 'Monospace',
                       ),
                     ),
                     if (log.reason != null &&
                         log.reason!.trim().isNotEmpty) ...[
                       const SizedBox(height: 4),
-                      Text(
-                        '理由: ${log.reason}',
-                        style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 11,
-                        ),
-                      ),
+                      Text('理由: ${log.reason}', style: effectiveTypo.caption),
                     ],
                   ],
                 ),

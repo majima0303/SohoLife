@@ -1,11 +1,15 @@
+// ==========================================
+// FILE: lib/features/expense/expense_detail_page.dart (1/6)
+// ==========================================
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart'; // ← material_ui ではなくこちらに戻す
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/constants/module_type.dart';
 import '../../core/models/base_record.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/responsive_helper.dart';
@@ -14,16 +18,16 @@ import '../../core/widgets/soho_common_widgets.dart' show SohoLockBanner;
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../../core/widgets/soho_glass_app_bar.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
+import '../../core/widgets/soho_target_user_selector_pill.dart';
 import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
+import '../settings/tenant_member_model.dart';
+import 'expense_edit_sheet.dart';
 import 'expense_model.dart';
 import 'expense_provider.dart';
-import 'expense_edit_sheet.dart';
 import 'receipt_batch_import_sheet.dart';
 import 'receipt_ocr_queue_notifier.dart';
 import 'receipt_preview_box.dart';
-import '../../core/widgets/soho_target_user_selector_pill.dart';
-import '../settings/tenant_member_model.dart';
 
 /// 🧾 経費明細 ＆ 証憑管理一覧画面（1カラム / 2ペイン自動切替）
 class ExpenseDetailPage extends ConsumerStatefulWidget {
@@ -68,15 +72,15 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
   }
 
   InputDecoration buildInputDecoration(
-    AppThemePalette palette, {
+    AppThemePalette palette,
+    SohoTypography typo, {
     String? hintText,
     Widget? prefixIcon,
   }) {
     return InputDecoration(
       hintText: hintText,
-      hintStyle: TextStyle(
+      hintStyle: typo.bodySmall.copyWith(
         color: palette.textSecondary.withValues(alpha: 0.65),
-        fontSize: 12,
       ),
       prefixIcon: prefixIcon,
       isDense: true,
@@ -93,18 +97,26 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: AppColors.flightOrange, width: 1.6),
+        borderSide: BorderSide(color: palette.primary, width: 1.6),
       ),
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/expense/expense_detail_page.dart (2/6)
+  // ==========================================
   @override
   Widget build(BuildContext context) {
     final expensesMap = ref.watch(expenseProvider);
     final expenseSettings = ref.watch(expenseSettingsProvider);
     final appSettings = ref.watch(settingsProvider);
     final accSettings = ref.watch(accountingSettingsProvider);
-    final palette = AppThemePalette.of(context, appSettings.themeMode);
+    final palette = AppThemePalette.of(
+      context,
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final fiscalEndMonth = appSettings.effectiveFiscalEndMonth;
     final isTwoPane = ResponsiveHelper.isTwoPane(context);
 
@@ -195,6 +207,7 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     final masterPane = buildMasterPane(
       context: context,
       palette: palette,
+      typo: typo,
       fiscalEndMonth: fiscalEndMonth,
       isClosedYear: isClosedYear,
       allExpenses: allExpenses,
@@ -207,10 +220,11 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     );
 
     final detailPane = selectedRecord == null
-        ? buildEmptyDetailPlaceholder(palette)
+        ? buildEmptyDetailPlaceholder(palette, typo)
         : buildDetailPane(
             context: context,
             palette: palette,
+            typo: typo,
             record: selectedRecord,
             isClosedYear: isClosedYear,
           );
@@ -222,9 +236,9 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
         actions: [
           if (!isClosedYear) ...[
             IconButton(
-              icon: const Icon(
+              icon: Icon(
                 Icons.document_scanner_rounded,
-                color: AppColors.flightOrange,
+                color: palette.primary,
               ),
               tooltip: '証憑一括アップロード・カメラ撮影 (OCR)',
               onPressed: () {
@@ -238,10 +252,7 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
               },
             ),
             IconButton(
-              icon: const Icon(
-                Icons.add_circle_rounded,
-                color: AppColors.flightOrange,
-              ),
+              icon: Icon(Icons.add_circle_rounded, color: palette.primary),
               tooltip: '新規経費・証憑を手入力登録',
               onPressed: () {
                 showModalBottomSheet(
@@ -265,7 +276,10 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     );
   }
 
-  Widget buildEmptyDetailPlaceholder(AppThemePalette palette) {
+  Widget buildEmptyDetailPlaceholder(
+    AppThemePalette palette,
+    SohoTypography typo,
+  ) {
     return Padding(
       padding: const EdgeInsets.all(32),
       child: Column(
@@ -279,9 +293,8 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
           const SizedBox(height: 12),
           Text(
             '左の一覧から経費明細を選択してください',
-            style: TextStyle(
+            style: typo.bodyMedium.copyWith(
               color: palette.textSecondary,
-              fontSize: 13,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -290,9 +303,13 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/expense/expense_detail_page.dart (3/6)
+  // ==========================================
   Widget buildMasterPane({
     required BuildContext context,
     required AppThemePalette palette,
+    required SohoTypography typo,
     required int fiscalEndMonth,
     required bool isClosedYear,
     required List<ExpenseRecord> allExpenses,
@@ -304,6 +321,7 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     required ExpenseRecord? selectedRecord,
   }) {
     final appSettings = ref.watch(settingsProvider);
+    final expensesMap = ref.watch(expenseProvider);
     final retryableItems = allExpenses
         .where(
           (ExpenseRecord e) =>
@@ -354,7 +372,26 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                 ),
                 palette: palette,
                 includeAllOption: true,
+                allOptionLabel: '全員',
                 selectedUserId: ref.watch(rawTargetUserIdProvider),
+                memberStatusBuilder: (member) {
+                  final userPending = expensesMap.values
+                      .where(
+                        (e) =>
+                            !e.isDeleted &&
+                            e.userId == member.userId &&
+                            e.isReimbursable &&
+                            e.settlementStatus == SettlementStatus.unsettled,
+                      )
+                      .length;
+                  if (userPending > 0) {
+                    return MemberSelectorStatusInfo(
+                      dotColor: palette.warning,
+                      statusLabel: '未精算$userPending',
+                    );
+                  }
+                  return MemberSelectorStatusInfo(dotColor: palette.success);
+                },
                 onSelected: (String? newUserId) {
                   ref.read(rawTargetUserIdProvider.notifier).state = newUserId;
                   setState(() => selectedRecordId = null);
@@ -362,17 +399,17 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
               ),
             ),
           ),
-
         if (isClosedYear)
-          const SliverToBoxAdapter(
+          SliverToBoxAdapter(
             child: Padding(
-              padding: EdgeInsets.fromLTRB(16, 10, 16, 0),
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
               child: SohoLockBanner(
+                palette: palette,
                 message: '年度末繰越済みの確定年度のため、経費の新規登録・編集・削除はロックされています。',
               ),
             ),
           ),
-        // 集計サマリーバー（共通部品 SohoSummaryMetricCard 統一版）
+
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
@@ -383,7 +420,7 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                     palette: palette,
                     label: '表示中経費 合計 ($confirmedCount件)',
                     value: CurrencyFormatter.format(totalAmount),
-                    valueColor: AppColors.flightOrange,
+                    valueColor: palette.primary,
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -393,16 +430,14 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                     label: '個人立替 未精算残高',
                     value: CurrencyFormatter.format(unsettledTotal),
                     valueColor: unsettledTotal > 0
-                        ? AppColors.flightOrange
-                        : AppColors.successGreen,
+                        ? palette.warning
+                        : palette.success,
                   ),
                 ),
               ],
             ),
           ),
         ),
-
-        // 事後重複検知バナー（同一日付・金額・支払先が一致する確定明細が2件以上）
         SliverToBoxAdapter(
           child: Builder(
             builder: (BuildContext bCtx) {
@@ -426,26 +461,27 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                   vertical: 8,
                 ),
                 decoration: BoxDecoration(
-                  color: AppColors.warningOrange.withValues(alpha: 0.14),
+                  color: palette.warning.withValues(
+                    alpha: palette.isLight ? 0.14 : 0.22,
+                  ),
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
-                    color: AppColors.warningOrange.withValues(alpha: 0.6),
+                    color: palette.warning.withValues(alpha: 0.6),
                   ),
                 ),
                 child: Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.content_copy_rounded,
-                      color: AppColors.warningOrange,
+                      color: palette.warning,
                       size: 16,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         '同一日付・金額・支払先の重複疑い明細が ${dupKeys.length}グループ あります',
-                        style: const TextStyle(
-                          color: AppColors.warningOrange,
-                          fontSize: 11,
+                        style: typo.caption.copyWith(
+                          color: palette.warning,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -456,32 +492,34 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
             },
           ),
         ),
-        // 未読取・エラー（リトライ可能）仮登録明細がある場合の「一括OCRリトライ」バナー
+        // ==========================================
+        // FILE: lib/features/expense/expense_detail_page.dart (4/6)
+        // ==========================================
         if (retryableItems.isNotEmpty || isOcrProcessing)
           SliverToBoxAdapter(
             child: Container(
               margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
-                color: AppColors.flightOrange.withValues(alpha: 0.14),
+                color: palette.primaryContainer,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.flightOrange, width: 1.2),
+                border: Border.all(color: palette.primary, width: 1.2),
               ),
               child: Row(
                 children: [
                   if (isOcrProcessing)
-                    const SizedBox(
+                    SizedBox(
                       width: 16,
                       height: 16,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: AppColors.flightOrange,
+                        color: palette.primary,
                       ),
                     )
                   else
-                    const Icon(
+                    Icon(
                       Icons.warning_amber_rounded,
-                      color: AppColors.flightOrange,
+                      color: palette.primary,
                       size: 20,
                     ),
                   const SizedBox(width: 8),
@@ -490,9 +528,8 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                       isOcrProcessing
                           ? 'バックグラウンドで領収書OCRを解析中...'
                           : '未読取・読み取りエラーの仮登録明細が ${retryableItems.length}件 あります',
-                      style: TextStyle(
+                      style: typo.caption.copyWith(
                         color: palette.textPrimary,
-                        fontSize: 11,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -500,8 +537,8 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                   if (retryableItems.isNotEmpty && !isOcrProcessing)
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.flightOrange,
-                        foregroundColor: Colors.white,
+                        backgroundColor: palette.primary,
+                        foregroundColor: palette.onPrimary,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 10,
                           vertical: 6,
@@ -514,27 +551,27 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                         if (!context.mounted) return;
                         if (count == -1) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
+                            SnackBar(
+                              content: const Text(
                                 'Gemini APIキーが未設定です。設定画面で登録してください。',
                               ),
-                              backgroundColor: AppColors.errorRed,
+                              backgroundColor: palette.critical,
                             ),
                           );
                         } else {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text('$count件のOCR再読取を開始しました'),
-                              backgroundColor: AppColors.flightOrange,
+                              backgroundColor: palette.primary,
                             ),
                           );
                         }
                       },
                       icon: const Icon(Icons.refresh_rounded, size: 15),
-                      label: const Text(
+                      label: Text(
                         'OCRリトライ',
-                        style: TextStyle(
-                          fontSize: 11,
+                        style: typo.caption.copyWith(
+                          color: palette.onPrimary,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -543,40 +580,60 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
               ),
             ),
           ),
-        // 決済区分セグメント
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: CupertinoSlidingSegmentedControl(
+            child: CupertinoSlidingSegmentedControl<int>(
               groupValue: selectedSegment,
               backgroundColor: palette.card,
+              thumbColor: palette.primary,
               children: <int, Widget>{
                 0: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Text(
                     'すべて',
-                    style: TextStyle(fontSize: 11, color: palette.textPrimary),
+                    style: typo.caption.copyWith(
+                      color: selectedSegment == 0
+                          ? palette.onPrimary
+                          : palette.textPrimary,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
                 1: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Text(
                     '事業決済',
-                    style: TextStyle(fontSize: 11, color: palette.textPrimary),
+                    style: typo.caption.copyWith(
+                      color: selectedSegment == 1
+                          ? palette.onPrimary
+                          : palette.textPrimary,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
                 2: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Text(
                     '立替(未)',
-                    style: TextStyle(fontSize: 11, color: palette.textPrimary),
+                    style: typo.caption.copyWith(
+                      color: selectedSegment == 2
+                          ? palette.onPrimary
+                          : palette.textPrimary,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
                 3: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Text(
                     '立替(済)',
-                    style: TextStyle(fontSize: 11, color: palette.textPrimary),
+                    style: typo.caption.copyWith(
+                      color: selectedSegment == 3
+                          ? palette.onPrimary
+                          : palette.textPrimary,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
               },
@@ -592,16 +649,16 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
           ),
         ),
         const SliverToBoxAdapter(child: SizedBox(height: 10)),
-        // 検索バー ＆ 勘定科目チップ
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Column(
               children: [
                 TextField(
-                  style: TextStyle(color: palette.textPrimary, fontSize: 13),
+                  style: typo.bodyMedium,
                   decoration: buildInputDecoration(
                     palette,
+                    typo,
                     hintText: '摘要・支払先名・管理コードで検索...',
                     prefixIcon: Icon(
                       Icons.search_rounded,
@@ -617,13 +674,22 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                   child: Row(
                     children: [
                       FilterChip(
-                        label: const Text(
+                        label: Text(
                           '全科目',
-                          style: TextStyle(fontSize: 11),
+                          style: typo.caption.copyWith(
+                            color: selectedCategory == null
+                                ? palette.primary
+                                : palette.textPrimary,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                         selected: selectedCategory == null,
-                        selectedColor: AppColors.flightOrange.withValues(
-                          alpha: 0.2,
+                        selectedColor: palette.primaryContainer,
+                        backgroundColor: palette.card,
+                        side: BorderSide(
+                          color: selectedCategory == null
+                              ? palette.primary
+                              : palette.border,
                         ),
                         onSelected: (bool val) =>
                             setState(() => selectedCategory = null),
@@ -636,11 +702,20 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                           child: FilterChip(
                             label: Text(
                               cat,
-                              style: const TextStyle(fontSize: 11),
+                              style: typo.caption.copyWith(
+                                color: isSelected
+                                    ? palette.primary
+                                    : palette.textPrimary,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                             selected: isSelected,
-                            selectedColor: AppColors.flightOrange.withValues(
-                              alpha: 0.2,
+                            selectedColor: palette.primaryContainer,
+                            backgroundColor: palette.card,
+                            side: BorderSide(
+                              color: isSelected
+                                  ? palette.primary
+                                  : palette.border,
                             ),
                             onSelected: (bool val) => setState(() {
                               selectedCategory = isSelected ? null : cat;
@@ -656,14 +731,13 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
           ),
         ),
         const SliverToBoxAdapter(child: SizedBox(height: 10)),
-        // 明細リスト
         if (filtered.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,
             child: Center(
               child: Text(
                 '該当する経費・証憑レコードはありません',
-                style: TextStyle(color: palette.textSecondary, fontSize: 13),
+                style: typo.bodyMedium.copyWith(color: palette.textSecondary),
               ),
             ),
           )
@@ -676,7 +750,7 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                 final item = filtered[index];
                 final isSelected = isTwoPane && selectedRecord?.id == item.id;
                 return Padding(
-                  key: ValueKey<String>(item.id), // ← この1行を追加！
+                  key: ValueKey(item.id),
                   padding: const EdgeInsets.only(bottom: 8),
                   child: buildExpenseCard(
                     context: context,
@@ -693,6 +767,9 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/expense/expense_detail_page.dart (5/6)
+  // ==========================================
   Widget buildExpenseCard({
     required BuildContext context,
     required AppThemePalette palette,
@@ -703,13 +780,13 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     final isDraft = item.status == ApprovalStatus.draft;
     final statusColor = isDraft
         ? (item.ocrStatus == OcrStatus.error
-              ? AppColors.errorRed
-              : AppColors.flightOrange)
+              ? palette.critical
+              : palette.warning)
         : (item.isReimbursable
               ? (item.settlementStatus == SettlementStatus.settled
-                    ? AppColors.successGreen
-                    : AppColors.flightOrange)
-              : AppColors.infoBlue);
+                    ? palette.success
+                    : palette.warning)
+              : palette.info);
     final statusLabel = isDraft
         ? item.ocrStatus.label
         : (item.isReimbursable
@@ -721,7 +798,6 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     final dateStr = DateFormat('yyyy/MM/dd').format(item.date);
     final vendorStr = item.vendor.trim().isNotEmpty ? ' ・ ${item.vendor}' : '';
 
-    // インライン警告メッセージ判定（優先度順に1件表示）
     String? inlineWarning;
     if (item.ocrErrorMessage != null &&
         item.ocrErrorMessage!.trim().isNotEmpty) {
@@ -743,10 +819,7 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
       subtitle: '${item.category}$vendorStr',
       amountText: amountStr,
       statusBadge: SohoStatusBadge(label: statusLabel, color: statusColor),
-      tags: [
-        if (isDraft)
-          const SohoTagBadge(label: '仮登録', color: AppColors.flightOrange),
-      ],
+      tags: [if (isDraft) SohoTagBadge(label: '仮登録', color: palette.warning)],
       trailingAccessory: item.hasReceipt
           ? Icon(
               Icons.attach_file_rounded,
@@ -776,19 +849,20 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
   Widget buildDetailPane({
     required BuildContext context,
     required AppThemePalette palette,
+    required SohoTypography typo,
     required ExpenseRecord record,
     required bool isClosedYear,
   }) {
     final isDraft = record.status == ApprovalStatus.draft;
     final statusColor = isDraft
         ? (record.ocrStatus == OcrStatus.error
-              ? AppColors.errorRed
-              : AppColors.flightOrange)
+              ? palette.critical
+              : palette.warning)
         : (record.isReimbursable
               ? (record.settlementStatus == SettlementStatus.settled
-                    ? AppColors.successGreen
-                    : AppColors.flightOrange)
-              : AppColors.infoBlue);
+                    ? palette.success
+                    : palette.warning)
+              : palette.info);
     final statusLabel = isDraft
         ? record.ocrStatus.label
         : (record.isReimbursable
@@ -830,12 +904,9 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
             badges: [
               SohoStatusBadge(label: statusLabel, color: statusColor),
               if (record.status == ApprovalStatus.pending)
-                const SohoTagBadge(
-                  label: '承認待ち',
-                  color: AppColors.warningOrange,
-                ),
+                SohoTagBadge(label: '承認待ち', color: palette.warning),
               if (record.status == ApprovalStatus.rejected)
-                const SohoTagBadge(label: '差戻し', color: AppColors.errorRed),
+                SohoTagBadge(label: '差戻し', color: palette.critical),
               SohoTagBadge(
                 label: record.category,
                 color: palette.textSecondary,
@@ -845,7 +916,7 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
               if (canApproveThis) ...[
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.successGreen,
+                    backgroundColor: palette.success,
                     foregroundColor: Colors.white,
                   ),
                   onPressed: () async {
@@ -857,16 +928,19 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                         );
                   },
                   icon: const Icon(Icons.check_circle_outline, size: 15),
-                  label: const Text(
+                  label: Text(
                     '承認する',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                    style: typo.bodySmall.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.errorRed,
+                    foregroundColor: palette.critical,
                     side: BorderSide(
-                      color: AppColors.errorRed.withValues(alpha: 0.5),
+                      color: palette.critical.withValues(alpha: 0.5),
                     ),
                   ),
                   onPressed: () async {
@@ -879,14 +953,17 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                         );
                   },
                   icon: const Icon(Icons.undo_rounded, size: 15),
-                  label: const Text('差戻し', style: TextStyle(fontSize: 12)),
+                  label: Text(
+                    '差戻し',
+                    style: typo.bodySmall.copyWith(color: palette.critical),
+                  ),
                 ),
               ],
               if (canEditOrDelete) ...[
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.flightOrange,
-                    foregroundColor: Colors.white,
+                    backgroundColor: palette.primary,
+                    foregroundColor: palette.onPrimary,
                   ),
                   onPressed: () {
                     showModalBottomSheet(
@@ -900,53 +977,56 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                   icon: const Icon(Icons.edit_rounded, size: 15),
                   label: Text(
                     isDraft ? '確認・本登録' : '編集',
-                    style: const TextStyle(
-                      fontSize: 12,
+                    style: typo.bodySmall.copyWith(
+                      color: palette.onPrimary,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                 ),
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.errorRed,
+                    foregroundColor: palette.critical,
                     side: BorderSide(
-                      color: AppColors.errorRed.withValues(alpha: 0.5),
+                      color: palette.critical.withValues(alpha: 0.5),
                     ),
                   ),
                   onPressed: () => confirmDelete(record),
                   icon: const Icon(Icons.delete_outline_rounded, size: 15),
-                  label: const Text('削除', style: TextStyle(fontSize: 12)),
+                  label: Text(
+                    '削除',
+                    style: typo.bodySmall.copyWith(color: palette.critical),
+                  ),
                 ),
               ],
             ],
-          ),
-
+          ), // ==========================================
+          // FILE: lib/features/expense/expense_detail_page.dart (6/6)
+          // ==========================================
           if (record.ocrErrorMessage != null &&
               record.ocrErrorMessage!.isNotEmpty) ...[
             const SizedBox(height: 12),
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: AppColors.errorRed.withValues(alpha: 0.12),
+                color: palette.critical.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(
-                  color: AppColors.errorRed.withValues(alpha: 0.5),
+                  color: palette.critical.withValues(alpha: 0.5),
                 ),
               ),
               child: Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.error_outline_rounded,
-                    color: AppColors.errorRed,
+                    color: palette.critical,
                     size: 18,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       record.ocrErrorMessage!,
-                      style: const TextStyle(
-                        color: AppColors.errorRed,
-                        fontSize: 12,
+                      style: typo.bodySmall.copyWith(
+                        color: palette.critical,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -956,7 +1036,6 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
             ),
           ],
           const SizedBox(height: 16),
-          // 金額・税率・仕訳情報カード
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -969,43 +1048,51 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
               children: [
                 Text(
                   '支払金額（税込）',
-                  style: TextStyle(color: palette.textSecondary, fontSize: 12),
+                  style: typo.bodySmall.copyWith(color: palette.textSecondary),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   CurrencyFormatter.format(record.amount),
-                  style: const TextStyle(
+                  style: typo.titleLarge.copyWith(
                     fontFamily: 'Monospace',
-                    fontSize: 28,
+                    fontSize: 28 * ref.watch(settingsProvider).fontScale.factor,
                     fontWeight: FontWeight.bold,
-                    color: AppColors.flightOrange,
+                    color: palette.primary,
                   ),
                 ),
                 Divider(height: 24, color: palette.border),
                 buildDetailRow(
                   palette,
+                  typo,
                   '利用日',
                   DateFormat('yyyy年MM月dd日').format(record.date),
                 ),
                 const SizedBox(height: 8),
-                buildDetailRow(palette, '勘定科目', record.category),
+                buildDetailRow(palette, typo, '勘定科目', record.category),
                 const SizedBox(height: 8),
                 buildDetailRow(
                   palette,
+                  typo,
                   '消費税率 / 内消費税額',
                   '$taxRateLabel / ${CurrencyFormatter.format(record.taxAmount)}',
                 ),
                 const SizedBox(height: 8),
-                buildDetailRow(palette, '電子帳簿保存区分', record.storageType.label),
+                buildDetailRow(
+                  palette,
+                  typo,
+                  '電子帳簿保存区分',
+                  record.storageType.label,
+                ),
                 if (record.invoiceNumber.trim().isNotEmpty) ...[
                   const SizedBox(height: 8),
                   buildDetailRow(
                     palette,
+                    typo,
                     'インボイス登録番号',
                     record.invoiceNumber,
                     valueColor: record.isValidInvoiceNumber
                         ? palette.textPrimary
-                        : AppColors.flightOrange,
+                        : palette.warning,
                   ),
                 ],
                 if (record.isReimbursable &&
@@ -1014,9 +1101,10 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                   const SizedBox(height: 8),
                   buildDetailRow(
                     palette,
+                    typo,
                     '給与精算連携',
                     '給与明細へ紐づけ済',
-                    valueColor: AppColors.successGreen,
+                    valueColor: palette.success,
                   ),
                 ],
               ],
@@ -1036,26 +1124,20 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                 children: [
                   Text(
                     'メモ・摘要補足',
-                    style: TextStyle(
+                    style: typo.caption.copyWith(
                       color: palette.textSecondary,
-                      fontSize: 11,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   const SizedBox(height: 6),
                   Text(
                     record.memo!,
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 13,
-                      height: 1.4,
-                    ),
+                    style: typo.bodyMedium.copyWith(height: 1.4),
                   ),
                 ],
               ),
             ),
           ],
-          // 証憑画像・PDFプレビュー（分離バイナリ / Base64 両対応）
           const SizedBox(height: 14),
           ReceiptStoragePreviewBox(
             record: record,
@@ -1076,9 +1158,8 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                 children: [
                   Text(
                     '電帳法 変更・承認履歴（監査ログ）',
-                    style: TextStyle(
+                    style: typo.caption.copyWith(
                       color: palette.textSecondary,
-                      fontSize: 11,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -1096,9 +1177,8 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                         children: [
                           Text(
                             ts,
-                            style: TextStyle(
+                            style: typo.caption.copyWith(
                               fontFamily: 'Monospace',
-                              fontSize: 10.5,
                               color: palette.textSecondary,
                             ),
                           ),
@@ -1106,10 +1186,7 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                           Expanded(
                             child: Text(
                               '${log.reason ?? log.action.label}（操作: $operatorName）',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: palette.textPrimary,
-                              ),
+                              style: typo.bodySmall,
                             ),
                           ),
                         ],
@@ -1127,6 +1204,7 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
 
   Widget buildDetailRow(
     AppThemePalette palette,
+    SohoTypography typo,
     String label,
     String value, {
     Color? valueColor,
@@ -1136,15 +1214,14 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
       children: [
         Text(
           label,
-          style: TextStyle(color: palette.textSecondary, fontSize: 12),
+          style: typo.bodySmall.copyWith(color: palette.textSecondary),
         ),
         Flexible(
           child: Text(
             value,
             textAlign: TextAlign.end,
-            style: TextStyle(
+            style: typo.bodyMedium.copyWith(
               color: valueColor ?? palette.textPrimary,
-              fontSize: 13,
               fontWeight: FontWeight.bold,
               fontFamily: 'Monospace',
             ),
@@ -1154,7 +1231,7 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     );
   }
 
-  Future confirmDelete(ExpenseRecord item) async {
+  Future<void> confirmDelete(ExpenseRecord item) async {
     final appSettings = ref.read(settingsProvider);
     final ok = await SohoConfirmDeleteDialog.show(
       context,

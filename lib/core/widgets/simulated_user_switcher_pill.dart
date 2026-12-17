@@ -1,3 +1,6 @@
+// ==========================================
+// FILE: lib/core/widgets/simulated_user_switcher_pill.dart (1/2)
+// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,9 +8,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/settings/settings_provider.dart';
 import '../../features/settings/tenant_member_model.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_typography.dart';
 
 /// 👤 ホーム画面ヘッダー用：操作ユーザー切替ピル（Stage 2疑似マルチ専用）
-/// ※ 将来 Stage 3（Supabase Auth移行）時はこのウィジェット1つを削除するだけでクラウド認証へ置換可能
 class SimulatedUserSwitcherPill extends ConsumerWidget {
   const SimulatedUserSwitcherPill({super.key});
 
@@ -25,8 +28,14 @@ class SimulatedUserSwitcherPill extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
-    // 有効メンバーが1名のみのときは完全非表示（1人運用時の美しさを維持）
     if (!settings.isMultiUserMode) return const SizedBox.shrink();
+
+    final palette = AppThemePalette.of(
+      context,
+      settings.themeMode,
+      colorTheme: settings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
 
     final current = settings.currentMember;
     final members = settings.activeMembers;
@@ -39,18 +48,14 @@ class SimulatedUserSwitcherPill extends ConsumerWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
           decoration: BoxDecoration(
-            color: AppColors.flightOrange.withValues(alpha: 0.16),
+            color: palette.primaryContainer,
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppColors.flightOrange, width: 1.1),
+            border: Border.all(color: palette.primary, width: 1.1),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
-                Icons.person_pin_rounded,
-                size: 15,
-                color: AppColors.flightOrange,
-              ),
+              Icon(Icons.person_pin_rounded, size: 15, color: palette.primary),
               const SizedBox(width: 5),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 110),
@@ -58,18 +63,17 @@ class SimulatedUserSwitcherPill extends ConsumerWidget {
                   '${current.displayName} (${_shortRoleLabel(current.role)})',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 11,
+                  style: typo.caption.copyWith(
                     fontWeight: FontWeight.bold,
-                    color: AppColors.flightOrange,
+                    color: palette.primary,
                   ),
                 ),
               ),
               const SizedBox(width: 2),
-              const Icon(
+              Icon(
                 Icons.arrow_drop_down_rounded,
                 size: 16,
-                color: AppColors.flightOrange,
+                color: palette.primary,
               ),
             ],
           ),
@@ -78,6 +82,9 @@ class SimulatedUserSwitcherPill extends ConsumerWidget {
     );
   }
 
+  // ==========================================
+  // FILE: lib/core/widgets/simulated_user_switcher_pill.dart (2/2)
+  // ==========================================
   void _showSwitcherSheet(
     BuildContext context,
     WidgetRef ref,

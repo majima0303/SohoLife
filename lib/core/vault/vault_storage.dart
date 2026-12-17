@@ -8,6 +8,23 @@ import 'local_device_settings_storage.dart';
 import 'storage_directory_provider.dart';
 import 'vault_migrator.dart';
 
+/// 統合JSONファイルの種別（Stage 1.5 分離仕様）
+enum SingleJsonFileType {
+  sync('sync', 'クラウド最新データ（端末間受け渡し）'),
+  backup('backup', '世代バックアップ（スナップショット）');
+
+  final String code;
+  final String label;
+  const SingleJsonFileType(this.code, this.label);
+
+  factory SingleJsonFileType.fromCode(String? code) {
+    return SingleJsonFileType.values.firstWhere(
+      (e) => e.code == code,
+      orElse: () => SingleJsonFileType.backup,
+    );
+  }
+}
+
 /// 他端末の新しいバージョンアプリで保存されたファイルを開いた際にスローされる保護例外
 class VaultSchemaVersionMismatchException implements Exception {
   final String vaultKey;
@@ -197,26 +214,40 @@ class VaultStorage {
   }
 
   /// 全 9-Vault 領域のデータを単一統合 JSON (スキーマ 5.0) としてエクスポート
-  Future<Map<String, dynamic>> exportSingleJsonVault({String? tenantId}) async {
+  Future<Map<String, dynamic>> exportSingleJsonVault({
+    String? tenantId,
+    SingleJsonFileType fileType = SingleJsonFileType.backup,
+  }) async {
     final Map<String, dynamic> vaults = {};
+    final resolvedTenant = (tenantId ?? '').trim().isEmpty
+        ? 'default-tenant'
+        : tenantId!.trim();
+
     for (final key in allVaultKeys) {
       Map<String, dynamic>? data;
       if (key == vaultSettings) {
         data = await readVault(key);
-      } else if (tenantId != null && tenantId.isNotEmpty) {
-        data = await readVaultForTenant(baseVaultKey: key, tenantId: tenantId);
       } else {
-        data = await readVault(key);
+        data = await readVaultForTenant(
+          baseVaultKey: key,
+          tenantId: resolvedTenant,
+        );
       }
       if (data != null) {
         vaults[key] = data;
       }
     }
 
+    final now = DateTime.now();
+    final latestDataUpdatedAt = extractLatestUpdatedAt(vaults) ?? now;
+
     return {
       'schemaVersion': '5.0',
       'vaultSchemaVersion': currentVaultSchemaVersion,
-      'exportedAt': DateTime.now().toIso8601String(),
+      'fileType': fileType.code,
+      'tenantId': resolvedTenant,
+      'exportedAt': now.toIso8601String(),
+      'latestDataUpdatedAt': latestDataUpdatedAt.toIso8601String(),
       'vaults': vaults,
     };
   }
@@ -274,6 +305,62 @@ class VaultStorage {
       }
     }
     await deleteVault('vault_meta');
+  }
+
+  /// テナントIDをファイル名安全な形式へサニタイズ
+  static String sanitizeTenantId(String tenantId) {
+    final trimmed = tenantId.trim();
+    if (trimmed.isEmpty) return 'default-tenant';
+    return trimmed.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+  }
+
+  /// 用途に応じた推奨ファイル名を生成する
+  /// - sync: `soho_life_sync_{tenantId}.json`
+  /// - backup: `soho_life_backup_{tenantId}_{yyyyMMdd_HHmm}.json`
+  static String buildSingleJsonFileName({
+    required SingleJsonFileType fileType,
+    required String tenantId,
+    DateTime? timestamp,
+  }) {
+    final safeTenant = sanitizeTenantId(tenantId);
+    if (fileType == SingleJsonFileType.sync) {
+      return 'soho_life_sync_$safeTenant.json';
+    }
+    final dt = timestamp ?? DateTime.now();
+    final y = dt.year.toString().padLeft(4, '0');
+    final m = dt.month.toString().padLeft(2, '0');
+    final d = dt.day.toString().padLeft(2, '0');
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    return 'soho_life_backup_${safeTenant}_$y${m}${d}_$hh$mm.json';
+  }
+
+  /// Vaultツリー内の全レコード・設定から最大の `updatedAt` / `lastUpdatedAt` を再帰走査して抽出
+  static DateTime? extractLatestUpdatedAt(dynamic node) {
+    DateTime? latest;
+    void scan(dynamic current) {
+      if (current is Map) {
+        for (final entry in current.entries) {
+          final k = entry.key.toString();
+          final v = entry.value;
+          if ((k == 'updatedAt' || k == 'lastUpdatedAt') && v is String) {
+            final parsed = DateTime.tryParse(v);
+            if (parsed != null && (latest == null || parsed.isAfter(latest!))) {
+              latest = parsed;
+            }
+          } else if (v is Map || v is List) {
+            scan(v);
+          }
+        }
+      } else if (current is List) {
+        for (final item in current) {
+          scan(item);
+        }
+      }
+    }
+
+    scan(node);
+    return latest;
   }
 }
 

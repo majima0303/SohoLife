@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/services/notification_service.dart';
@@ -83,38 +85,59 @@ class TaxPaymentNotifier extends StateNotifier<TaxPaymentState> {
   }
 
   /// 指定年度のスケジュールを生成・最新会計・給与・年調データと同期
+  /// - 閲覧や自動再計算では `updatedAt` を現在時刻で上書きしない
+  /// - 実質的な内容差分がない場合はストレージ書き込みをスキップする
   Future<void> syncYearSchedules(int fiscalYear) async {
     if (!_isLoaded) return;
-    try {
-      final calc = _ref.read(taxCalculationServiceProvider);
-      final isCorporate = _ref.read(isCorporateBusinessModeProvider);
-      final endMonth = _ref.read(settingsProvider).effectiveFiscalEndMonth;
-      final statements = _ref.read(
-        preTaxFinancialStatementsByYearProvider(fiscalYear),
-      );
-      final accSettings = _ref.read(accountingSettingsProvider);
-      final isEffectiveTaxable = _ref.read(effectiveIsTaxableBusinessProvider);
-      final payrolls = _ref.read(payrollProvider).records;
-      final yearEndTaxes = _ref.read(yearEndTaxProvider).records;
+    final calc = _ref.read(taxCalculationServiceProvider);
+    final isCorporate = _ref.read(isCorporateBusinessModeProvider);
+    final endMonth = _ref.read(settingsProvider).effectiveFiscalEndMonth;
+    final statements = _ref.read(
+      preTaxFinancialStatementsByYearProvider(fiscalYear),
+    );
+    final accSettings = _ref.read(accountingSettingsProvider);
+    final isEffectiveTaxable = _ref.read(effectiveIsTaxableBusinessProvider);
+    final payrolls = _ref.read(payrollProvider).records;
+    final yearEndTaxes = _ref.read(yearEndTaxProvider).records;
 
-      final synced = calc.generateOrSyncSchedulesForYear(
-        fiscalYear: fiscalYear,
-        isCorporate: isCorporate,
-        fiscalEndMonth: endMonth,
-        settings: state.settings,
-        existingRecords: state.records,
-        statements: statements,
-        taxableType: accSettings.taxableType,
-        isEffectiveTaxable: isEffectiveTaxable,
-        payrollRecords: payrolls,
-        yearEndTaxRecords: yearEndTaxes,
-      );
+    final prevById = {for (final r in state.records) r.id: r};
+    final epoch = DateTime.fromMillisecondsSinceEpoch(0);
 
-      final others = state.records
-          .where((r) => r.isDeleted || r.targetFiscalYear != fiscalYear)
-          .toList();
-      await _persist(state.copyWith(records: [...others, ...synced]));
-    } catch (_) {}
+    final rawSynced = calc.generateOrSyncSchedulesForYear(
+      fiscalYear: fiscalYear,
+      isCorporate: isCorporate,
+      fiscalEndMonth: endMonth,
+      settings: state.settings,
+      existingRecords: state.records,
+      statements: statements,
+      taxableType: accSettings.taxableType,
+      isEffectiveTaxable: isEffectiveTaxable,
+      payrollRecords: payrolls,
+      yearEndTaxRecords: yearEndTaxes,
+    );
+
+    // 自動同期時は既存の updatedAt を維持（新規自動生成レコードはエポック基準日時）
+    final synced = rawSynced.map((rec) {
+      final prev = prevById[rec.id];
+      return rec.copyWith(
+        updatedAt: prev?.updatedAt ?? epoch,
+        version: prev?.version ?? 1,
+      );
+    }).toList();
+
+    final others = state.records
+        .where((r) => r.isDeleted || r.targetFiscalYear != fiscalYear)
+        .toList();
+    final nextRecords = [...others, ...synced];
+
+    // 変更前と全件 JSON が完全一致する場合はストレージ保存・state更新を行わない
+    final prevJson = jsonEncode(state.records.map((e) => e.toJson()).toList());
+    final nextJson = jsonEncode(nextRecords.map((e) => e.toJson()).toList());
+    if (prevJson == nextJson) {
+      return;
+    }
+
+    await _persist(state.copyWith(records: nextRecords));
   }
 
   /// 申告書確定税額・納付完了登録（過年度ロック時は拒否）

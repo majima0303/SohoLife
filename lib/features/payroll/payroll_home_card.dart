@@ -1,3 +1,6 @@
+// ==========================================
+// FILE: lib/features/payroll/payroll_card.dart (1/3)
+// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,9 +9,9 @@ import 'package:intl/intl.dart';
 import '../../core/constants/module_type.dart';
 import '../../core/models/base_record.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/cockpit_module_card.dart';
-import '../../core/widgets/soho_common_widgets.dart';
 import '../../core/widgets/soho_responsive_widgets.dart' hide SohoStatusBadge;
 import '../expense/expense_provider.dart';
 import '../settings/settings_provider.dart';
@@ -30,7 +33,12 @@ class PayrollHomeCard extends ConsumerWidget {
     }
 
     final payrollState = ref.watch(payrollProvider);
-    final palette = AppThemePalette.of(context, appSettings.themeMode);
+    final palette = AppThemePalette.of(
+      context,
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final now = DateTime.now();
     final currentMonthKey =
         '${now.year}-${now.month.toString().padLeft(2, '0')}';
@@ -90,7 +98,9 @@ class PayrollHomeCard extends ConsumerWidget {
             .map((m) => m.userId)
             .toSet()
           ..add(appSettings.userId);
-
+    // ==========================================
+    // FILE: lib/features/payroll/payroll_card.dart (2/3)
+    // ==========================================
     final overdueRecords = canEdit
         ? payrollState.records.where((r) {
             if (r.isDeleted) return false;
@@ -148,16 +158,17 @@ class PayrollHomeCard extends ConsumerWidget {
       icon: Container(
         padding: const EdgeInsets.all(6),
         decoration: BoxDecoration(
-          color: AppColors.flightOrange.withValues(alpha: 0.2),
+          color: palette.primaryContainer,
           borderRadius: BorderRadius.circular(8),
         ),
-        child: const Icon(
+        child: Icon(
           Icons.account_balance_wallet_rounded,
-          color: AppColors.flightOrange,
+          color: palette.primary,
           size: 18,
         ),
       ),
       hasPendingTask: hasPendingTask,
+      isCriticalAlert: overdueRecords.isNotEmpty,
       pendingTaskMessage: pendingMessage,
       onDetailTap: () {
         Navigator.push(
@@ -177,17 +188,16 @@ class PayrollHomeCard extends ConsumerWidget {
             children: [
               Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.event_available_rounded,
                     size: 14,
-                    color: AppColors.flightOrange,
+                    color: palette.primary,
                   ),
                   const SizedBox(width: 6),
                   Text(
                     '支給予定日: ${DateFormat('yyyy/MM/dd (E)', 'ja_JP').format(displayPayDate)}',
-                    style: TextStyle(
+                    style: typo.bodySmall.copyWith(
                       color: palette.textPrimary,
-                      fontSize: 12,
                       fontWeight: FontWeight.bold,
                       fontFamily: 'Monospace',
                     ),
@@ -198,6 +208,9 @@ class PayrollHomeCard extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 10),
+          // ==========================================
+          // FILE: lib/features/payroll/payroll_card.dart (3/3)
+          // ==========================================
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
@@ -253,8 +266,8 @@ class PayrollHomeCard extends ConsumerWidget {
         Expanded(
           child: ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.flightOrange,
-              foregroundColor: Colors.white,
+              backgroundColor: palette.primary,
+              foregroundColor: palette.onPrimary,
               elevation: 2,
               padding: const EdgeInsets.symmetric(vertical: 11),
               shape: RoundedRectangleBorder(
@@ -297,10 +310,10 @@ class PayrollHomeCard extends ConsumerWidget {
             ),
             label: Text(
               canEdit ? '今月の給与入力・確定' : '今月の給与明細を見る',
-              style: const TextStyle(
+              style: typo.bodyMedium.copyWith(
+                color: palette.onPrimary,
                 fontFamily: 'Monospace',
                 fontWeight: FontWeight.bold,
-                fontSize: 13,
               ),
             ),
           ),
@@ -310,13 +323,30 @@ class PayrollHomeCard extends ConsumerWidget {
   }
 
   Widget _buildStatusBadge(PayrollStatus status, AppThemePalette palette) {
+    final Color color;
     switch (status) {
       case PayrollStatus.paid:
-        return SohoStatusBadge.success(status.label);
+        color = palette.success;
       case PayrollStatus.reserved:
-        return SohoStatusBadge.warning(status.label);
+        color = palette.warning;
       case PayrollStatus.planned:
-        return SohoStatusBadge.neutral(status.label, palette);
+        color = palette.textSecondary;
     }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: palette.isLight ? 0.14 : 0.22),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withValues(alpha: 0.45), width: 0.8),
+      ),
+      child: Text(
+        status.label,
+        style: TextStyle(
+          color: color,
+          fontSize: 11,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
   }
 }

@@ -9,13 +9,22 @@ import 'attendance_model.dart';
 import 'attendance_repository.dart';
 import 'services/attendance_pdf_generator.dart';
 
-/// 📅 勤怠データ状態管理 Notifier (`spec_core-v5.md` 過年度ロック準拠)
+/// 📅 勤怠データ状態管理 Notifier (`spec_core-v5.md` 過年度ロック ＆ マルチユーザー対応)
 class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
   final AttendanceRepository _repository;
   final Ref _ref;
 
   AttendanceNotifier(this._repository, this._ref) : super({}) {
     loadAttendance();
+  }
+
+  /// ユーザーID ＋ 日付キーから一意なマップキーを生成
+  static String composeRecordKey(String userId, String dateKey) =>
+      '${userId}_$dateKey';
+
+  String get _currentUserId {
+    final s = _ref.read(settingsProvider);
+    return s.activeMemberId.isNotEmpty ? s.activeMemberId : s.userId;
   }
 
   bool _isDateLocked(DateTime date) {
@@ -28,11 +37,28 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
     );
   }
 
-  /// Vaultから全勤怠レコードを読み込み (論理削除除外)
+  /// Vaultから全勤怠レコードを読み込み (旧形式の単一日付キーもユーザーID付きへ互換正規化)
   Future<void> loadAttendance() async {
     try {
-      final records = await _repository.loadRecordsMap();
-      state = records;
+      final rawRecords = await _repository.loadRecordsMap();
+      final defaultUserId = _currentUserId;
+      final normalized = <String, AttendanceRecord>{};
+
+      for (final entry in rawRecords.entries) {
+        final rec = entry.value;
+        final effectiveUserId = rec.userId.isNotEmpty
+            ? rec.userId
+            : defaultUserId;
+        final normalizedRec = rec.userId == effectiveUserId
+            ? rec
+            : rec.copyWith(userId: effectiveUserId);
+        final compositeKey = composeRecordKey(
+          effectiveUserId,
+          normalizedRec.dateKey,
+        );
+        normalized[compositeKey] = normalizedRec;
+      }
+      state = normalized;
     } catch (_) {
       state = {};
     }
@@ -41,10 +67,22 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
   /// 今日の日付キー (YYYY-MM-DD)
   static String todayKey() => DateFormat('yyyy-MM-dd').format(DateTime.now());
 
+  /// 指定ユーザー・指定日のレコード取得ヘルパー
+  AttendanceRecord? findRecord({
+    required String userId,
+    required String dateKey,
+  }) {
+    return state[composeRecordKey(userId, dateKey)];
+  }
+
   /// 当月全日のカレンダー枠レコードが存在しない場合、事前に0.0h（未設定）で一括補完生成
-  Future<void> ensureMonthRecordsExist(DateTime month) async {
+  Future<void> ensureMonthRecordsExist(
+    DateTime month, {
+    String? targetUserId,
+  }) async {
     if (_isDateLocked(DateTime(month.year, month.month, 15))) return;
 
+    final uid = targetUserId ?? _currentUserId;
     final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
     bool needsUpdate = false;
     final Map<String, AttendanceRecord> updatedMap = Map.from(state);
@@ -53,12 +91,14 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
       final dateObj = DateTime(month.year, month.month, day);
       final dateKey =
           '${month.year}-${month.month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
+      final compositeKey = composeRecordKey(uid, dateKey);
 
-      if (!updatedMap.containsKey(dateKey)) {
+      if (!updatedMap.containsKey(compositeKey)) {
         needsUpdate = true;
         final isHolidayOrWeekend = !BusinessDayHelper.isBusinessDay(dateObj);
 
         final rec = AttendanceRecord(
+          userId: uid,
           dateKey: dateKey,
           dayType: isHolidayOrWeekend
               ? AttendanceDayType.legalHoliday
@@ -66,7 +106,7 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
           expectedHours: 0.0,
           breakHours: 1.0,
         );
-        updatedMap[dateKey] = rec;
+        updatedMap[compositeKey] = rec;
         await _repository.saveRecord(rec);
       }
     }
@@ -81,11 +121,13 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
     required DateTime targetMonth,
     required double weekdayHours,
     required bool overwriteExisting,
+    String? targetUserId,
   }) async {
     if (_isDateLocked(DateTime(targetMonth.year, targetMonth.month, 15))) {
       return;
     }
 
+    final uid = targetUserId ?? _currentUserId;
     final daysInMonth = DateTime(
       targetMonth.year,
       targetMonth.month + 1,
@@ -96,8 +138,9 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
       final dateObj = DateTime(targetMonth.year, targetMonth.month, day);
       final dateKey =
           '${targetMonth.year}-${targetMonth.month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
+      final compositeKey = composeRecordKey(uid, dateKey);
       final isHolidayOrWeekend = !BusinessDayHelper.isBusinessDay(dateObj);
-      final existing = updatedMap[dateKey];
+      final existing = updatedMap[compositeKey];
       final isUnsetWorkDay =
           existing == null ||
           (existing.dayType == AttendanceDayType.work &&
@@ -105,22 +148,28 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
 
       if (isHolidayOrWeekend) {
         if (overwriteExisting || isUnsetWorkDay) {
-          final rec = (existing ?? AttendanceRecord(dateKey: dateKey)).copyWith(
-            dayType: AttendanceDayType.legalHoliday,
-            expectedHours: 0.0,
-            updatedAt: DateTime.now(),
-          );
-          updatedMap[dateKey] = rec;
+          final rec =
+              (existing ?? AttendanceRecord(userId: uid, dateKey: dateKey))
+                  .copyWith(
+                    userId: uid,
+                    dayType: AttendanceDayType.legalHoliday,
+                    expectedHours: 0.0,
+                    updatedAt: DateTime.now(),
+                  );
+          updatedMap[compositeKey] = rec;
           await _repository.saveRecord(rec);
         }
       } else {
         if (overwriteExisting || isUnsetWorkDay) {
-          final rec = (existing ?? AttendanceRecord(dateKey: dateKey)).copyWith(
-            dayType: AttendanceDayType.work,
-            expectedHours: weekdayHours,
-            updatedAt: DateTime.now(),
-          );
-          updatedMap[dateKey] = rec;
+          final rec =
+              (existing ?? AttendanceRecord(userId: uid, dateKey: dateKey))
+                  .copyWith(
+                    userId: uid,
+                    dayType: AttendanceDayType.work,
+                    expectedHours: weekdayHours,
+                    updatedAt: DateTime.now(),
+                  );
+          updatedMap[compositeKey] = rec;
           await _repository.saveRecord(rec);
         }
       }
@@ -129,35 +178,39 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
     state = updatedMap;
   }
 
-  /// 出刻処理（リアルタイム / 時刻指定）
+  /// 出勤処理（現在操作中ユーザーに紐づけて保存）
   Future<void> clockIn({DateTime? customTime}) async {
     final now = customTime ?? DateTime.now();
     if (_isDateLocked(now)) return;
 
+    final uid = _currentUserId;
     final key = todayKey();
-    final existing = state[key] ?? AttendanceRecord(dateKey: key);
+    final compositeKey = composeRecordKey(uid, key);
+    final existing =
+        state[compositeKey] ?? AttendanceRecord(userId: uid, dateKey: key);
 
     final updated = existing.copyWith(
+      userId: uid,
       clockIn: now,
       clearClockOut: true,
       updatedAt: DateTime.now(),
     );
 
-    final newState = {...state, key: updated};
-    state = newState;
+    state = {...state, compositeKey: updated};
     await _repository.saveRecord(updated);
   }
 
-  /// 退勤処理（リアルタイム / 時刻指定）
+  /// 退勤処理（現在操作中ユーザーに紐づけて保存）
   Future<void> clockOut({DateTime? customTime}) async {
     final now = customTime ?? DateTime.now();
     if (_isDateLocked(now)) return;
 
+    final uid = _currentUserId;
     final key = todayKey();
-    final existing = state[key] ?? AttendanceRecord(dateKey: key);
+    final compositeKey = composeRecordKey(uid, key);
+    final existing =
+        state[compositeKey] ?? AttendanceRecord(userId: uid, dateKey: key);
 
-    // 当日の出勤打刻がない場合（前日以前の退勤忘れのまま当日退勤を押した場合など）は
-    // 当日内で完結する標準シフト逆算時刻を出勤時刻として補完し、48h超の異常計算を防ぐ
     final rawClockIn = existing.clockIn;
     final isSameDayClockIn =
         rawClockIn != null &&
@@ -170,13 +223,13 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
         : now.subtract(const Duration(hours: 8));
 
     final updated = existing.copyWith(
+      userId: uid,
       clockIn: clockInTime,
       clockOut: now,
       updatedAt: DateTime.now(),
     );
 
-    final newState = {...state, key: updated};
-    state = newState;
+    state = {...state, compositeKey: updated};
     await _repository.saveRecord(updated);
   }
 
@@ -185,41 +238,51 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
     final targetDate = DateTime.tryParse(record.dateKey) ?? DateTime.now();
     if (_isDateLocked(targetDate)) return;
 
+    final uid = record.userId.isNotEmpty ? record.userId : _currentUserId;
+    final compositeKey = composeRecordKey(uid, record.dateKey);
     final updated = record.copyWith(
+      userId: uid,
       updatedAt: DateTime.now(),
       version: record.version + 1,
     );
-    final newState = {...state, updated.dateKey: updated};
-    state = newState;
+    state = {...state, compositeKey: updated};
     await _repository.saveRecord(updated);
   }
 
-  /// 指定日付のレコード論理削除
-  Future<void> deleteRecord(String dateKey) async {
+  /// 指定ユーザー・指定日付のレコード論理削除
+  Future<void> deleteRecord(String dateKey, {String? targetUserId}) async {
     final targetDate = DateTime.tryParse(dateKey) ?? DateTime.now();
     if (_isDateLocked(targetDate)) return;
 
+    final uid = targetUserId ?? _currentUserId;
+    final compositeKey = composeRecordKey(uid, dateKey);
     final newState = Map<String, AttendanceRecord>.from(state);
-    newState.remove(dateKey);
+    newState.remove(compositeKey);
     state = newState;
-    await _repository.deleteRecord(dateKey);
+    await _repository.deleteRecord(compositeKey);
   }
 
-  /// 前日以前の退勤漏れ（未退勤）アラートチェック
+  /// 前日以前の退勤漏れ（未退勤）アラートチェック（現在ログインユーザー分）
   bool hasOvernightClockOutWarning() {
     final todayStr = todayKey();
-    for (final entry in state.entries) {
-      if (entry.key != todayStr && entry.value.isClockedIn) {
+    final uid = _currentUserId;
+    for (final rec in state.values) {
+      if (!rec.isDeleted &&
+          rec.userId == uid &&
+          rec.dateKey != todayStr &&
+          rec.isClockedIn) {
         return true;
       }
     }
     return false;
   }
 
-  /// 今日の勤怠レコードを取得（存在しなければ初期作成用オブジェクトを返却）
+  /// 今日の勤怠レコードを取得（現在ログインユーザー分）
   AttendanceRecord getTodayRecord() {
+    final uid = _currentUserId;
     final key = todayKey();
-    return state[key] ?? AttendanceRecord(dateKey: key);
+    return state[composeRecordKey(uid, key)] ??
+        AttendanceRecord(userId: uid, dateKey: key);
   }
 }
 
@@ -232,11 +295,18 @@ final attendanceProvider =
       return AttendanceNotifier(repo, ref);
     });
 
-/// 今日の勤怠レコードを提供するセレクトプロバイダ
+/// 今日の勤怠レコードを提供するセレクトプロバイダ（現在ログインユーザーに連動）
 final todayAttendanceProvider = Provider<AttendanceRecord>((ref) {
   final map = ref.watch(attendanceProvider);
+  final uid = ref.watch(
+    settingsProvider.select(
+      (s) => s.activeMemberId.isNotEmpty ? s.activeMemberId : s.userId,
+    ),
+  );
+
   final key = AttendanceNotifier.todayKey();
-  return map[key] ?? AttendanceRecord(dateKey: key);
+  return map[AttendanceNotifier.composeRecordKey(uid, key)] ??
+      AttendanceRecord(userId: uid, dateKey: key);
 });
 
 /// ⚙️ 勤怠設定状態管理 Notifier

@@ -1,3 +1,8 @@
+// ==========================================
+// FILE: lib/features/payroll/payroll_edit_sheet.dart (1/2)
+// ==========================================
+import 'dart:ui';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +12,7 @@ import '../../core/constants/module_type.dart';
 import '../../core/models/base_record.dart';
 import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/responsive_helper.dart';
@@ -154,6 +160,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
 
   Widget _amountRow({
     required AppThemePalette palette,
+    required SohoTypography typo,
     required String label,
     required TextEditingController controller,
     required bool enabled,
@@ -168,7 +175,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
           Expanded(
             child: Text(
               label,
-              style: TextStyle(color: palette.textSecondary, fontSize: 12),
+              style: typo.bodySmall.copyWith(color: palette.textSecondary),
             ),
           ),
           SizedBox(
@@ -187,10 +194,9 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                   extentOffset: controller.text.length,
                 );
               },
-              style: TextStyle(
+              style: typo.bodyMedium.copyWith(
                 color: enabled ? palette.textPrimary : palette.textSecondary,
                 fontFamily: 'Monospace',
-                fontSize: 13,
                 fontWeight: FontWeight.bold,
               ),
               decoration: InputDecoration(
@@ -211,24 +217,114 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
     );
   }
 
-  Widget _statusBadge(PayrollStatus status, AppThemePalette palette) {
+  Widget _statusBadge(
+    PayrollStatus status,
+    AppThemePalette palette,
+    SohoTypography typo,
+  ) {
+    final Color color;
     switch (status) {
       case PayrollStatus.paid:
-        return SohoStatusBadge(
-          label: status.label,
-          color: AppColors.successGreen,
-        );
+        color = palette.success;
       case PayrollStatus.reserved:
-        return SohoStatusBadge(
-          label: status.label,
-          color: AppColors.flightOrange,
-        );
+        color = palette.primary;
       case PayrollStatus.planned:
-        return SohoStatusBadge(
-          label: status.label,
-          color: palette.textSecondary,
-        );
+        color = palette.textSecondary;
     }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withValues(alpha: 0.5)),
+      ),
+      child: Text(
+        status.label,
+        style: typo.caption.copyWith(color: color, fontWeight: FontWeight.bold),
+      ),
+    );
+  }
+
+  Widget _groupedCard({
+    required AppThemePalette palette,
+    required Widget child,
+    Color? borderColor,
+    double borderWidth = 1.0,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: palette.card,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: borderColor ?? palette.border,
+          width: borderWidth,
+        ),
+      ),
+      child: child,
+    );
+  }
+
+  Widget _keyValueRow({
+    required AppThemePalette palette,
+    required SohoTypography typo,
+    required String label,
+    required double amount,
+    bool isEmphasized = false,
+    bool showPlusSign = false,
+    Color? valueColor,
+  }) {
+    final formatted = CurrencyFormatter.format(amount);
+    final displayValue = (showPlusSign && amount > 0)
+        ? '+$formatted'
+        : formatted;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: (isEmphasized ? typo.bodyMedium : typo.bodySmall).copyWith(
+              color: isEmphasized ? palette.textPrimary : palette.textSecondary,
+              fontWeight: isEmphasized ? FontWeight.bold : FontWeight.normal,
+            ),
+          ),
+        ),
+        Text(
+          displayValue,
+          style: (isEmphasized ? typo.titleMedium : typo.bodyMedium).copyWith(
+            fontFamily: 'Monospace',
+            fontWeight: FontWeight.bold,
+            color: valueColor ?? palette.textPrimary,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _sectionHeader({
+    required AppThemePalette palette,
+    required SohoTypography typo,
+    required String title,
+    Widget? trailing,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            title,
+            style: typo.bodySmall.copyWith(
+              color: palette.textSecondary,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          if (trailing != null) trailing,
+        ],
+      ),
+    );
   }
 
   @override
@@ -237,8 +333,12 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
     final notifier = ref.read(payrollProvider.notifier);
     final appSettings = ref.watch(settingsProvider);
     final accSettings = ref.watch(accountingSettingsProvider);
-    final palette = AppThemePalette.of(context, appSettings.themeMode);
-
+    final palette = AppThemePalette.of(
+      context,
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final recordIndex = payrollState.records.indexWhere(
       (r) => r.id == widget.recordId && !r.isDeleted,
     );
@@ -247,8 +347,6 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
     }
     final record = payrollState.records[recordIndex];
     _initFromRecord(record);
-
-    // 対象ユーザーの扶養親族数を解決
     int targetDependentsCount = record.dependentsCountSnapshot;
     for (final m in appSettings.members) {
       if (m.userId == record.userId) {
@@ -256,12 +354,10 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
         break;
       }
     }
-
     final List<int> effectiveClosedYears = widget.closedFiscalYears.isNotEmpty
         ? widget.closedFiscalYears
         : accSettings.closedFiscalYears;
     final int effectiveFiscalEnd = appSettings.effectiveFiscalEndMonth;
-
     final isClosedYear = BusinessDayHelper.isClosedFiscalYear(
       targetDate: record.scheduledPayDate,
       fiscalEndMonth: effectiveFiscalEnd,
@@ -275,7 +371,6 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
         !isClosedYear &&
         record.payrollStatus == PayrollStatus.planned;
     final draft = _buildDraftRecord(record);
-
     final isExpenseEnabled = appSettings.isModuleEnabled(ModuleType.expense);
     final expensesMap = isExpenseEnabled
         ? ref.watch(expenseProvider)
@@ -289,9 +384,9 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
     final summaryAndEarningsColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SohoGroupedCard(
+        _groupedCard(
           palette: palette,
-          borderColor: AppColors.flightOrange,
+          borderColor: palette.primary,
           borderWidth: 1.2,
           child: Column(
             children: [
@@ -300,36 +395,37 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                 children: [
                   Text(
                     '支給予定: ${DateFormat('yyyy/MM/dd (E)', 'ja_JP').format(record.scheduledPayDate)}',
-                    style: TextStyle(
+                    style: typo.caption.copyWith(
                       color: palette.textSecondary,
-                      fontSize: 11,
                       fontFamily: 'Monospace',
                     ),
                   ),
-                  _statusBadge(record.payrollStatus, palette),
+                  _statusBadge(record.payrollStatus, palette, typo),
                 ],
               ),
               const SizedBox(height: 6),
-              SohoKeyValueRow(
+              _keyValueRow(
+                typo: typo,
                 palette: palette,
                 label: '差引手取支給額（リアルタイム試算）',
                 amount: draft.netPay,
                 isEmphasized: true,
                 valueColor: draft.netPay < 0
-                    ? AppColors.errorRed
-                    : AppColors.flightOrange,
+                    ? palette.critical
+                    : palette.primary,
               ),
             ],
           ),
         ),
         const SizedBox(height: 14),
-        SohoSectionHeader(palette: palette, title: '支給の部'),
-        SohoGroupedCard(
+        _sectionHeader(typo: typo, palette: palette, title: '支給の部'),
+        _groupedCard(
           palette: palette,
           child: Column(
             children: [
               _amountRow(
                 palette: palette,
+                typo: typo,
                 label: '基本給・役員報酬',
                 controller: _baseSalaryCtrl,
                 enabled: isEditable,
@@ -341,6 +437,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
               ),
               _amountRow(
                 palette: palette,
+                typo: typo,
                 label: '残業手当（金額直接入力）',
                 controller: _overtimeCtrl,
                 enabled: isEditable,
@@ -352,6 +449,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
               ),
               _amountRow(
                 palette: palette,
+                typo: typo,
                 label: '各種手当',
                 controller: _allowancesCtrl,
                 enabled: isEditable,
@@ -362,7 +460,8 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                 ),
               ),
               Divider(color: palette.border, height: 14),
-              SohoKeyValueRow(
+              _keyValueRow(
+                typo: typo,
                 palette: palette,
                 label: '課税総支給額小計',
                 amount: draft.grossPay,
@@ -372,12 +471,13 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
           ),
         ),
         const SizedBox(height: 14),
-        SohoSectionHeader(palette: palette, title: '精算・年末調整・備考'),
-        SohoGroupedCard(
+        _sectionHeader(typo: typo, palette: palette, title: '精算・年末調整・備考'),
+        _groupedCard(
           palette: palette,
           child: Column(
             children: [
-              SohoKeyValueRow(
+              _keyValueRow(
+                typo: typo,
                 palette: palette,
                 label: '承認済立替経費精算（自動合算）',
                 amount: record.reimbursedExpenseTotal,
@@ -386,6 +486,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
               const SizedBox(height: 4),
               _amountRow(
                 palette: palette,
+                typo: typo,
                 label: '年末調整過不足（+還付 / -徴収）',
                 controller: _yearEndAdjCtrl,
                 enabled: isEditable,
@@ -396,9 +497,12 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
               TextField(
                 controller: _memoCtrl,
                 enabled: isEditable,
-                style: TextStyle(color: palette.textPrimary, fontSize: 13),
+                style: typo.bodyMedium,
                 decoration: InputDecoration(
                   labelText: '備考・メモ（明細書印字可）',
+                  labelStyle: typo.bodySmall.copyWith(
+                    color: palette.textSecondary,
+                  ),
                   isDense: true,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(8),
@@ -413,7 +517,8 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
     final deductionsAndExpensesColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SohoSectionHeader(
+        _sectionHeader(
+          typo: typo,
           palette: palette,
           title: '控除の部',
           trailing: isEditable
@@ -423,23 +528,23 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                     targetDependentsCount,
                     true,
                   ),
-                  child: const Text(
+                  child: Text(
                     '[ 源泉税を再計算 ]',
-                    style: TextStyle(
-                      color: AppColors.flightOrange,
-                      fontSize: 11,
+                    style: typo.caption.copyWith(
+                      color: palette.primary,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                 )
               : null,
         ),
-        SohoGroupedCard(
+        _groupedCard(
           palette: palette,
           child: Column(
             children: [
               _amountRow(
                 palette: palette,
+                typo: typo,
                 label: '健康保険料',
                 controller: _healthCtrl,
                 enabled: isEditable,
@@ -451,6 +556,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
               ),
               _amountRow(
                 palette: palette,
+                typo: typo,
                 label: '介護保険料',
                 controller: _nursingCtrl,
                 enabled: isEditable,
@@ -462,6 +568,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
               ),
               _amountRow(
                 palette: palette,
+                typo: typo,
                 label: '厚生年金保険料',
                 controller: _pensionCtrl,
                 enabled: isEditable,
@@ -473,6 +580,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
               ),
               _amountRow(
                 palette: palette,
+                typo: typo,
                 label: '雇用保険料',
                 controller: _employmentCtrl,
                 enabled: isEditable,
@@ -484,6 +592,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
               ),
               _amountRow(
                 palette: palette,
+                typo: typo,
                 label: '源泉所得税（自動算出/修正可）',
                 controller: _incomeTaxCtrl,
                 enabled: isEditable,
@@ -491,6 +600,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
               ),
               _amountRow(
                 palette: palette,
+                typo: typo,
                 label: '住民税',
                 controller: _residentTaxCtrl,
                 enabled: isEditable,
@@ -498,25 +608,28 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
               ),
               _amountRow(
                 palette: palette,
+                typo: typo,
                 label: 'その他控除',
                 controller: _otherDeductionCtrl,
                 enabled: isEditable,
                 onChanged: () => setState(() {}),
               ),
               Divider(color: palette.border, height: 14),
-              SohoKeyValueRow(
+              _keyValueRow(
+                typo: typo,
                 palette: palette,
                 label: '控除合計',
                 amount: draft.totalDeductions,
                 isEmphasized: true,
-                valueColor: AppColors.errorRed,
+                valueColor: palette.critical,
               ),
             ],
           ),
         ),
         if (linkedExpenses.isNotEmpty) ...[
           const SizedBox(height: 14),
-          SohoSectionHeader(
+          _sectionHeader(
+            typo: typo,
             palette: palette,
             title: '紐づけ済み立替経費 (${linkedExpenses.length}件)',
             trailing: (isEditable && pendingLinkedExpenses.isNotEmpty)
@@ -529,18 +642,17 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                             .toList(),
                       );
                     },
-                    child: const Text(
+                    child: Text(
                       '[ 申請中を一括承認 ]',
-                      style: TextStyle(
-                        color: AppColors.successGreen,
-                        fontSize: 11,
+                      style: typo.caption.copyWith(
+                        color: palette.success,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                   )
                 : null,
           ),
-          SohoGroupedCard(
+          _groupedCard(
             palette: palette,
             child: Column(
               children: linkedExpenses.map((exp) {
@@ -555,19 +667,16 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                           children: [
                             Text(
                               '${DateFormat('MM/dd').format(exp.date)}  ${exp.title}',
-                              style: TextStyle(
-                                color: palette.textPrimary,
-                                fontSize: 12,
+                              style: typo.bodySmall.copyWith(
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                             Text(
                               isPending ? '申請中（未承認）' : '承認済（手取合算済）',
-                              style: TextStyle(
+                              style: typo.caption.copyWith(
                                 color: isPending
-                                    ? AppColors.flightOrange
-                                    : AppColors.successGreen,
-                                fontSize: 10,
+                                    ? palette.primary
+                                    : palette.success,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
@@ -576,10 +685,8 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                       ),
                       Text(
                         CurrencyFormatter.format(exp.amount),
-                        style: TextStyle(
-                          color: palette.textPrimary,
+                        style: typo.bodySmall.copyWith(
                           fontFamily: 'Monospace',
-                          fontSize: 12,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -591,10 +698,10 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                             padding: EdgeInsets.zero,
                             constraints: const BoxConstraints(),
                             tooltip: '承認',
-                            icon: const Icon(
+                            icon: Icon(
                               Icons.check_circle_outline_rounded,
                               size: 18,
-                              color: AppColors.successGreen,
+                              color: palette.success,
                             ),
                             onPressed: () async {
                               await notifier.approveLinkedExpenses(
@@ -614,7 +721,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                             Icons.remove_circle_outline_rounded,
                             size: 18,
                             color: isPending
-                                ? AppColors.errorRed
+                                ? palette.critical
                                 : palette.textSecondary,
                           ),
                           onPressed: () async {
@@ -635,7 +742,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
         ],
         if (isEditable) ...[
           const SizedBox(height: 14),
-          SohoGroupedCard(
+          _groupedCard(
             palette: palette,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -646,17 +753,14 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                     children: [
                       Text(
                         '未来の未支払月（計画）にも一括反映',
-                        style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 12,
+                        style: typo.bodySmall.copyWith(
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                       Text(
                         '基本給・手当・社保・税額を翌月以降の計画月へ反映（残業・立替経費は除外）',
-                        style: TextStyle(
+                        style: typo.caption.copyWith(
                           color: palette.textSecondary,
-                          fontSize: 10,
                         ),
                       ),
                     ],
@@ -664,7 +768,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                 ),
                 CupertinoSwitch(
                   value: _applyToFuturePlanned,
-                  activeTrackColor: AppColors.flightOrange,
+                  activeTrackColor: palette.primary,
                   onChanged: (v) => setState(() => _applyToFuturePlanned = v),
                 ),
               ],
@@ -673,152 +777,227 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
         ],
       ],
     );
-    return SohoGlassBottomSheet(
-      palette: palette,
-      title: canEditRole
-          ? '${record.monthKey.replaceAll('-', '年')}月分 給与入力・確定'
-          : '${record.monthKey.replaceAll('-', '年')}月分 給与明細詳細',
-      trailingAction: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IconButton(
-            tooltip: '給与支払明細書 PDF 出力',
-            icon: const Icon(
-              Icons.picture_as_pdf_outlined,
-              color: AppColors.flightOrange,
-              size: 20,
+    // ==========================================
+    // FILE: lib/features/payroll/payroll_edit_sheet.dart (2/2)
+    // ==========================================
+    return ClipRRect(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+        child: Material(
+          color: Colors.transparent,
+          child: Container(
+            color: palette.card.withValues(alpha: 0.96),
+            padding: EdgeInsets.only(
+              left: 20,
+              right: 20,
+              top: 16,
+              bottom: MediaQuery.of(context).viewInsets.bottom + 20,
             ),
-            onPressed: () async {
-              final targetRecord = isEditable ? draft : record;
-              final pdfBytes = await PayrollPdfGenerator.generatePayslipPdf(
-                record: targetRecord,
-                appSettings: appSettings,
-              );
-              if (!context.mounted) return;
-              await Navigator.of(context).push(
-                CupertinoPageRoute<void>(
-                  builder: (_) => SohoDocumentPreviewPage(
-                    title:
-                        '${targetRecord.monthKey.replaceAll('-', '年')}月分 給与支払明細書',
-                    pdfFileName: 'payslip_${targetRecord.monthKey}.pdf',
-                    buildPdf: (_) async => pdfBytes,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: palette.border,
+                      borderRadius: BorderRadius.circular(2.5),
+                    ),
                   ),
                 ),
-              );
-            },
-          ),
-          if (isEditable) ...[
-            TextButton.icon(
-              onPressed: () {
-                final master = payrollState.getMasterOrDefault(
-                  record.userId,
-                  appSettings.tenantId,
-                );
-                setState(() {
-                  _baseSalaryCtrl.text = CurrencyFormatter.format(
-                    master.defaultBaseSalary,
-                  );
-                  _allowancesCtrl.text = CurrencyFormatter.format(
-                    master.defaultAllowances,
-                  );
-                  _healthCtrl.text = CurrencyFormatter.format(
-                    master.healthInsurance,
-                  );
-                  _nursingCtrl.text = CurrencyFormatter.format(
-                    master.nursingCareInsurance,
-                  );
-                  _pensionCtrl.text = CurrencyFormatter.format(
-                    master.welfarePension,
-                  );
-                  _employmentCtrl.text = CurrencyFormatter.format(
-                    master.employmentInsurance,
-                  );
-                  _residentTaxCtrl.text = CurrencyFormatter.format(
-                    master.getResidentTaxForYearMonth(record.monthKey),
-                  );
-                });
-                if (payrollState.settings.useAutoIncomeTax) {
-                  _recalculateIncomeTax(record, targetDependentsCount, true);
-                }
-              },
-              icon: const Icon(Icons.refresh_rounded, size: 16),
-              label: const Text('マスタ読込', style: TextStyle(fontSize: 12)),
-            ),
-            IconButton(
-              tooltip: 'この月の明細を削除',
-              icon: const Icon(
-                Icons.delete_outline_rounded,
-                color: AppColors.errorRed,
-                size: 20,
-              ),
-              onPressed: () async {
-                final confirmed = await SohoConfirmDeleteDialog.show(
-                  context,
-                  title: '給与明細の削除',
-                  itemName:
-                      '${record.monthKey.replaceAll('-', '年')}月分 給与明細 (${record.displayCode})',
-                  message: 'この月の給与明細を削除しますか？\n（紐づけ済みの立替経費は未精算に戻ります）',
-                );
-                if (confirmed && context.mounted) {
-                  await notifier.deleteRecord(record.id);
-                  if (context.mounted) Navigator.pop(context);
-                }
-              },
-            ),
-          ],
-        ],
-      ),
-      bottomBar: _buildBottomActions(
-        context: context,
-        palette: palette,
-        record: record,
-        draft: draft,
-        notifier: notifier,
-        appSettings: appSettings,
-        isClosedYear: isClosedYear,
-        effectiveClosedYears: effectiveClosedYears,
-        effectiveFiscalEnd: effectiveFiscalEnd,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (isClosedYear)
-            const Padding(
-              padding: EdgeInsets.only(bottom: 12),
-              child: SohoLockBanner(message: '年度末繰越済みの確定年度のため編集・確定解除はできません。'),
-            )
-          else if (!isEditable)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: SohoLockBanner(
-                message:
-                    '「${record.payrollStatus.label}」状態または閲覧権限のため金額欄はロックされています。',
-              ),
-            ),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              if (constraints.maxWidth >= ResponsiveHelper.wideSheetMinWidth) {
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                const SizedBox(height: 12),
+                Row(
                   children: [
-                    Expanded(child: summaryAndEarningsColumn),
-                    const SizedBox(width: 16),
-                    Expanded(child: deductionsAndExpensesColumn),
+                    Expanded(
+                      child: Text(
+                        canEditRole
+                            ? '${record.monthKey.replaceAll('-', '年')}月分 給与入力・確定'
+                            : '${record.monthKey.replaceAll('-', '年')}月分 給与明細詳細',
+                        style: typo.titleMedium.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: '給与支払明細書 PDF 出力',
+                      icon: Icon(
+                        Icons.picture_as_pdf_outlined,
+                        color: palette.primary,
+                        size: 20,
+                      ),
+                      onPressed: () async {
+                        final targetRecord = isEditable ? draft : record;
+                        final pdfBytes =
+                            await PayrollPdfGenerator.generatePayslipPdf(
+                              record: targetRecord,
+                              appSettings: appSettings,
+                            );
+                        if (!context.mounted) return;
+                        await Navigator.of(context).push(
+                          CupertinoPageRoute<void>(
+                            builder: (_) => SohoDocumentPreviewPage(
+                              title:
+                                  '${targetRecord.monthKey.replaceAll('-', '年')}月分 給与支払明細書',
+                              fileName: 'payslip_${targetRecord.monthKey}.pdf',
+                              buildPdf: () async => pdfBytes,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    if (isEditable) ...[
+                      TextButton.icon(
+                        onPressed: () {
+                          final master = payrollState.getMasterOrDefault(
+                            record.userId,
+                            appSettings.tenantId,
+                          );
+                          setState(() {
+                            _baseSalaryCtrl.text = CurrencyFormatter.format(
+                              master.defaultBaseSalary,
+                            );
+                            _allowancesCtrl.text = CurrencyFormatter.format(
+                              master.defaultAllowances,
+                            );
+                            _healthCtrl.text = CurrencyFormatter.format(
+                              master.healthInsurance,
+                            );
+                            _nursingCtrl.text = CurrencyFormatter.format(
+                              master.nursingCareInsurance,
+                            );
+                            _pensionCtrl.text = CurrencyFormatter.format(
+                              master.welfarePension,
+                            );
+                            _employmentCtrl.text = CurrencyFormatter.format(
+                              master.employmentInsurance,
+                            );
+                            _residentTaxCtrl.text = CurrencyFormatter.format(
+                              master.getResidentTaxForYearMonth(
+                                record.monthKey,
+                              ),
+                            );
+                          });
+                          if (payrollState.settings.useAutoIncomeTax) {
+                            _recalculateIncomeTax(
+                              record,
+                              targetDependentsCount,
+                              true,
+                            );
+                          }
+                        },
+                        icon: Icon(
+                          Icons.refresh_rounded,
+                          size: 16,
+                          color: palette.primary,
+                        ),
+                        label: Text(
+                          'マスタ読込',
+                          style: typo.bodySmall.copyWith(
+                            color: palette.primary,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'この月の明細を削除',
+                        icon: Icon(
+                          Icons.delete_outline_rounded,
+                          color: palette.critical,
+                          size: 20,
+                        ),
+                        onPressed: () async {
+                          final confirmed = await SohoConfirmDeleteDialog.show(
+                            context,
+                            title: '給与明細の削除',
+                            itemName:
+                                '${record.monthKey.replaceAll('-', '年')}月分 給与明細 (${record.displayCode})',
+                            message: 'この月の給与明細を削除しますか？\n（紐づけ済みの立替経費は未精算に戻ります）',
+                          );
+                          if (confirmed && context.mounted) {
+                            await notifier.deleteRecord(record.id);
+                            if (context.mounted) Navigator.pop(context);
+                          }
+                        },
+                      ),
+                    ],
+                    IconButton(
+                      icon: Icon(
+                        Icons.close_rounded,
+                        color: palette.textSecondary,
+                      ),
+                      onPressed: () => Navigator.pop(context),
+                    ),
                   ],
-                );
-              }
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  summaryAndEarningsColumn,
-                  const SizedBox(height: 14),
-                  deductionsAndExpensesColumn,
-                ],
-              );
-            },
+                ),
+                Divider(color: palette.border, height: 16),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (isClosedYear)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: SohoLockBanner(
+                              palette: palette,
+                              message: '年度末繰越済みの確定年度のため編集・確定解除はできません。',
+                            ),
+                          )
+                        else if (!isEditable)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: SohoLockBanner(
+                              palette: palette,
+                              message:
+                                  '「${record.payrollStatus.label}」状態または閲覧権限のため金額欄はロックされています。',
+                            ),
+                          ),
+                        LayoutBuilder(
+                          builder: (context, constraints) {
+                            if (constraints.maxWidth >=
+                                ResponsiveHelper.wideSheetMinWidth) {
+                              return Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(child: summaryAndEarningsColumn),
+                                  const SizedBox(width: 16),
+                                  Expanded(child: deductionsAndExpensesColumn),
+                                ],
+                              );
+                            }
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                summaryAndEarningsColumn,
+                                const SizedBox(height: 14),
+                                deductionsAndExpensesColumn,
+                              ],
+                            );
+                          },
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _buildBottomActions(
+                  context: context,
+                  palette: palette,
+                  typo: typo,
+                  record: record,
+                  draft: draft,
+                  notifier: notifier,
+                  appSettings: appSettings,
+                  isClosedYear: isClosedYear,
+                  effectiveClosedYears: effectiveClosedYears,
+                  effectiveFiscalEnd: effectiveFiscalEnd,
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 8),
-        ],
+        ),
       ),
     );
   }
@@ -826,6 +1005,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
   Widget _buildBottomActions({
     required BuildContext context,
     required AppThemePalette palette,
+    required SohoTypography typo,
     required PayrollRecord record,
     required PayrollRecord draft,
     required PayrollNotifier notifier,
@@ -842,7 +1022,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
         width: double.infinity,
         child: OutlinedButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('閉じる'),
+          child: Text('閉じる', style: typo.bodySmall),
         ),
       );
     }
@@ -860,9 +1040,9 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
               onPressed: () async {
                 if (draft.netPay < 0) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('差引手取支給額がマイナスになっているため保存できません'),
-                      backgroundColor: AppColors.errorRed,
+                    SnackBar(
+                      content: const Text('差引手取支給額がマイナスになっているため保存できません'),
+                      backgroundColor: palette.critical,
                     ),
                   );
                   return;
@@ -873,9 +1053,9 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                 );
                 if (context.mounted) Navigator.pop(context);
               },
-              child: const Text(
+              child: Text(
                 '内容を保存',
-                style: TextStyle(fontWeight: FontWeight.bold),
+                style: typo.bodyMedium.copyWith(fontWeight: FontWeight.bold),
               ),
             ),
           ),
@@ -884,24 +1064,27 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
             flex: 2,
             child: ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.flightOrange,
-                foregroundColor: Colors.white,
+                backgroundColor: palette.primary,
+                foregroundColor: palette.onPrimary,
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
                 ),
               ),
               icon: const Icon(Icons.send_rounded, size: 18),
-              label: const Text(
+              label: Text(
                 '銀行振込予約へ進む',
-                style: TextStyle(fontWeight: FontWeight.bold),
+                style: typo.bodyMedium.copyWith(
+                  color: palette.onPrimary,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               onPressed: () async {
                 if (draft.netPay < 0) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('差引手取支給額がマイナスになっているため振込予約へ進めません'),
-                      backgroundColor: AppColors.errorRed,
+                    SnackBar(
+                      content: const Text('差引手取支給額がマイナスになっているため振込予約へ進めません'),
+                      backgroundColor: palette.critical,
                     ),
                   );
                   return;
@@ -921,7 +1104,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text(err),
-                      backgroundColor: AppColors.errorRed,
+                      backgroundColor: palette.critical,
                     ),
                   );
                 } else {
@@ -941,7 +1124,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
             width: double.infinity,
             child: ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.successGreen,
+                backgroundColor: palette.success,
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 shape: RoundedRectangleBorder(
@@ -949,9 +1132,12 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                 ),
               ),
               icon: const Icon(Icons.check_circle_rounded, size: 18),
-              label: const Text(
+              label: Text(
                 '支払完了を確定する（立替経費一斉消込）',
-                style: TextStyle(fontWeight: FontWeight.bold),
+                style: typo.bodyMedium.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               onPressed: () async {
                 final err = await notifier.transitionStatus(
@@ -965,7 +1151,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text(err),
-                      backgroundColor: AppColors.errorRed,
+                      backgroundColor: palette.critical,
                     ),
                   );
                 } else {
@@ -984,9 +1170,9 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                   fiscalEndMonth: effectiveFiscalEnd,
                 );
               },
-              child: const Text(
+              child: Text(
                 '計画（planned）へ戻して金額を修正する',
-                style: TextStyle(fontSize: 12),
+                style: typo.bodySmall.copyWith(color: palette.primary),
               ),
             ),
         ],
@@ -1000,13 +1186,13 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
             width: double.infinity,
             child: OutlinedButton.icon(
               style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.errorRed,
-                side: const BorderSide(color: AppColors.errorRed),
+                foregroundColor: palette.critical,
+                side: BorderSide(color: palette.critical),
               ),
               icon: const Icon(Icons.undo_rounded, size: 16),
-              label: const Text(
+              label: Text(
                 '管理者権限：確定を解除して計画へ戻す',
-                style: TextStyle(fontSize: 12),
+                style: typo.bodySmall.copyWith(color: palette.critical),
               ),
               onPressed: () async {
                 await notifier.transitionStatus(

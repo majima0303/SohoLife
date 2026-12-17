@@ -1,13 +1,16 @@
+// ==========================================
+// FILE: lib/features/year_end_tax/year_end_tax_card.dart (1/3)
+// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/cockpit_module_card.dart';
-import '../../core/widgets/soho_common_widgets.dart';
-import '../../core/widgets/soho_responsive_widgets.dart' hide SohoStatusBadge;
+import '../../core/widgets/soho_responsive_widgets.dart';
 import '../payroll/payroll_provider.dart';
 import '../settings/settings_provider.dart';
 import 'year_end_tax_detail_page.dart';
@@ -26,12 +29,16 @@ class YearEndTaxHomeCard extends ConsumerWidget {
       return const SizedBox.shrink();
     }
 
-    final palette = AppThemePalette.of(context, appSettings.themeMode);
+    final palette = AppThemePalette.of(
+      context,
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final state = ref.watch(yearEndTaxProvider);
     final payrollState = ref.watch(payrollProvider);
 
     final year = state.selectedYear;
-    // ホームカードは常に「現在ログイン中のユーザー自身」のレコードを表示する
     final myUserId = appSettings.userId;
     final record = state.records
         .where(
@@ -72,26 +79,31 @@ class YearEndTaxHomeCard extends ConsumerWidget {
 
     final hasPendingTask =
         (!isCompleted && daysRemaining <= 14) || pendingApprovalCount > 0;
+    final bgAlpha = palette.isLight ? 0.14 : 0.22;
 
+    // ==========================================
+    // FILE: lib/features/year_end_tax/year_end_tax_card.dart (2/3)
+    // ==========================================
     return CockpitModuleCard(
       title: '年末調整',
       summaryLabel: '$year年分 年末調整',
-
       mainSummary: formattedAdj,
       icon: Container(
         padding: const EdgeInsets.all(6),
         decoration: BoxDecoration(
-          color: (isCompleted ? AppColors.successGreen : AppColors.flightOrange)
-              .withValues(alpha: 0.2),
+          color: isCompleted
+              ? palette.success.withValues(alpha: bgAlpha)
+              : palette.primaryContainer,
           borderRadius: BorderRadius.circular(8),
         ),
         child: Icon(
           Icons.fact_check_outlined,
-          color: isCompleted ? AppColors.successGreen : AppColors.flightOrange,
+          color: isCompleted ? palette.success : palette.primary,
           size: 18,
         ),
       ),
       hasPendingTask: hasPendingTask,
+      isCriticalAlert: !isCompleted && daysRemaining < 0,
       pendingTaskMessage: hasPendingTask
           ? (pendingApprovalCount > 0
                 ? '従業員の年末調整（$pendingApprovalCount件）が承認待ちです。'
@@ -99,7 +111,6 @@ class YearEndTaxHomeCard extends ConsumerWidget {
                       ? '12月給与還流の最終締切（${cutoffDate.month}/${cutoffDate.day}）まであと $daysRemaining日です。'
                       : '12月給与の締切を超過しました（承認時は翌年1月給与の源泉徴収還付へ反映されます）。'))
           : null,
-
       onDetailTap: () {
         Navigator.push(
           context,
@@ -112,18 +123,20 @@ class YearEndTaxHomeCard extends ConsumerWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                isCompleted
-                    ? '反映先: ${record?.targetMonth.label ?? ""}'
-                    : '12月給与還流締切: ${cutoffDate.month}/${cutoffDate.day}（5営業日前）',
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  fontFamily: 'Monospace',
+              Expanded(
+                child: Text(
+                  isCompleted
+                      ? '反映先: ${record?.targetMonth.label ?? ""}'
+                      : '12月給与還流締切: ${cutoffDate.month}/${cutoffDate.day}（5営業日前）',
+                  style: typo.bodySmall.copyWith(
+                    color: palette.textPrimary,
+                    fontWeight: FontWeight.bold,
+                    fontFamily: 'Monospace',
+                  ),
                 ),
               ),
-              _buildStatusBadge(status, palette),
+              const SizedBox(width: 8),
+              _buildStatusBadge(status, palette, typo),
             ],
           ),
           const SizedBox(height: 10),
@@ -161,12 +174,16 @@ class YearEndTaxHomeCard extends ConsumerWidget {
           ),
         ],
       ),
+
+      // ==========================================
+      // FILE: lib/features/year_end_tax/year_end_tax_card.dart (3/3)
+      // ==========================================
       alwaysActions: [
         Expanded(
           child: ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.flightOrange,
-              foregroundColor: Colors.white,
+              backgroundColor: palette.primary,
+              foregroundColor: palette.onPrimary,
               elevation: 2,
               padding: const EdgeInsets.symmetric(vertical: 11),
               shape: RoundedRectangleBorder(
@@ -198,10 +215,10 @@ class YearEndTaxHomeCard extends ConsumerWidget {
             ),
             label: Text(
               isCompleted ? '源泉徴収票・源泉徴収簿を確認' : '控除申告・証明書を入力',
-              style: const TextStyle(
+              style: typo.bodyMedium.copyWith(
+                color: palette.onPrimary,
                 fontFamily: 'Monospace',
                 fontWeight: FontWeight.bold,
-                fontSize: 13,
               ),
             ),
           ),
@@ -210,16 +227,33 @@ class YearEndTaxHomeCard extends ConsumerWidget {
     );
   }
 
-  Widget _buildStatusBadge(YearEndTaxStatus status, AppThemePalette palette) {
+  Widget _buildStatusBadge(
+    YearEndTaxStatus status,
+    AppThemePalette palette,
+    SohoTypography typo,
+  ) {
+    final Color color;
     switch (status) {
       case YearEndTaxStatus.completed:
-        return SohoStatusBadge.success(status.label);
+        color = palette.success;
       case YearEndTaxStatus.pendingApproval:
-        return SohoStatusBadge.warning(status.label);
+        color = palette.warning;
       case YearEndTaxStatus.rejected:
-        return SohoStatusBadge.warning(status.label);
+        color = palette.critical;
       case YearEndTaxStatus.draft:
-        return SohoStatusBadge.neutral(status.label, palette);
+        color = palette.textSecondary;
     }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: palette.isLight ? 0.14 : 0.22),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withValues(alpha: 0.45), width: 0.8),
+      ),
+      child: Text(
+        status.label,
+        style: typo.caption.copyWith(color: color, fontWeight: FontWeight.bold),
+      ),
+    );
   }
 }

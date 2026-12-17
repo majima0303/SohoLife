@@ -19,8 +19,17 @@ class IssuerSealSection extends ConsumerStatefulWidget {
 class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
   final ImagePicker _picker = ImagePicker();
   bool _isExpanded = true;
+  AppThemePalette _currentPalette() {
+    final settings = ref.read(settingsProvider);
+    return AppThemePalette.of(
+      context,
+      settings.themeMode,
+      colorTheme: settings.colorTheme,
+    );
+  }
 
   Future<void> _pickAndSaveSealImage(SettingsNotifier notifier) async {
+    final palette = _currentPalette();
     try {
       final XFile? picked = await _picker.pickImage(
         source: ImageSource.gallery,
@@ -35,9 +44,9 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             content: Text('自社印影を登録しました（帳票PDF出力に反映されます）'),
-            backgroundColor: AppColors.successGreen,
+            backgroundColor: palette.success,
           ),
         );
       }
@@ -46,7 +55,7 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('画像の読み込みに失敗しました: $e'),
-            backgroundColor: AppColors.errorRed,
+            backgroundColor: palette.critical,
           ),
         );
       }
@@ -54,6 +63,7 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
   }
 
   Future<void> _confirmAndRemoveSeal(SettingsNotifier notifier) async {
+    final palette = _currentPalette();
     final confirmed = await SohoConfirmDeleteDialog.show(
       context,
       title: '自社印影の削除',
@@ -61,16 +71,16 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
       message:
           '登録中の印影画像を削除します。\n※確定済みの過去帳票スナップショットには影響しませんが、新規発行帳票は印影枠非表示となります。',
       confirmLabel: '削除する',
-      confirmColor: AppColors.warningOrange,
+      confirmColor: palette.warning,
     );
     if (!confirmed) return;
 
     await notifier.removeCompanySeal();
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text('自社印影を削除しました'),
-          backgroundColor: AppColors.warningOrange,
+          backgroundColor: palette.warning,
         ),
       );
     }
@@ -98,7 +108,7 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: AppColors.flightOrange, width: 1.6),
+        borderSide: BorderSide(color: palette.primary, width: 1.6),
       ),
     );
   }
@@ -107,7 +117,12 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
   Widget build(BuildContext context) {
     final s = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
-    final palette = AppThemePalette.of(context, s.themeMode);
+    final palette = AppThemePalette.of(
+      context,
+      s.themeMode,
+      colorTheme: s.colorTheme,
+    );
+
     final hasSeal = s.companySealId != null && s.companySealId!.isNotEmpty;
 
     final labelStyle = TextStyle(
@@ -122,7 +137,7 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: BorderSide(
-          color: _isExpanded ? AppColors.flightOrange : palette.border,
+          color: _isExpanded ? palette.primary : palette.border,
           width: _isExpanded ? 1.4 : 1.0,
         ),
       ),
@@ -135,10 +150,10 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               child: Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.verified_user_outlined,
                     size: 18,
-                    color: AppColors.flightOrange,
+                    color: palette.primary,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -159,12 +174,12 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
                     ),
                     decoration: BoxDecoration(
                       color: hasSeal
-                          ? AppColors.successGreen.withValues(alpha: 0.18)
+                          ? palette.success.withValues(alpha: 0.18)
                           : palette.textSecondary.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(4),
                       border: Border.all(
                         color: hasSeal
-                            ? AppColors.successGreen.withValues(alpha: 0.5)
+                            ? palette.success.withValues(alpha: 0.5)
                             : palette.border,
                         width: 0.8,
                       ),
@@ -176,7 +191,7 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
                         fontSize: 10,
                         fontWeight: FontWeight.bold,
                         color: hasSeal
-                            ? AppColors.successGreen
+                            ? palette.success
                             : palette.textSecondary,
                       ),
                     ),
@@ -363,16 +378,16 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
                             ),
                             if (hasSeal)
                               OutlinedButton.icon(
-                                icon: const Icon(
+                                icon: Icon(
                                   Icons.delete_outline,
                                   size: 16,
-                                  color: AppColors.warningOrange,
+                                  color: palette.warning,
                                 ),
-                                label: const Text(
+                                label: Text(
                                   '削除',
                                   style: TextStyle(
                                     fontSize: 12,
-                                    color: AppColors.warningOrange,
+                                    color: palette.warning,
                                   ),
                                 ),
                                 onPressed: () =>

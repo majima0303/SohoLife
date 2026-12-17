@@ -1,3 +1,6 @@
+// ==========================================
+// FILE: lib/features/tax_payment/tax_payment_detail_page.dart (1/4)
+// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +8,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/constants/module_type.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
@@ -62,7 +66,12 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
     final fiscalYear = ref.watch(selectedTaxFiscalYearProvider);
     final appSettings = ref.watch(settingsProvider);
     final endMonth = appSettings.effectiveFiscalEndMonth;
-    final palette = AppThemePalette.of(context, appSettings.themeMode);
+    final palette = AppThemePalette.of(
+      context,
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final records = ref.watch(currentYearTaxRecordsProvider);
     final accSettings = ref.watch(accountingSettingsProvider);
     final isYearClosed = accSettings.isFiscalYearClosed(fiscalYear);
@@ -86,7 +95,6 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
               s + (r.isTaxConfirmed ? r.actualTaxAmount : r.estimatedTaxAmount),
         );
 
-    // 現在のフィルタ条件で実際に一覧に表示されているレコード群
     final visibleRecords = _selectedTypeFilter == null
         ? records
         : records.where((r) => r.paymentType == _selectedTypeFilter).toList();
@@ -101,6 +109,7 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
     final masterPane = _buildMasterPane(
       context: context,
       palette: palette,
+      typo: typo,
       fiscalYear: fiscalYear,
       endMonth: endMonth,
       isYearClosed: isYearClosed,
@@ -115,6 +124,7 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
     final detailPane = _buildDetailPane(
       context: context,
       palette: palette,
+      typo: typo,
       record: selectedRecord,
       isYearClosed: isYearClosed,
       nf: nf,
@@ -128,7 +138,7 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
         actions: [
           IconButton(
             tooltip: '最新試算額と再同期',
-            icon: const Icon(Icons.sync_rounded, color: AppColors.flightOrange),
+            icon: Icon(Icons.sync_rounded, color: palette.primary),
             onPressed: () async {
               await ref
                   .read(taxPaymentProvider.notifier)
@@ -152,9 +162,13 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/tax_payment/tax_payment_detail_page.dart (2/4)
+  // ==========================================
   Widget _buildMasterPane({
     required BuildContext context,
     required AppThemePalette palette,
+    required SohoTypography typo,
     required int fiscalYear,
     required int endMonth,
     required bool isYearClosed,
@@ -170,7 +184,6 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
 
-    // 選択年度内の要対応アラート一覧（有効・未納付かつ通知開始日到達または期限超過）
     final alertRecords = records.where((r) {
       if (!r.isApplicable || r.isPaid) return false;
       final dueDay = DateTime(r.dueDate.year, r.dueDate.month, r.dueDate.day);
@@ -212,9 +225,12 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
           ),
         ),
         if (isYearClosed)
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: SohoLockBanner(message: 'この事業年度は決算確定・ロック済のため編集できません。'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: SohoLockBanner(
+              palette: palette,
+              message: 'この事業年度は決算確定・ロック済のため編集できません。',
+            ),
           ),
         if (alertRecords.isNotEmpty)
           Padding(
@@ -222,10 +238,10 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
             child: Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: AppColors.flightOrange.withValues(alpha: 0.12),
+                color: palette.primary.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
-                  color: AppColors.flightOrange.withValues(alpha: 0.5),
+                  color: palette.primary.withValues(alpha: 0.5),
                 ),
               ),
               child: Column(
@@ -233,18 +249,17 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
                 children: [
                   Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.warning_amber_rounded,
                         size: 16,
-                        color: AppColors.flightOrange,
+                        color: palette.primary,
                       ),
                       const SizedBox(width: 6),
                       Text(
                         '要対応・納付期限アラート（${alertRecords.length}件）',
-                        style: const TextStyle(
-                          fontSize: 11,
+                        style: typo.caption.copyWith(
                           fontWeight: FontWeight.bold,
-                          color: AppColors.flightOrange,
+                          color: palette.primary,
                         ),
                       ),
                     ],
@@ -281,10 +296,8 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
                             Expanded(
                               child: Text(
                                 '${ar.taxCategory.label}（${ar.targetPeriod}）',
-                                style: TextStyle(
-                                  fontSize: 11,
+                                style: typo.caption.copyWith(
                                   fontWeight: FontWeight.bold,
-                                  color: palette.textPrimary,
                                 ),
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -292,13 +305,12 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
                             const SizedBox(width: 6),
                             Text(
                               limitTag,
-                              style: TextStyle(
+                              style: typo.caption.copyWith(
                                 fontFamily: 'Monospace',
-                                fontSize: 10,
                                 fontWeight: FontWeight.bold,
                                 color: isOverdue
-                                    ? AppColors.errorRed
-                                    : AppColors.flightOrange,
+                                    ? palette.critical
+                                    : palette.primary,
                               ),
                             ),
                             const SizedBox(width: 4),
@@ -334,7 +346,7 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
                   palette: palette,
                   label: '納付完了済',
                   value: '¥${nf.format(totalPaid.round())}',
-                  valueColor: AppColors.successGreen,
+                  valueColor: palette.success,
                 ),
               ),
               const SizedBox(width: 8),
@@ -343,35 +355,37 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
                   palette: palette,
                   label: '未納付残高',
                   value: '¥${nf.format(totalUnpaid.round())}',
-                  valueColor: AppColors.flightOrange,
+                  valueColor: palette.primary,
                 ),
               ),
             ],
           ),
         ),
-
         if (records.isNotEmpty)
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
             child: Row(
               children: [
-                _buildFilterChip(palette, label: 'すべて', type: null),
+                _buildFilterChip(palette, typo, label: 'すべて', type: null),
                 const SizedBox(width: 6),
                 _buildFilterChip(
                   palette,
+                  typo,
                   label: '中間・予定',
                   type: TaxPaymentType.interim,
                 ),
                 const SizedBox(width: 6),
                 _buildFilterChip(
                   palette,
+                  typo,
                   label: '期末確定',
                   type: TaxPaymentType.finalReturn,
                 ),
                 const SizedBox(width: 6),
                 _buildFilterChip(
                   palette,
+                  typo,
                   label: '定期納付',
                   type: TaxPaymentType.periodic,
                 ),
@@ -387,16 +401,15 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
                     children: [
                       Text(
                         '$fiscalYear年度の納税スケジュールが未生成です',
-                        style: TextStyle(
+                        style: typo.bodyMedium.copyWith(
                           color: palette.textSecondary,
-                          fontSize: 13,
                         ),
                       ),
                       const SizedBox(height: 12),
                       ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.flightOrange,
-                          foregroundColor: Colors.white,
+                          backgroundColor: palette.primary,
+                          foregroundColor: palette.onPrimary,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 18,
                             vertical: 12,
@@ -410,7 +423,10 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
                         icon: const Icon(Icons.auto_fix_high_rounded),
                         label: Text(
                           '$fiscalYear年度のスケジュールを自動生成',
-                          style: const TextStyle(fontWeight: FontWeight.bold),
+                          style: typo.bodyMedium.copyWith(
+                            color: palette.onPrimary,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
                     ],
@@ -423,6 +439,7 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
                       ..._buildGroupSection(
                         context: context,
                         palette: palette,
+                        typo: typo,
                         groupType: groupType,
                         allRecords: records,
                         nf: nf,
@@ -438,8 +455,12 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/tax_payment/tax_payment_detail_page.dart (3/4)
+  // ==========================================
   Widget _buildFilterChip(
-    AppThemePalette palette, {
+    AppThemePalette palette,
+    SohoTypography typo, {
     required String label,
     required TaxPaymentType? type,
   }) {
@@ -447,22 +468,18 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
     return ChoiceChip(
       label: Text(
         label,
-        style: TextStyle(
-          fontSize: 11,
+        style: typo.caption.copyWith(
           fontWeight: FontWeight.bold,
-          color: isSelected ? Colors.white : palette.textPrimary,
+          color: isSelected ? palette.onPrimary : palette.textPrimary,
         ),
       ),
       selected: isSelected,
-      selectedColor: AppColors.flightOrange,
+      selectedColor: palette.primary,
       backgroundColor: palette.card,
-      side: BorderSide(
-        color: isSelected ? AppColors.flightOrange : palette.border,
-      ),
+      side: BorderSide(color: isSelected ? palette.primary : palette.border),
       onSelected: (_) {
         setState(() {
           _selectedTypeFilter = type;
-          // 切替後のフィルタ一覧に現在の選択明細が含まれなければ未選択（ブランク）に戻す
           if (type != null && _selectedRecordId != null) {
             final stillVisible = ref
                 .read(currentYearTaxRecordsProvider)
@@ -479,6 +496,7 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
   List<Widget> _buildGroupSection({
     required BuildContext context,
     required AppThemePalette palette,
+    required SohoTypography typo,
     required TaxPaymentType groupType,
     required List<TaxPaymentRecord> allRecords,
     required NumberFormat nf,
@@ -504,7 +522,7 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
               width: 4,
               height: 14,
               decoration: BoxDecoration(
-                color: AppColors.flightOrange,
+                color: palette.primary,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
@@ -512,18 +530,13 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
             Expanded(
               child: Text(
                 '${groupType.label}（${groupItems.length}件）',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  color: palette.textPrimary,
-                ),
+                style: typo.bodySmall.copyWith(fontWeight: FontWeight.bold),
               ),
             ),
             Text(
               '有効計 ¥${nf.format(groupTotal.round())}',
-              style: TextStyle(
+              style: typo.caption.copyWith(
                 fontFamily: 'Monospace',
-                fontSize: 11,
                 fontWeight: FontWeight.bold,
                 color: palette.textSecondary,
               ),
@@ -537,6 +550,7 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
           child: _buildTaxRecordTile(
             context: context,
             palette: palette,
+            typo: typo,
             record: r,
             nf: nf,
             isYearClosed: isYearClosed,
@@ -552,6 +566,7 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
   Widget _buildTaxRecordTile({
     required BuildContext context,
     required AppThemePalette palette,
+    required SohoTypography typo,
     required TaxPaymentRecord record,
     required NumberFormat nf,
     required bool isYearClosed,
@@ -560,8 +575,8 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
   }) {
     final r = record;
     final statusColor = r.isPaid
-        ? AppColors.successGreen
-        : (r.isTaxConfirmed ? AppColors.flightOrange : AppColors.infoBlue);
+        ? palette.success
+        : (r.isTaxConfirmed ? palette.primary : palette.info);
     final statusLabel = r.isPaid
         ? '納付完了'
         : (r.isTaxConfirmed ? '税額確定済' : '仮試算中');
@@ -575,7 +590,6 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
         ? '納付日 ${DateFormat('yyyy/MM/dd').format(r.paidDate!)}'
         : r.targetPeriod;
 
-    // インライン警告メッセージ判定（申告・納付対象かつ未納付のレコードのみ）
     String? inlineWarning;
     if (r.isApplicable && !r.isPaid) {
       final now = DateTime.now();
@@ -632,20 +646,18 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
                 ? Icons.check_circle_outline_rounded
                 : Icons.block_rounded,
             size: 14,
-            color: r.isApplicable
-                ? AppColors.flightOrange
-                : palette.textSecondary,
+            color: r.isApplicable ? palette.primary : palette.textSecondary,
           ),
           const SizedBox(width: 6),
           Expanded(
             child: Text(
               r.isApplicable ? '申告・納付対象（有効）' : '申告対象外（スキップ）',
-              style: TextStyle(fontSize: 11, color: palette.textSecondary),
+              style: typo.caption.copyWith(color: palette.textSecondary),
             ),
           ),
           CupertinoSwitch(
             value: r.isApplicable,
-            activeTrackColor: AppColors.flightOrange,
+            activeTrackColor: palette.primary,
             onChanged: isYearClosed
                 ? null
                 : (val) async {
@@ -668,9 +680,13 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/tax_payment/tax_payment_detail_page.dart (4/4)
+  // ==========================================
   Widget _buildDetailPane({
     required BuildContext context,
     required AppThemePalette palette,
+    required SohoTypography typo,
     required TaxPaymentRecord? record,
     required bool isYearClosed,
     required NumberFormat nf,
@@ -679,7 +695,7 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
       return Center(
         child: Text(
           '左の一覧から税目スケジュールを選択してください',
-          style: TextStyle(color: palette.textSecondary, fontSize: 13),
+          style: typo.bodyMedium.copyWith(color: palette.textSecondary),
         ),
       );
     }
@@ -693,8 +709,8 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
     );
 
     final statusColor = r.isPaid
-        ? AppColors.successGreen
-        : (r.isTaxConfirmed ? AppColors.flightOrange : AppColors.infoBlue);
+        ? palette.success
+        : (r.isTaxConfirmed ? palette.primary : palette.info);
     final statusLabel = r.isPaid
         ? '納付完了'
         : (r.isTaxConfirmed ? '税額確定済' : '仮試算中');
@@ -715,10 +731,7 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
                 color: statusColor,
                 isOutlined: !r.isPaid && !r.isTaxConfirmed,
               ),
-              SohoTagBadge(
-                label: r.paymentType.label,
-                color: AppColors.flightOrange,
-              ),
+              SohoTagBadge(label: r.paymentType.label, color: palette.primary),
               if (!r.isApplicable)
                 SohoTagBadge(label: '対象外', color: palette.textSecondary),
             ],
@@ -729,21 +742,22 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
               if (r.isApplicable && !isYearClosed)
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.flightOrange,
-                    foregroundColor: Colors.white,
+                    backgroundColor: palette.primary,
+                    foregroundColor: palette.onPrimary,
                   ),
                   onPressed: () => showTaxPaymentEditSheet(context, r),
                   icon: const Icon(Icons.edit_rounded, size: 16),
-                  label: const Text(
+                  label: Text(
                     '税額確定・納付登録',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                    style: typo.bodySmall.copyWith(
+                      color: palette.onPrimary,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
             ],
           ),
           const SizedBox(height: 18),
-
-          // 金額・期限・乖離額ハイライトカード
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -756,38 +770,38 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
               children: [
                 Text(
                   r.isTaxConfirmed ? '確定納付税額' : '自動試算見込額（未確定）',
-                  style: TextStyle(color: palette.textSecondary, fontSize: 12),
+                  style: typo.bodySmall.copyWith(color: palette.textSecondary),
                 ),
                 const SizedBox(height: 6),
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
                     '¥${nf.format(displayAmount.round())}',
-                    style: TextStyle(
+                    style: typo.displayMedium.copyWith(
                       fontFamily: 'Monospace',
-                      fontSize: 26,
                       fontWeight: FontWeight.bold,
-                      color: r.isPaid
-                          ? AppColors.successGreen
-                          : AppColors.flightOrange,
+                      color: r.isPaid ? palette.success : palette.primary,
                     ),
                   ),
                 ),
                 Divider(height: 24, color: palette.border),
                 _buildDetailRow(
                   palette,
+                  typo,
                   '法定納期限',
                   DateFormat('yyyy年MM月dd日 (E)', 'ja_JP').format(r.dueDate),
                 ),
                 const SizedBox(height: 8),
                 _buildDetailRow(
                   palette,
+                  typo,
                   '仮試算ベース額',
                   '¥${nf.format(r.estimatedTaxAmount.round())}',
                 ),
                 const SizedBox(height: 8),
                 _buildDetailRow(
                   palette,
+                  typo,
                   '確定申告税額',
                   r.isTaxConfirmed
                       ? '¥${nf.format(r.actualTaxAmount.round())}'
@@ -797,30 +811,31 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
                   const SizedBox(height: 8),
                   _buildDetailRow(
                     palette,
+                    typo,
                     '試算額との乖離額',
                     '${r.varianceAmount >= 0 ? '+' : ''}¥${nf.format(r.varianceAmount.round())}',
                     valueColor: r.varianceAmount == 0
-                        ? AppColors.successGreen
-                        : AppColors.flightOrange,
+                        ? palette.success
+                        : palette.primary,
                   ),
                 ],
                 if (r.isPaid && r.paidDate != null) ...[
                   const SizedBox(height: 8),
                   _buildDetailRow(
                     palette,
+                    typo,
                     '実際の納付完了日',
                     DateFormat('yyyy年MM月dd日').format(r.paidDate!),
-                    valueColor: AppColors.successGreen,
+                    valueColor: palette.success,
                   ),
                 ],
               ],
             ),
           ),
           const SizedBox(height: 14),
-
-          // 税額計算根拠内訳カード
           _buildCalculationBasisCard(
             palette: palette,
+            typo: typo,
             record: r,
             taxSettings: taxSettings,
             accSettings: accSettings,
@@ -828,10 +843,9 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
             nf: nf,
           ),
           const SizedBox(height: 14),
-
-          // 会計仕訳連動プレビューカード
           _buildJournalPreviewCard(
             palette: palette,
+            typo: typo,
             record: r,
             isCorporate: isCorporate,
             isTaxIncludedMethod:
@@ -839,7 +853,6 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
                 TaxAccountingMethod.taxIncluded,
             nf: nf,
           ),
-
           if (r.memo != null && r.memo!.trim().isNotEmpty) ...[
             const SizedBox(height: 14),
             Container(
@@ -854,21 +867,13 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
                 children: [
                   Text(
                     'メモ・納付方法控え',
-                    style: TextStyle(
+                    style: typo.caption.copyWith(
                       color: palette.textSecondary,
-                      fontSize: 11,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   const SizedBox(height: 6),
-                  Text(
-                    r.memo!,
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 13,
-                      height: 1.4,
-                    ),
-                  ),
+                  Text(r.memo!, style: typo.bodyMedium.copyWith(height: 1.4)),
                 ],
               ),
             ),
@@ -884,7 +889,7 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
               ),
               child: Text(
                 '※この税目は現在「対象外（スキップ）」に設定されています。年間合計・未納付残高の集計からは除外されます。',
-                style: TextStyle(color: palette.textSecondary, fontSize: 12),
+                style: typo.bodySmall.copyWith(color: palette.textSecondary),
               ),
             ),
           ],
@@ -893,8 +898,9 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
     );
   }
 
-  _buildDetailRow(
+  Widget _buildDetailRow(
     AppThemePalette palette,
+    SohoTypography typo,
     String label,
     String value, {
     Color? valueColor,
@@ -904,13 +910,12 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
       children: [
         Text(
           label,
-          style: TextStyle(color: palette.textSecondary, fontSize: 12),
+          style: typo.bodySmall.copyWith(color: palette.textSecondary),
         ),
         Text(
           value,
-          style: TextStyle(
+          style: typo.bodyMedium.copyWith(
             color: valueColor ?? palette.textPrimary,
-            fontSize: 13,
             fontWeight: FontWeight.bold,
             fontFamily: 'Monospace',
           ),
@@ -921,6 +926,7 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
 
   Widget _buildCalculationBasisCard({
     required AppThemePalette palette,
+    required SohoTypography typo,
     required TaxPaymentRecord record,
     required TaxPaymentSettings taxSettings,
     required AccountingSettings accSettings,
@@ -996,9 +1002,8 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
         children: [
           Text(
             '税額計算根拠・適用ルール内訳',
-            style: TextStyle(
+            style: typo.caption.copyWith(
               color: palette.textSecondary,
-              fontSize: 11,
               fontWeight: FontWeight.bold,
             ),
           ),
@@ -1006,7 +1011,7 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
           ...lines.map(
             (e) => Padding(
               padding: const EdgeInsets.only(bottom: 6),
-              child: _buildDetailRow(palette, e.$1, e.$2),
+              child: _buildDetailRow(palette, typo, e.$1, e.$2),
             ),
           ),
         ],
@@ -1016,14 +1021,14 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
 
   Widget _buildJournalPreviewCard({
     required AppThemePalette palette,
+    required SohoTypography typo,
     required TaxPaymentRecord record,
     required bool isCorporate,
     required bool isTaxIncludedMethod,
     required NumberFormat nf,
   }) {
     final amt = '¥${nf.format(record.effectiveAmount.round())}';
-    final entries = <String>[];
-
+    final entries = [];
     if (!record.isApplicable) {
       entries.add('・申告対象外のため会計仕訳は合成されません');
     } else if (record.paymentType == TaxPaymentType.interim) {
@@ -1050,7 +1055,6 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
       entries.add('①【決算確定時】 借方: $expenseAcc ／ 貸方: $payableAcc $amt');
       entries.add('②【翌期納付時】 借方: $payableAcc $amt ／ 貸方: 普通預金 $amt');
     }
-
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -1063,9 +1067,8 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
         children: [
           Text(
             '会計仕訳連動プレビュー',
-            style: TextStyle(
+            style: typo.caption.copyWith(
               color: palette.textSecondary,
-              fontSize: 11,
               fontWeight: FontWeight.bold,
             ),
           ),
@@ -1075,66 +1078,11 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
               padding: const EdgeInsets.only(bottom: 4),
               child: Text(
                 line,
-                style: TextStyle(
-                  fontFamily: 'Monospace',
-                  fontSize: 11,
-                  color: palette.textPrimary,
-                ),
+                style: typo.caption.copyWith(fontFamily: 'Monospace'),
               ),
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _SummaryChip extends StatelessWidget {
-  final AppThemePalette palette;
-  final String label;
-  final String value;
-  final Color color;
-
-  const _SummaryChip({
-    required this.palette,
-    required this.label,
-    required this.value,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-        decoration: BoxDecoration(
-          color: palette.card,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: palette.border),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label,
-              style: TextStyle(fontSize: 10, color: palette.textSecondary),
-            ),
-            const SizedBox(height: 2),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                value,
-                style: TextStyle(
-                  fontFamily: 'Monospace',
-                  fontWeight: FontWeight.bold,
-                  fontSize: 12,
-                  color: color,
-                ),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

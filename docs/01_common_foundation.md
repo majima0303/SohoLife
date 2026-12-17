@@ -25,8 +25,9 @@
 * **第2階層：バイナリ分離ストレージ (`ReceiptStorageRepository` / `lib/core/vault/receipt_storage_repository.dart`)**:
   * 領収書画像、控除証明書画像/PDF、自社印影PNG等のバイナリデータはJSON Vault内にBase64直書きせず、保存先ルート配下のテナント固有フォルダ（`receipt_blobs_tenant_{tenantId}/`）へ `.bin` ファイルとして分離保存し、JSON側にはID文字列のみを保持する。
 * **第3階層：端末ローカル設定 (`LocalDeviceSettingsStorage` / `soho_local_device_settings.json`)**:
-  * 保存先は常に**端末アプリ専用ドキュメント領域に固定**し、クラウドドライブ同期および統合JSONバックアップの対象外として独立保持する。
-  * 格納対象：Gemini APIキー、カラーテーマ（5パターン）、表示言語、端末側GPSバックグラウンド許可・OSローカル通知許可、クラウドドライブ同期有効フラグ（`isCloudDriveActive`）、選択済みクラウドドライブフォルダパス（`cloudDriveDirectoryPath`）、接続中 `tenantId`。
+  * 保存先は常に**端末アプリ専用ドキュメント領域に固定**し、クラウドドライブ同期および統合JSONバックアップ・受け渡しファイルの対象外として独立保持する。
+  * 格納対象：Gemini APIキー、カラーテーマ（5パターン）、表示言語、端末側GPSバックグラウンド許可・OSローカル通知許可、クラウドドライブ同期有効フラグ（`isCloudDriveActive`）、選択済みクラウドドライブフォルダパス（`cloudDriveDirectoryPath`）、接続中 `tenantId`、および端末別ファイル同期履歴（`lastImportedAt`, `lastImportedFileExportedAt`, `lastExportedAt`）。
+  * 格納対象：Gemini APIキー、外観明暗モード（`AppThemeMode` 5パターン）、拡張カラーテーマ（`SohoColorTheme`）、アプリ内文字サイズ倍率（`SohoFontScale`）、表示言語、端末側GPSバックグラウンド許可・OSローカル通知許可、クラウドドライブ同期有効フラグ（`isCloudDriveActive`）、選択済みクラウドドライブフォルダパス（`cloudDriveDirectoryPath`）、接続中 `tenantId`、および端末別ファイル同期履歴（`lastImportedAt`, `lastImportedFileExportedAt`, `lastExportedAt`）。
 
 ### 1.3 クラウドドライブ共有フォルダ同期 ＆ アプリ復帰時自動リロード
 * **保存先ディレクトリ解決 (`StorageDirectoryService`)**:
@@ -36,9 +37,28 @@
 * **フォアグラウンド復帰時の自動リロード (`SohoLifeApp` / `WidgetsBindingObserver`)**:
   * クラウド同期有効時、別端末で更新された最新データを反映するため、アプリがバックグラウンドからフォアグラウンドへ復帰（`AppLifecycleState.resumed`）したタイミングで共通設定および全業務モジュールの Vault データを自動再読み込みする。
 
-### 1.4 統合JSONバックアップ ＆ 先祖返り防止リストア
-* **出力内容**: 第1階層（9領域Vault）＋ 第2階層（`ReceiptStorageRepository` 全バイナリのBase64同梱）＋ メタ情報（`exportedAt`, `schemaVersion`）を1ファイルで出力（第3階層は除外）。
-* **先祖返り防止ガード**: リストア時、バックアップの最新更新日時（`exportedAt` / 各レコード `updatedAt`）と端末側の最新更新日時（`lastUpdatedAt`）を比較し、**端末側より古いバックアップの場合は警告ダイアログを表示して通常復元をブロック**する（ユーザーが明示的に「強制上書き復元」を選択した場合のみ実行可能）。
+### 1.4 統合JSONバックアップ ＆ 端末間受け渡しファイル仕様（Stage 1.5 分離設計）
+1人複数端末（Windows / Mac / iOS / Android）での安全なデータ持ち運びと、特定時点の世代保全を両立するため、統合JSONファイルの出力・復元を**「クラウド最新データ（端末間受け渡し正本）」**と**「純粋な世代バックアップ（スナップショット）」**の2系統に分離する。
+
+* **共通出力内容（スキーマ `5.0`）**:
+  * 第1階層（9領域Vault）＋ 第2階層（`ReceiptStorageRepository` 全バイナリのBase64同梱）＋ メタ情報（`schemaVersion`, `fileType`, `tenantId`, `exportedAt`, `latestDataUpdatedAt`）を1ファイルにパックして出力する（第3階層は除外）。
+* **2種類のファイル役割と命名規則（テナントID必須付与）**:
+  * **① クラウド最新データ（端末間受け渡し用正本 / `fileType: "sync"`）**:
+    * ファイル名：`soho_life_sync_{tenantId}.json`（例：`soho_life_sync_default-tenant.json`）
+    * 運用挙動：利用端末を切り替える際の受け渡し用。クラウドドライブ上の同一ファイル名へ上書き保存し、常に最新の1ファイルを維持する（レコード単位のマージではなく全領域上書き置換）。
+  * **② 純粋な世代バックアップ（スナップショット保全 / `fileType: "backup"`）**:
+    * ファイル名：`soho_life_backup_{tenantId}_{yyyyMMdd_HHmm}.json`（例：`soho_life_backup_default-tenant_20261216_1130.json`）
+    * 運用挙動：月末締め・確定申告前・大規模入力前の退避用。日時付きの別ファイルとして新規保存し、過去の世代を上書きせず保持する。
+  * ※ ファイル名に使用する `{tenantId}` はファイルシステム安全化のため英数字・ハイフン・アンダースコア以外を `_` へ置換する。
+* **端末ローカル日時記録 ＆ 競合・保存忘れアナウンス（1人複数端末ガード）**:
+  * **端末ごとの履歴保持（第3階層保存）**: 統合JSONファイル内に端末固有のダウンロード日時を持たせず、各端末の `LocalDeviceSettingsStorage` に以下の日時を独立記録する。
+    * `lastImportedAt`：この端末で最後にリストア（取込）を実行した日時
+    * `lastImportedFileExportedAt`：最後に取込したファイル自体の作成日時（`exportedAt`）
+    * `lastExportedAt`：この端末から最後にクラウド最新データ（`sync`）を保存出力した日時
+  * **未アップロード（保存し忘れ）検知アナウンス**: 端末内の全レコード最新 `updatedAt` が、その端末の `lastExportedAt` および `lastImportedAt` より新しい場合、設定画面「データ管理」に**「⚠️ クラウドへ未保存の変更があります（他端末へ切り替える前に保存してください）」**の警告バナーを表示する。
+  * **テナント不一致 ＆ 先祖返り防止ガード**:
+    1. **テナント照合**：読込ファイルの `tenantId` が現在の端末の `tenantId` と異なる場合は「別の事業・組織のデータファイルです」と警告して通常復元をブロックする（新規端末での初回移行時は明示確認の上で切替許容）。
+    2. **先祖返り・他端末保存忘れ検知**：読込ファイルの `latestDataUpdatedAt`（または `exportedAt`）と端末側の最新 `updatedAt` を比較し、**端末側の方が新しい場合は「この端末のデータの方が新しいため、別端末で保存し忘れているか古いファイルを選択しています」と警告ダイアログを表示して通常上書きをブロック**する（ユーザーが明示的に「強制上書き復元」を選択した場合のみ実行可能）。
 
 ### 1.5 各Vaultファイルのスキーマバージョニング ＆ 自動マイグレーション規約
 将来の破壊的変更（キー名変更・データ型変更・構造分割統合など）に安全に対応するため、すべての JSON Vault ファイルに対して統一的なスキーマ世代管理を行う。
@@ -169,14 +189,24 @@ abstract class BaseRecord {
 
 ## 4. デザインシステム・レスポンシブ・共通UI部品 (`lib/core/theme/`, `lib/core/widgets/`)
 
-### 4.1 3軸カラー統治 ＆ 5パターン動的テーマ (`app_colors.dart` / `app_theme.dart`)
-* **ディープフライトネイビー (`0xFF102A43`)**: 基調ヘッダー・信頼・業務基盤
-* **フライトオレンジ (`0xFFF18F01`)**: レベル1アラート（期限接近・承認待ち・要確認）、選択枠線（`1.5pt`）、主操作アクセント
-* **エラーレッド (`0xFFD32F2F` / `AppColors.errorRed`)**: レベル2アラート（支払・入金・納付の**期限超過**、退勤打刻漏れ、赤字・貸借不一致等の緊急・異常状態）
-* **成功グリーン (`0xFF2E7D32`)**: 完了・確定・正常ステータス・一致バッジ
+### 4.1 拡張カラーテーマ体系 ＆ タイポグラフィ基準 (`app_colors.dart` / `app_typography.dart` / `app_theme.dart`)
+* **全画面共通意味トークン (`AppThemePalette`)**:
+  * 各画面での色直書き（`AppColors.flightOrange` 等のハードコード）を禁止し、必ず `AppThemePalette.of(context, settings.themeMode, colorTheme: settings.colorTheme)` から解決される意味トークン（`primary`, `onPrimary`, `primaryContainer`, `secondary`, `background`, `card`, `cardElevated`, `border`, `borderSelected`, `textPrimary`, `textSecondary`, `textMuted`, `success`, `info`, `warning`, `critical`, `chartStart`, `chartEnd`, `chartTrack`）を使用する。
+* **明暗モード（5種）× 拡張カラーテーマ（6種＋自動列挙）**:
+  * **外観明暗モード (`AppThemeMode`)**: `system`（システム連動）、`navy`（ディープネイビー）、`oled`（OLEDブラック）、`slate`（スレートグレー）、`light`（クリーンライト）の5種。
+  * **拡張カラーテーマ (`SohoColorTheme` enum)**: `classic`（スタンダード／フライトオレンジ）、`raybrig`（レイブリックブルー）、`nuGundam`（νガンダム）、`hiNuGundam`（Hi-νガンダム）、`unicorn`（ユニコーンモード）、`sazabi`（サザビーレッド）の6種。`SohoColorTheme.values` を動的に列挙して設定画面・プレビュー画面へ自動反映する拡張設計とする。
+* **ライト／ダーク別・高コントラストセマンティック安全色**:
+  * ダークモード背景上で視認性が低下しないよう、明暗に応じてステータス安全色を自動シフトする。
+  * **正常・確定 (`success`)**: ライト `#2E7D32` ／ ダーク `#4ADE80`
+  * **情報 (`info`)**: ライト `#0284C7` ／ ダーク `#38BDF8`
+  * **警告・レベル1 (`warning`)**: ライト `#F18F01` ／ ダーク `#FBBF24`
+  * **異常・超過・レベル2 (`critical`)**: ライト `#DC2626` ／ ダーク `#FF8A80`
 * **2段階アラート統一配色ルール（全画面・全共通部品共通）**:
-  * **レベル1（要対応・期限接近 / `isCriticalAlert: false`, `isCriticalWarning: false`）**: 薄オレンジ背景（`flightOrange` 10〜12%透過）＋ フライトオレンジ枠線・アイコン ＋ **`palette.textPrimary`（通常の濃い文字色）**。
-  * **レベル2（超過・危険・エラー / `isCriticalAlert: true`, `isCriticalWarning: true`）**: 薄赤背景（`errorRed` 8〜10%透過）＋ エラーレッド枠線・アイコン ＋ **`AppColors.errorRed`（赤太字）**。
+  * **レベル1（要対応・期限接近 / `isCriticalAlert: false`）**: 薄警告背景（`palette.warning` ライト12〜14% / ダーク20〜24%透過）＋ `palette.warning` 枠線・アイコン ＋ **`palette.textPrimary`（通常の濃い文字色）**。
+  * **レベル2（超過・危険・エラー / `isCriticalAlert: true`）**: 薄異常背景（`palette.critical` ライト12〜14% / ダーク20〜24%透過）＋ `palette.critical` 枠線・アイコン ＋ **`palette.critical`（高コントラスト赤太字）**。
+* **タイポグラフィ ＆ 文字サイズスケーリング (`SohoTypography` / `SohoFontScale`)**:
+  * アプリ内文字サイズ倍率（`SohoFontScale`: `compact` 0.90x / `standard` 1.00x / `large` 1.12x / `extraLarge` 1.25x）を提供し、すべての文字サイズに倍率を適用しつつ**最小フォントサイズ `11.5pt` を下限保証**して視認性を確保する。
+  * 階層の統一：`heroAmount`（21pt基準・金額/稼働時間強調）、`titleLarge`（18pt基準）、`titleMedium`（15.5pt基準）、`bodyMedium`（14pt基準）、`bodySmall`（12.5pt基準）、`caption`（11.5pt下限保証・管理コード/補足）、`badge`（11.5pt下限保証）。
 
 ### 4.2 ブレイクポイント ＆ レイアウト適応パターン (`responsive_helper.dart` / `soho_responsive_widgets.dart`)
 * **画面サイズ・向き判定の共通化絶対ルール（数値直書き禁止）**:

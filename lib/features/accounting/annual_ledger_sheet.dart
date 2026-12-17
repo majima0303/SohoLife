@@ -1,10 +1,13 @@
+// ==========================================
+// FILE: lib/features/accounting/annual_ledger_sheet.dart (1/2)
+// ==========================================
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/constants/module_type.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_theme.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
 import '../../core/widgets/soho_glass_app_bar.dart';
@@ -61,7 +64,12 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
   @override
   Widget build(BuildContext context) {
     final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(context, appSettings.themeMode);
+    final palette = AppThemePalette.of(
+      context,
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final fiscalYear = ref.watch(selectedAccountingFiscalYearProvider);
     final fiscalEndMonth = appSettings.effectiveFiscalEndMonth;
     final passbookRows = ref.watch(fiscalYearPassbookRowsProvider);
@@ -103,10 +111,7 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
         actions: [
           IconButton(
             tooltip: '最新データ再読込',
-            icon: const Icon(
-              Icons.refresh_rounded,
-              color: AppColors.flightOrange,
-            ),
+            icon: Icon(Icons.refresh_rounded, color: palette.primary),
             onPressed: _refreshLedgerData,
           ),
         ],
@@ -135,7 +140,7 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
             ),
             const SizedBox(height: 12),
 
-            // 1. 共通KPIサマリー 2×2（SohoSummaryMetricCard 統一版）
+            // 1. 共通KPIサマリー 2×2
             Row(
               children: [
                 Expanded(
@@ -165,7 +170,7 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
                     palette: palette,
                     label: '年間 入金合計（借方）',
                     value: '+${CurrencyFormatter.format(totalDeposits)}',
-                    valueColor: AppColors.successGreen,
+                    valueColor: palette.success,
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -181,9 +186,10 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
             ),
             const SizedBox(height: 12),
 
-            // 2. 実口座残高 照合チェックカード（閲覧専用・DB更新なし）
+            // 2. 実口座残高 照合チェックカード
             _buildReconciliationCard(
               palette: palette,
+              typo: typo,
               diff: diff,
               isMatched: isMatched,
             ),
@@ -193,6 +199,7 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
             ...passbookRows.map(
               (row) => _buildMonthPassbookCard(
                 palette: palette,
+                typo: typo,
                 row: row,
                 allEntries: allEntries,
                 expensesMap: expensesMap,
@@ -207,6 +214,7 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
 
   Widget _buildReconciliationCard({
     required AppThemePalette palette,
+    required SohoTypography typo,
     required double? diff,
     required bool isMatched,
   }) {
@@ -217,7 +225,7 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: isMatched
-              ? AppColors.successGreen.withValues(alpha: 0.6)
+              ? palette.success.withValues(alpha: 0.6)
               : palette.border,
         ),
       ),
@@ -226,20 +234,12 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
         children: [
           Row(
             children: [
-              const Icon(
-                Icons.fact_check_outlined,
-                size: 17,
-                color: AppColors.flightOrange,
-              ),
+              Icon(Icons.fact_check_outlined, size: 17, color: palette.primary),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   '実口座残高 照合チェック（閲覧専用・データ更新なし）',
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: typo.bodySmall.copyWith(fontWeight: FontWeight.bold),
                 ),
               ),
               if (diff == null)
@@ -249,30 +249,22 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
                   isOutlined: true,
                 )
               else if (isMatched)
-                const SohoStatusBadge(
-                  label: '通帳残高 OK',
-                  color: AppColors.successGreen,
-                )
+                SohoStatusBadge(label: '通帳残高 OK', color: palette.success)
               else
-                const SohoStatusBadge(
-                  label: '差額あり',
-                  color: AppColors.flightOrange,
-                ),
+                SohoStatusBadge(label: '差額あり', color: palette.primary),
             ],
           ),
           const SizedBox(height: 10),
           TextField(
             controller: _actualBankController,
             keyboardType: TextInputType.number,
-            style: TextStyle(
-              color: palette.textPrimary,
+            style: typo.bodyMedium.copyWith(
               fontFamily: 'monospace',
-              fontSize: 14,
               fontWeight: FontWeight.bold,
             ),
             decoration: InputDecoration(
               labelText: '実際の銀行口座残高を入力して照合（円）',
-              labelStyle: TextStyle(color: palette.textSecondary, fontSize: 11),
+              labelStyle: typo.caption.copyWith(color: palette.textSecondary),
               prefixText: '¥ ',
               isDense: true,
               filled: true,
@@ -291,17 +283,14 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
               children: [
                 Text(
                   '推算普通預金残高との差額',
-                  style: TextStyle(color: palette.textSecondary, fontSize: 11),
+                  style: typo.caption.copyWith(color: palette.textSecondary),
                 ),
                 Text(
                   '${diff >= 0 ? "+" : ""}${CurrencyFormatter.format(diff)}',
-                  style: TextStyle(
+                  style: typo.bodySmall.copyWith(
                     fontFamily: 'monospace',
-                    fontSize: 13,
                     fontWeight: FontWeight.bold,
-                    color: isMatched
-                        ? AppColors.successGreen
-                        : AppColors.flightOrange,
+                    color: isMatched ? palette.success : palette.primary,
                   ),
                 ),
               ],
@@ -312,8 +301,12 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/accounting/annual_ledger_sheet.dart (2/2)
+  // ==========================================
   Widget _buildMonthPassbookCard({
     required AppThemePalette palette,
+    required SohoTypography typo,
     required MonthlyPassbookRow row,
     required List<LedgerEntry> allEntries,
     required Map<String, ExpenseRecord> expensesMap,
@@ -322,7 +315,6 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
     final ymKey = '${row.year}-${row.month.toString().padLeft(2, '0')}';
     final isExpanded = _expandedMonthKeys.contains(ymKey);
 
-    // 当月の「普通預金」入出金仕訳を抽出
     final bankEntries = allEntries.where((e) {
       if (e.date.year != row.year || e.date.month != row.month) return false;
       return e.debitAccount == '普通預金' || e.creditAccount == '普通預金';
@@ -335,7 +327,7 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: isExpanded
-              ? AppColors.flightOrange.withValues(alpha: 0.7)
+              ? palette.primary.withValues(alpha: 0.7)
               : palette.border,
         ),
       ),
@@ -360,11 +352,9 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
                     children: [
                       Text(
                         '${row.year}年${row.month.toString().padLeft(2, '0')}月',
-                        style: TextStyle(
+                        style: typo.bodyMedium.copyWith(
                           fontFamily: 'monospace',
-                          fontSize: 14,
                           fontWeight: FontWeight.bold,
-                          color: palette.textPrimary,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -376,18 +366,16 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
                       const Spacer(),
                       Text(
                         '月末残高 ',
-                        style: TextStyle(
-                          fontSize: 11,
+                        style: typo.caption.copyWith(
                           color: palette.textSecondary,
                         ),
                       ),
                       Text(
                         CurrencyFormatter.format(row.closingBalance),
-                        style: const TextStyle(
+                        style: typo.titleMedium.copyWith(
                           fontFamily: 'monospace',
-                          fontSize: 16,
                           fontWeight: FontWeight.bold,
-                          color: AppColors.flightOrange,
+                          color: palette.primary,
                         ),
                       ),
                       const SizedBox(width: 4),
@@ -406,30 +394,27 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
                       Expanded(
                         child: Text(
                           '月初: ${CurrencyFormatter.format(row.openingBalance)}',
-                          style: TextStyle(
+                          style: typo.caption.copyWith(
                             fontFamily: 'monospace',
-                            fontSize: 11,
                             color: palette.textSecondary,
                           ),
                         ),
                       ),
                       Text(
                         '入金 +${CurrencyFormatter.format(row.depositTotal)}',
-                        style: TextStyle(
+                        style: typo.caption.copyWith(
                           fontFamily: 'monospace',
-                          fontSize: 11,
                           fontWeight: FontWeight.w600,
                           color: row.depositTotal > 0
-                              ? AppColors.successGreen
+                              ? palette.success
                               : palette.textSecondary,
                         ),
                       ),
                       const SizedBox(width: 12),
                       Text(
                         '出金 -${CurrencyFormatter.format(row.withdrawalTotal)}',
-                        style: TextStyle(
+                        style: typo.caption.copyWith(
                           fontFamily: 'monospace',
-                          fontSize: 11,
                           fontWeight: FontWeight.w600,
                           color: row.withdrawalTotal > 0
                               ? palette.textPrimary
@@ -443,7 +428,6 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
             ),
           ),
 
-          // アコーディオン展開時：当月の普通預金入出金明細 ＋ 給与合算立替経費の内訳
           if (isExpanded) ...[
             Divider(height: 1, color: palette.border),
             Padding(
@@ -451,9 +435,8 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
               child: bankEntries.isEmpty
                   ? Text(
                       'この月の普通預金入出金はありません。',
-                      style: TextStyle(
+                      style: typo.bodySmall.copyWith(
                         color: palette.textSecondary,
-                        fontSize: 11.5,
                       ),
                     )
                   : Column(
@@ -467,7 +450,6 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
                             ? entry.creditAccount
                             : entry.debitAccount;
 
-                        // 給与合算精算仕訳（id が '-reimburse' で終わる）の場合は紐づけ経費を解決
                         final linkedExpenses = _resolveLinkedPayrollExpenses(
                           entry: entry,
                           expensesMap: expensesMap,
@@ -483,9 +465,8 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
                                 children: [
                                   Text(
                                     DateFormat('MM/dd').format(entry.date),
-                                    style: TextStyle(
+                                    style: typo.caption.copyWith(
                                       fontFamily: 'monospace',
-                                      fontSize: 11,
                                       color: palette.textSecondary,
                                     ),
                                   ),
@@ -493,28 +474,24 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
                                   Expanded(
                                     child: Text(
                                       '[$counterAcc] ${entry.description}',
-                                      style: TextStyle(
-                                        fontSize: 12,
+                                      style: typo.bodySmall.copyWith(
                                         fontWeight: FontWeight.w600,
-                                        color: palette.textPrimary,
                                       ),
                                     ),
                                   ),
                                   const SizedBox(width: 8),
                                   Text(
                                     '${isDeposit ? "+" : "-"}${CurrencyFormatter.format(amount)}',
-                                    style: TextStyle(
+                                    style: typo.bodySmall.copyWith(
                                       fontFamily: 'monospace',
-                                      fontSize: 12.5,
                                       fontWeight: FontWeight.bold,
                                       color: isDeposit
-                                          ? AppColors.successGreen
+                                          ? palette.success
                                           : palette.textPrimary,
                                     ),
                                   ),
                                 ],
                               ),
-                              // 給与合算された立替経費の明細内訳（インデント表示）
                               if (linkedExpenses.isNotEmpty) ...[
                                 const SizedBox(height: 4),
                                 Container(
@@ -526,7 +503,7 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
                                     ),
                                     borderRadius: BorderRadius.circular(8),
                                     border: Border.all(
-                                      color: AppColors.flightOrange.withValues(
+                                      color: palette.primary.withValues(
                                         alpha: 0.35,
                                       ),
                                     ),
@@ -537,10 +514,9 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
                                     children: [
                                       Text(
                                         '└ 給与合算精算された立替経費の内訳（${linkedExpenses.length}件）',
-                                        style: const TextStyle(
-                                          fontSize: 10.5,
+                                        style: typo.caption.copyWith(
                                           fontWeight: FontWeight.bold,
-                                          color: AppColors.flightOrange,
+                                          color: palette.primary,
                                         ),
                                       ),
                                       const SizedBox(height: 4),
@@ -558,9 +534,8 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
                                               Text(
                                                 DateFormat('MM/dd')
                                                     .format(exp.date),
-                                                style: TextStyle(
+                                                style: typo.caption.copyWith(
                                                   fontFamily: 'monospace',
-                                                  fontSize: 10.5,
                                                   color: palette.textSecondary,
                                                 ),
                                               ),
@@ -568,10 +543,7 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
                                               Expanded(
                                                 child: Text(
                                                   '$vendorPrefix${exp.title}（${exp.category} / ${exp.displayCode}）',
-                                                  style: TextStyle(
-                                                    fontSize: 11,
-                                                    color: palette.textPrimary,
-                                                  ),
+                                                  style: typo.caption,
                                                   overflow:
                                                       TextOverflow.ellipsis,
                                                 ),
@@ -581,11 +553,9 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
                                                 CurrencyFormatter.format(
                                                   exp.amount,
                                                 ),
-                                                style: TextStyle(
+                                                style: typo.caption.copyWith(
                                                   fontFamily: 'monospace',
-                                                  fontSize: 11,
                                                   fontWeight: FontWeight.bold,
-                                                  color: palette.textPrimary,
                                                 ),
                                               ),
                                             ],
@@ -608,7 +578,6 @@ class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
     );
   }
 
-  /// 給与の立替経費精算仕訳（${payrollId}-reimburse）から元の立替経費明細を解決
   List _resolveLinkedPayrollExpenses({
     required LedgerEntry entry,
     required Map<String, ExpenseRecord> expensesMap,

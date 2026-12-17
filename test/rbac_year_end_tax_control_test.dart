@@ -131,7 +131,7 @@ class _TestYearEndTaxNotifier extends YearEndTaxNotifier {
   }
 
   @override
-  Future<void> syncCurrentYearWithPayroll() async {}
+  Future<void> _syncCurrentYearWithPayroll() async {}
 
   @override
   void selectUser(String userId) {

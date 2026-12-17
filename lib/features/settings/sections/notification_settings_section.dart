@@ -26,7 +26,11 @@ class _NotificationSettingsSectionState
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
     final registry = ref.watch(moduleRegistryProvider);
-    final palette = AppThemePalette.of(context, settings.themeMode);
+    final palette = AppThemePalette.of(
+      context,
+      settings.themeMode,
+      colorTheme: settings.colorTheme,
+    );
 
     // 1. ModuleType定義順でDIレジストリから現在表示すべき通知ルールを収集
     final deployedDescriptors = <NotificationRuleDescriptor>[];
@@ -52,7 +56,7 @@ class _NotificationSettingsSectionState
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: BorderSide(
-          color: _isExpanded ? AppColors.flightOrange : palette.border,
+          color: _isExpanded ? palette.primary : palette.border,
           width: _isExpanded ? 1.4 : 1.0,
         ),
       ),
@@ -65,10 +69,10 @@ class _NotificationSettingsSectionState
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               child: Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.notifications_active_outlined,
                     size: 18,
-                    color: AppColors.flightOrange,
+                    color: palette.primary,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -88,16 +92,16 @@ class _NotificationSettingsSectionState
                       vertical: 2,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.flightOrange.withValues(alpha: 0.16),
+                      color: palette.primary.withValues(alpha: 0.16),
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
                       '$enabledCount / $totalCount 有効',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontFamily: 'Monospace',
                         fontSize: 10,
                         fontWeight: FontWeight.bold,
-                        color: AppColors.flightOrange,
+                        color: palette.primary,
                       ),
                     ),
                   ),

@@ -1,3 +1,6 @@
+// ==========================================
+// FILE: lib/features/sales/sales_detail_page.dart (1/7)
+// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +9,7 @@ import 'package:intl/intl.dart';
 import '../../core/constants/module_type.dart';
 import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/record_helper.dart';
@@ -17,9 +21,9 @@ import '../../core/widgets/soho_glass_app_bar.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
 import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
+import 'sales_edit_sheet.dart';
 import 'sales_model.dart';
 import 'sales_provider.dart';
-import 'sales_edit_sheet.dart';
 
 /// 💰 販売・売上管理 詳細一覧画面（1カラム / 2ペイン自動切替）
 class SalesDetailPage extends ConsumerStatefulWidget {
@@ -51,18 +55,18 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
   }
 
   InputDecoration _buildInputDecoration(
-    AppThemePalette palette, {
+    AppThemePalette palette,
+    SohoTypography typo, {
     String? labelText,
     String? hintText,
     Widget? prefixIcon,
   }) {
     return InputDecoration(
       labelText: labelText,
-      labelStyle: TextStyle(color: palette.textSecondary, fontSize: 12),
+      labelStyle: typo.bodySmall.copyWith(color: palette.textSecondary),
       hintText: hintText,
-      hintStyle: TextStyle(
+      hintStyle: typo.bodySmall.copyWith(
         color: palette.textSecondary.withValues(alpha: 0.65),
-        fontSize: 12,
       ),
       prefixIcon: prefixIcon,
       isDense: true,
@@ -79,16 +83,24 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: AppColors.flightOrange, width: 1.6),
+        borderSide: BorderSide(color: palette.primary, width: 1.6),
       ),
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/sales/sales_detail_page.dart (2/7)
+  // ==========================================
   @override
   Widget build(BuildContext context) {
     final appSettings = ref.watch(settingsProvider);
     final accSettings = ref.watch(accountingSettingsProvider);
-    final palette = AppThemePalette.of(context, appSettings.themeMode);
+    final palette = AppThemePalette.of(
+      context,
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final fiscalYear = ref.watch(selectedSalesFiscalYearProvider);
     final fiscalEndMonth = ref.watch(effectiveFiscalEndMonthProvider);
     final monthRange = ref.watch(selectedSalesMonthRangeProvider);
@@ -159,6 +171,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
 
     final masterPane = _buildMasterPane(
       palette: palette,
+      typo: typo,
       fiscalYear: fiscalYear,
       fiscalEndMonth: fiscalEndMonth,
       monthRange: monthRange,
@@ -174,6 +187,8 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
     );
     final detailPane = _buildDetailPane(
       palette: palette,
+      typo: typo,
+      fontScaleFactor: appSettings.fontScale.factor,
       record: selectedRecord,
       fiscalEndMonth: fiscalEndMonth,
       closedFiscalYears: accSettings.closedFiscalYears,
@@ -186,7 +201,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
         title: '販売・売上管理',
         actions: [
           IconButton(
-            icon: const Icon(Icons.add_rounded, color: AppColors.flightOrange),
+            icon: Icon(Icons.add_rounded, color: palette.primary),
             tooltip: '新規作成',
             onPressed: () {
               showModalBottomSheet(
@@ -209,8 +224,12 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/sales/sales_detail_page.dart (3/7)
+  // ==========================================
   Widget _buildMasterPane({
     required AppThemePalette palette,
+    required SohoTypography typo,
     required int fiscalYear,
     required int fiscalEndMonth,
     required ({int start, int end}) monthRange,
@@ -251,12 +270,12 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
         ),
         if (isFiscalYearClosed) ...[
           const SizedBox(height: 10),
-          const SohoLockBanner(
+          SohoLockBanner(
+            palette: palette,
             message: '年度末繰越済みの確定年度のため、入金・赤伝取消・削除・金額変更はロックされています。',
           ),
         ],
         const SizedBox(height: 12),
-
         _buildKpiSection(
           palette,
           confirmedSales,
@@ -265,24 +284,18 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
           withholdingTotal,
         ),
         const SizedBox(height: 14),
-
-        _buildSearchAndFilterSection(palette),
+        _buildSearchAndFilterSection(palette, typo),
         const SizedBox(height: 12),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
               '📋 販売・売上明細一覧 (${filteredRecords.length}件)',
-              style: TextStyle(
-                color: palette.textPrimary,
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-              ),
+              style: typo.bodyMedium.copyWith(fontWeight: FontWeight.bold),
             ),
           ],
         ),
         const SizedBox(height: 8),
-
         if (filteredRecords.isEmpty)
           Container(
             padding: const EdgeInsets.all(32),
@@ -294,7 +307,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
             ),
             child: Text(
               '該当する販売明細はありません',
-              style: TextStyle(color: palette.textSecondary, fontSize: 12),
+              style: typo.bodySmall.copyWith(color: palette.textSecondary),
             ),
           )
         else
@@ -303,6 +316,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
               padding: const EdgeInsets.only(bottom: 10),
               child: _buildRecordTile(
                 palette: palette,
+                typo: typo,
                 record: rec,
                 fiscalEndMonth: fiscalEndMonth,
                 closedFiscalYears: closedFiscalYears,
@@ -331,7 +345,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 palette,
                 '売上高 (当年度・発生主義)',
                 CurrencyFormatter.format(confirmedSales),
-                AppColors.flightOrange,
+                palette.primary,
               ),
             ),
             const SizedBox(width: 8),
@@ -340,7 +354,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 palette,
                 '売掛金残高 (未回収)',
                 CurrencyFormatter.format(receivable),
-                receivable > 0 ? AppColors.errorRed : palette.textPrimary,
+                receivable > 0 ? palette.critical : palette.textPrimary,
               ),
             ),
           ],
@@ -353,7 +367,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 palette,
                 '着金額 (当年度・現金主義)',
                 CurrencyFormatter.format(actualReceived),
-                AppColors.successGreen,
+                palette.success,
               ),
             ),
             const SizedBox(width: 8),
@@ -385,7 +399,10 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
     );
   }
 
-  Widget _buildSearchAndFilterSection(AppThemePalette palette) {
+  Widget _buildSearchAndFilterSection(
+    AppThemePalette palette,
+    SohoTypography typo,
+  ) {
     const statusLabels = ['見積中', '受注済', '請求待ち', '請求済', '入金完了', '取消済', '貸倒済'];
 
     return Column(
@@ -396,6 +413,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
           decoration:
               _buildInputDecoration(
                 palette,
+                typo,
                 hintText: '件名・取引先・管理コード・見積番号・メモで検索',
                 prefixIcon: const Icon(Icons.search_rounded, size: 18),
               ).copyWith(
@@ -412,25 +430,32 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                       )
                     : null,
               ),
-          style: TextStyle(fontSize: 12, color: palette.textPrimary),
+          style: typo.bodyMedium,
           onChanged: (val) => setState(() => _searchQuery = val),
         ),
-
         const SizedBox(height: 8),
         Wrap(
           spacing: 6,
           runSpacing: 6,
           children: [
             FilterChip(
-              label: const Text('すべて', style: TextStyle(fontSize: 11)),
+              label: Text(
+                'すべて',
+                style: typo.caption.copyWith(
+                  color: _selectedStatusLabelFilter == null
+                      ? palette.primary
+                      : palette.textPrimary,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
               materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
               visualDensity: VisualDensity.compact,
               selected: _selectedStatusLabelFilter == null,
-              selectedColor: AppColors.flightOrange.withValues(alpha: 0.2),
+              selectedColor: palette.primaryContainer,
               backgroundColor: palette.card,
               side: BorderSide(
                 color: _selectedStatusLabelFilter == null
-                    ? AppColors.flightOrange
+                    ? palette.primary
                     : palette.border,
               ),
               onSelected: (_) =>
@@ -439,14 +464,20 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
             ...statusLabels.map((label) {
               final isSel = _selectedStatusLabelFilter == label;
               return FilterChip(
-                label: Text(label, style: const TextStyle(fontSize: 11)),
+                label: Text(
+                  label,
+                  style: typo.caption.copyWith(
+                    color: isSel ? palette.primary : palette.textPrimary,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 visualDensity: VisualDensity.compact,
                 selected: isSel,
-                selectedColor: AppColors.flightOrange.withValues(alpha: 0.2),
+                selectedColor: palette.primaryContainer,
                 backgroundColor: palette.card,
                 side: BorderSide(
-                  color: isSel ? AppColors.flightOrange : palette.border,
+                  color: isSel ? palette.primary : palette.border,
                 ),
                 onSelected: (sel) {
                   setState(() {
@@ -461,22 +492,26 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/sales/sales_detail_page.dart (4/7)
+  // ==========================================
   Color _statusColor(AppThemePalette palette, SalesRecord record) {
     if (record.salesStatus == SalesStatus.billed) {
-      return AppColors.flightOrange;
+      return palette.warning;
     }
     if (record.salesStatus == SalesStatus.received) {
-      return AppColors.successGreen;
+      return palette.success;
     }
     if (record.salesStatus == SalesStatus.cancelled ||
         record.salesStatus == SalesStatus.badDebt) {
       return palette.textSecondary;
     }
-    return AppColors.infoBlue;
+    return palette.info;
   }
 
   Widget _buildRecordTile({
     required AppThemePalette palette,
+    required SohoTypography typo,
     required SalesRecord record,
     required int fiscalEndMonth,
     required List<int> closedFiscalYears,
@@ -513,13 +548,12 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
           onTap: () => _filterByEstimateCode(record.sourceEstimateDisplayCode!),
           child: SohoTagBadge(
             label: '親見積: ${record.sourceEstimateDisplayCode}',
-            color: AppColors.flightOrange,
+            color: palette.primary,
           ),
         ),
       );
     }
 
-    // インライン警告メッセージ判定（請求済・未入金レコードの期限超過や一部入金残高を通知）
     String? inlineWarning;
     if (record.salesStatus == SalesStatus.billed) {
       final now = DateTime.now();
@@ -568,6 +602,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
           ? null
           : _buildActionRow(
               palette: palette,
+              typo: typo,
               record: record,
               isRecordClosed: isRecordClosed,
               compact: true,
@@ -593,6 +628,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
 
   Widget _buildActionRow({
     required AppThemePalette palette,
+    required SohoTypography typo,
     required SalesRecord record,
     required bool isRecordClosed,
     required bool compact,
@@ -607,8 +643,8 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
             record.salesStatus != SalesStatus.badDebt)
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.flightOrange,
-              side: const BorderSide(color: AppColors.flightOrange),
+              foregroundColor: palette.primary,
+              side: BorderSide(color: palette.primary),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             ),
             onPressed: () {
@@ -618,8 +654,8 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                   builder: (_) => SohoDocumentPreviewPage(
                     title:
                         '${record.isEstimateRecord ? '御見積書' : '適格請求書'} (${record.displayCode})',
-                    pdfFileName: '${record.displayCode}.pdf',
-                    buildPdf: (_) => ref
+                    fileName: '${record.displayCode}.pdf',
+                    buildPdf: () => ref
                         .read(salesPdfGeneratorProvider)
                         .generateDocumentPdf(
                           record: record,
@@ -632,7 +668,10 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
             icon: const Icon(Icons.picture_as_pdf_rounded, size: 15),
             label: Text(
               record.isEstimateRecord ? '見積書PDF' : '請求書PDF',
-              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+              style: typo.caption.copyWith(
+                color: palette.primary,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ),
         OutlinedButton.icon(
@@ -655,17 +694,15 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
           ),
           label: Text(
             isRecordClosed ? '詳細閲覧' : '編集',
-            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+            style: typo.caption.copyWith(fontWeight: FontWeight.bold),
           ),
         ),
-        // _buildActionRow 内（見積レコード時の「請求作成」ボタン部分）
         if (record.isEstimateRecord &&
             record.salesStatus == SalesStatus.ordered &&
             !isRecordClosed) ...[
           const SizedBox(width: 6),
           Builder(
             builder: (context) {
-              // リスト状態の変更（子請求書の追加・削除・取消）を確実に検知して再評価
               ref.watch(salesRecordListProvider);
               final canCreate = ref
                   .read(salesRecordListProvider.notifier)
@@ -673,8 +710,8 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
 
               return ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.flightOrange,
-                  foregroundColor: Colors.white,
+                  backgroundColor: palette.primary,
+                  foregroundColor: palette.onPrimary,
                   disabledBackgroundColor: palette.border.withValues(
                     alpha: 0.4,
                   ),
@@ -711,8 +748,10 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 ),
                 label: Text(
                   canCreate ? '請求作成' : '全期間請求済',
-                  style: const TextStyle(
-                    fontSize: 11,
+                  style: typo.caption.copyWith(
+                    color: canCreate
+                        ? palette.onPrimary
+                        : palette.textSecondary,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -720,23 +759,25 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
             },
           ),
         ],
-
         if (!isRecordClosed && record.salesStatus == SalesStatus.billed)
           ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.successGreen,
+              backgroundColor: palette.success,
               foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             ),
-            onPressed: () => _showPaymentSheet(palette, record),
+            onPressed: () => _showPaymentSheet(palette, typo, record),
             icon: const Icon(Icons.monetization_on_rounded, size: 15),
-            label: const Text(
+            label: Text(
               '入金登録',
-              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+              style: typo.caption.copyWith(
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ),
         if (!isRecordClosed && record.salesStatus.isCancellable)
-          PopupMenuButton<String>(
+          PopupMenuButton(
             color: palette.card,
             icon: Icon(
               Icons.more_vert_rounded,
@@ -744,30 +785,24 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
               color: palette.textSecondary,
             ),
             onSelected: (val) {
-              if (val == 'cancel') _showRedStubSheet(palette, record);
-              if (val == 'badDebt') _showBadDebtSheet(palette, record);
+              if (val == 'cancel') _showRedStubSheet(palette, typo, record);
+              if (val == 'badDebt') _showBadDebtSheet(palette, typo, record);
               if (val == 'delete') _showDeleteConfirmDialog(record);
             },
             itemBuilder: (context) => [
               PopupMenuItem(
                 value: 'cancel',
-                child: Text(
-                  '売上取消 (赤伝)',
-                  style: TextStyle(fontSize: 12, color: palette.textPrimary),
-                ),
+                child: Text('売上取消 (赤伝)', style: typo.bodySmall),
               ),
               PopupMenuItem(
                 value: 'badDebt',
-                child: Text(
-                  '貸倒処理',
-                  style: TextStyle(fontSize: 12, color: palette.textPrimary),
-                ),
+                child: Text('貸倒処理', style: typo.bodySmall),
               ),
-              const PopupMenuItem(
+              PopupMenuItem(
                 value: 'delete',
                 child: Text(
                   '削除 (論理削除)',
-                  style: TextStyle(fontSize: 12, color: AppColors.errorRed),
+                  style: typo.bodySmall.copyWith(color: palette.critical),
                 ),
               ),
             ],
@@ -776,8 +811,13 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/sales/sales_detail_page.dart (5/7)
+  // ==========================================
   Widget _buildDetailPane({
     required AppThemePalette palette,
+    required SohoTypography typo,
+    required double fontScaleFactor,
     required SalesRecord? record,
     required int fiscalEndMonth,
     required List<int> closedFiscalYears,
@@ -786,7 +826,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
       return Center(
         child: Text(
           '左の一覧から販売・売上伝票を選択してください',
-          style: TextStyle(color: palette.textSecondary, fontSize: 13),
+          style: typo.bodyMedium.copyWith(color: palette.textSecondary),
         ),
       );
     }
@@ -820,12 +860,13 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
               if (record.sourceEstimateDisplayCode != null)
                 SohoTagBadge(
                   label: '親見積: ${record.sourceEstimateDisplayCode}',
-                  color: AppColors.infoBlue,
+                  color: palette.info,
                 ),
             ],
             actions: [
               _buildActionRow(
                 palette: palette,
+                typo: typo,
                 record: record,
                 isRecordClosed: isRecordClosed,
                 compact: false,
@@ -833,8 +874,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
             ],
           ),
           const SizedBox(height: 18),
-
-          // 請求・回収サマリーカード
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -847,22 +886,23 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
               children: [
                 Text(
                   record.isEstimateRecord ? '御見積合計金額（税込）' : 'ご請求合計金額（税込）',
-                  style: TextStyle(color: palette.textSecondary, fontSize: 12),
+                  style: typo.bodySmall.copyWith(color: palette.textSecondary),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   CurrencyFormatter.format(record.totalClaimAmount),
-                  style: const TextStyle(
+                  style: typo.titleLarge.copyWith(
                     fontFamily: 'Monospace',
-                    fontSize: 26,
+                    fontSize: 26 * fontScaleFactor,
                     fontWeight: FontWeight.bold,
-                    color: AppColors.flightOrange,
+                    color: palette.primary,
                   ),
                 ),
                 Divider(height: 24, color: palette.border),
                 if (record.estimateDate != null) ...[
                   _buildDetailRow(
                     palette,
+                    typo,
                     '見積発行日',
                     DateFormat('yyyy年MM月dd日').format(record.estimateDate!),
                   ),
@@ -871,6 +911,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 if (record.invoiceDate != null) ...[
                   _buildDetailRow(
                     palette,
+                    typo,
                     '請求発行日',
                     DateFormat('yyyy年MM月dd日').format(record.invoiceDate!),
                   ),
@@ -879,6 +920,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 if (record.expectedPayDate != null) ...[
                   _buildDetailRow(
                     palette,
+                    typo,
                     'お支払期限',
                     DateFormat('yyyy年MM月dd日').format(record.expectedPayDate!),
                   ),
@@ -886,32 +928,33 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 ],
                 _buildDetailRow(
                   palette,
+                  typo,
                   '源泉徴収税額',
                   CurrencyFormatter.format(record.withholdingTaxAmount),
                 ),
                 const SizedBox(height: 8),
                 _buildDetailRow(
                   palette,
+                  typo,
                   '入金済累計額',
                   CurrencyFormatter.format(record.actualReceivedAmount),
-                  valueColor: AppColors.successGreen,
+                  valueColor: palette.success,
                 ),
                 if (record.salesStatus == SalesStatus.billed) ...[
                   const SizedBox(height: 8),
                   _buildDetailRow(
                     palette,
+                    typo,
                     '未回収 売掛金残高',
                     CurrencyFormatter.format(record.remainingReceivableBalance),
                     valueColor: record.remainingReceivableBalance > 0
-                        ? AppColors.flightOrange
-                        : AppColors.successGreen,
+                        ? palette.warning
+                        : palette.success,
                   ),
                 ],
               ],
             ),
           ),
-
-          // 明細行リスト
           if (record.items.isNotEmpty) ...[
             const SizedBox(height: 14),
             Container(
@@ -926,9 +969,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 children: [
                   Text(
                     '品目明細 (${record.items.length}行)',
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 13,
+                    style: typo.bodyMedium.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -944,17 +985,14 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                               children: [
                                 Text(
                                   item.itemName,
-                                  style: TextStyle(
-                                    color: palette.textPrimary,
-                                    fontSize: 12.5,
+                                  style: typo.bodySmall.copyWith(
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
                                 Text(
                                   '${item.quantity} ${item.unit} × ${CurrencyFormatter.format(item.unitPrice)} (${item.taxCategory.label})',
-                                  style: TextStyle(
+                                  style: typo.caption.copyWith(
                                     color: palette.textSecondary,
-                                    fontSize: 11,
                                     fontFamily: 'Monospace',
                                   ),
                                 ),
@@ -963,9 +1001,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                           ),
                           Text(
                             CurrencyFormatter.format(item.lineAmount),
-                            style: TextStyle(
-                              color: palette.textPrimary,
-                              fontSize: 13,
+                            style: typo.bodyMedium.copyWith(
                               fontWeight: FontWeight.bold,
                               fontFamily: 'Monospace',
                             ),
@@ -978,16 +1014,15 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
               ),
             ),
           ],
-          // 見積レコードの場合：紐づく子請求書一覧 ＆ 契約消化サマリー
           if (record.isEstimateRecord) ...[
             const SizedBox(height: 14),
             _buildLinkedInvoicesCard(
               palette: palette,
+              typo: typo,
               estimate: record,
               isTwoPane: true,
             ),
           ],
-          // 入金消込履歴
           if (record.paymentHistory.isNotEmpty) ...[
             const SizedBox(height: 14),
             Container(
@@ -1000,11 +1035,10 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                  Text(
                     '✅ 入金消込履歴',
-                    style: TextStyle(
-                      color: AppColors.successGreen,
-                      fontSize: 13,
+                    style: typo.bodyMedium.copyWith(
+                      color: palette.success,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -1017,17 +1051,14 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                         children: [
                           Text(
                             DateFormat('yyyy/MM/dd').format(p.paidDate),
-                            style: TextStyle(
+                            style: typo.bodySmall.copyWith(
                               color: palette.textSecondary,
-                              fontSize: 12,
                               fontFamily: 'Monospace',
                             ),
                           ),
                           Text(
                             '着金 ${CurrencyFormatter.format(p.receivedAmount)} (手数料 ${CurrencyFormatter.format(p.transferFee)})',
-                            style: TextStyle(
-                              color: palette.textPrimary,
-                              fontSize: 12,
+                            style: typo.bodySmall.copyWith(
                               fontFamily: 'Monospace',
                               fontWeight: FontWeight.bold,
                             ),
@@ -1040,7 +1071,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
               ),
             ),
           ],
-
           if (record.memo != null && record.memo!.trim().isNotEmpty) ...[
             const SizedBox(height: 14),
             Container(
@@ -1055,20 +1085,15 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 children: [
                   Text(
                     '備考・特記事項',
-                    style: TextStyle(
+                    style: typo.caption.copyWith(
                       color: palette.textSecondary,
-                      fontSize: 11,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   const SizedBox(height: 6),
                   Text(
                     record.memo!,
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 13,
-                      height: 1.4,
-                    ),
+                    style: typo.bodyMedium.copyWith(height: 1.4),
                   ),
                 ],
               ),
@@ -1079,8 +1104,12 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/sales/sales_detail_page.dart (6/7)
+  // ==========================================
   Widget _buildDetailRow(
     AppThemePalette palette,
+    SohoTypography typo,
     String label,
     String value, {
     Color? valueColor,
@@ -1090,13 +1119,12 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
       children: [
         Text(
           label,
-          style: TextStyle(color: palette.textSecondary, fontSize: 12),
+          style: typo.bodySmall.copyWith(color: palette.textSecondary),
         ),
         Text(
           value,
-          style: TextStyle(
+          style: typo.bodyMedium.copyWith(
             color: valueColor ?? palette.textPrimary,
-            fontSize: 13,
             fontWeight: FontWeight.bold,
             fontFamily: 'Monospace',
           ),
@@ -1105,7 +1133,11 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
     );
   }
 
-  void _showPaymentSheet(AppThemePalette palette, SalesRecord record) {
+  void _showPaymentSheet(
+    AppThemePalette palette,
+    SohoTypography typo,
+    SalesRecord record,
+  ) {
     final appSettings = ref.read(settingsProvider);
     final accSettings = ref.read(accountingSettingsProvider);
     final remaining = record.remainingReceivableBalance;
@@ -1139,19 +1171,15 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
               children: [
                 Text(
                   '💰 入金登録・消込 (${record.displayCode})',
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: typo.titleMedium,
                 ),
                 const SizedBox(height: 8),
                 Text(
                   '請求残高: ${CurrencyFormatter.format(remaining)}',
-                  style: const TextStyle(
+                  style: typo.bodyMedium.copyWith(
                     fontFamily: 'Monospace',
                     fontWeight: FontWeight.bold,
-                    color: AppColors.flightOrange,
+                    color: palette.primary,
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -1176,18 +1204,17 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                   icon: const Icon(Icons.calendar_today_rounded, size: 15),
                   label: Text(
                     '着金日: ${DateFormat('yyyy/MM/dd').format(paidDate)}',
+                    style: typo.bodySmall,
                   ),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: receivedController,
                   keyboardType: TextInputType.number,
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontFamily: 'Monospace',
-                  ),
+                  style: typo.bodyMedium.copyWith(fontFamily: 'Monospace'),
                   decoration: _buildInputDecoration(
                     palette,
+                    typo,
                     labelText: '口座着金額 (円)',
                   ),
                   onChanged: (_) => setSheetState(() {}),
@@ -1196,12 +1223,10 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 TextField(
                   controller: feeController,
                   keyboardType: TextInputType.number,
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontFamily: 'Monospace',
-                  ),
+                  style: typo.bodyMedium.copyWith(fontFamily: 'Monospace'),
                   decoration: _buildInputDecoration(
                     palette,
+                    typo,
                     labelText: '差引振込手数料 (円)',
                   ),
                   onChanged: (_) => setSheetState(() {}),
@@ -1210,12 +1235,10 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 TextField(
                   controller: withholdingController,
                   keyboardType: TextInputType.number,
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontFamily: 'Monospace',
-                  ),
+                  style: typo.bodyMedium.copyWith(fontFamily: 'Monospace'),
                   decoration: _buildInputDecoration(
                     palette,
+                    typo,
                     labelText: '源泉徴収天引き額 (円)',
                   ),
                   onChanged: (_) => setSheetState(() {}),
@@ -1224,12 +1247,10 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 TextField(
                   controller: discountController,
                   keyboardType: TextInputType.number,
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontFamily: 'Monospace',
-                  ),
+                  style: typo.bodyMedium.copyWith(fontFamily: 'Monospace'),
                   decoration: _buildInputDecoration(
                     palette,
+                    typo,
                     labelText: '値引き・調整額 (円)',
                   ),
                   onChanged: (_) => setSheetState(() {}),
@@ -1239,28 +1260,21 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                   children: [
                     Checkbox(
                       value: markAsReceived,
-                      activeColor: AppColors.flightOrange,
+                      activeColor: palette.primary,
                       onChanged: (val) {
                         setSheetState(() => markAsReceived = val ?? true);
                       },
                     ),
-                    Text(
-                      '入金完了 (received) にする',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: palette.textPrimary,
-                      ),
-                    ),
+                    Text('入金完了 (received) にする', style: typo.bodySmall),
                   ],
                 ),
                 if (isExceeded)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 6),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
                     child: Text(
                       '⚠️ 消込合計額が請求残高を超過しています',
-                      style: TextStyle(
-                        color: AppColors.errorRed,
-                        fontSize: 11,
+                      style: typo.caption.copyWith(
+                        color: palette.critical,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -1273,13 +1287,15 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                       onPressed: () => Navigator.pop(sheetCtx),
                       child: Text(
                         'キャンセル',
-                        style: TextStyle(color: palette.textSecondary),
+                        style: typo.bodySmall.copyWith(
+                          color: palette.textSecondary,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
                     ElevatedButton(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.successGreen,
+                        backgroundColor: palette.success,
                         foregroundColor: Colors.white,
                       ),
                       onPressed: isExceeded
@@ -1295,9 +1311,11 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                                   );
                               if (isClosedPaidDate) {
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('確定済みの過年度着金日では入金消込できません'),
-                                    backgroundColor: AppColors.errorRed,
+                                  SnackBar(
+                                    content: const Text(
+                                      '確定済みの過年度着金日では入金消込できません',
+                                    ),
+                                    backgroundColor: palette.critical,
                                   ),
                                 );
                                 return;
@@ -1319,7 +1337,13 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                                   );
                               if (sheetCtx.mounted) Navigator.pop(sheetCtx);
                             },
-                      child: const Text('消込確定'),
+                      child: Text(
+                        '消込確定',
+                        style: typo.bodySmall.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -1331,9 +1355,12 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
     );
   }
 
-  /// 見積レコードに紐づく請求書一覧（作成済月・請求合計・残契約額）サマリーカード
+  // ==========================================
+  // FILE: lib/features/sales/sales_detail_page.dart (7/7)
+  // ==========================================
   Widget _buildLinkedInvoicesCard({
     required AppThemePalette palette,
+    required SohoTypography typo,
     required SalesRecord estimate,
     required bool isTwoPane,
   }) {
@@ -1350,7 +1377,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
             return keyA.compareTo(keyB);
           });
 
-    // 有効な請求書（取消済以外）の合計額
     final validInvoices = linkedInvoices
         .where((r) => r.salesStatus != SalesStatus.cancelled)
         .toList();
@@ -1359,7 +1385,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
       (sum, r) => sum + r.totalClaimAmount,
     );
 
-    // 契約月数の算出（開始日〜終了日がある場合は月数 × 単月見積額を総契約額とする）
     int contractMonths = 1;
     if (estimate.contractStartDate != null &&
         estimate.contractEndDate != null) {
@@ -1384,41 +1409,39 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.receipt_long_rounded,
                 size: 16,
-                color: AppColors.flightOrange,
+                color: palette.primary,
               ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   '紐づく請求書一覧 (${validInvoices.length} / $contractMonths件)',
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: typo.bodyMedium.copyWith(fontWeight: FontWeight.bold),
                 ),
               ),
               if (isTwoPane)
                 TextButton.icon(
                   style: TextButton.styleFrom(
-                    foregroundColor: AppColors.flightOrange,
+                    foregroundColor: palette.primary,
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     minimumSize: const Size(0, 28),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                   onPressed: () => _filterByEstimateCode(estimate.displayCode),
                   icon: const Icon(Icons.filter_list_rounded, size: 14),
-                  label: const Text(
+                  label: Text(
                     '一覧で絞り込む',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                    style: typo.caption.copyWith(
+                      color: palette.primary,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
             ],
           ),
           const SizedBox(height: 10),
-          // 請求合計 ＆ 残契約額 サマリーボックス
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
@@ -1431,6 +1454,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 if (contractMonths > 1) ...[
                   _buildDetailRow(
                     palette,
+                    typo,
                     '契約予定総額 ($contractMonthsヶ月分)',
                     CurrencyFormatter.format(expectedTotalContract),
                   ),
@@ -1438,17 +1462,19 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 ],
                 _buildDetailRow(
                   palette,
+                  typo,
                   '請求済合計 (有効${validInvoices.length}件)',
                   CurrencyFormatter.format(totalBilledAmount),
-                  valueColor: AppColors.successGreen,
+                  valueColor: palette.success,
                 ),
                 const SizedBox(height: 6),
                 _buildDetailRow(
                   palette,
+                  typo,
                   '未請求 残契約額',
                   CurrencyFormatter.format(remainingContractAmount),
                   valueColor: remainingContractAmount > 0
-                      ? AppColors.flightOrange
+                      ? palette.primary
                       : palette.textSecondary,
                 ),
               ],
@@ -1460,7 +1486,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text(
                 'この見積から作成された請求書はまだありません',
-                style: TextStyle(color: palette.textSecondary, fontSize: 11.5),
+                style: typo.bodySmall.copyWith(color: palette.textSecondary),
               ),
             )
           else
@@ -1495,9 +1521,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                               children: [
                                 Text(
                                   monthLabel,
-                                  style: TextStyle(
-                                    color: palette.textPrimary,
-                                    fontSize: 12,
+                                  style: typo.bodySmall.copyWith(
                                     fontWeight: FontWeight.bold,
                                     fontFamily: 'Monospace',
                                   ),
@@ -1505,9 +1529,8 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                                 const SizedBox(width: 8),
                                 Text(
                                   inv.displayCode,
-                                  style: TextStyle(
+                                  style: typo.caption.copyWith(
                                     color: palette.textSecondary,
-                                    fontSize: 10.5,
                                     fontFamily: 'Monospace',
                                   ),
                                 ),
@@ -1516,9 +1539,8 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                             const SizedBox(height: 2),
                             Text(
                               invDateStr,
-                              style: TextStyle(
+                              style: typo.caption.copyWith(
                                 color: palette.textSecondary,
-                                fontSize: 11,
                               ),
                             ),
                           ],
@@ -1531,11 +1553,10 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                       const SizedBox(width: 10),
                       Text(
                         CurrencyFormatter.format(inv.totalClaimAmount),
-                        style: TextStyle(
+                        style: typo.bodyMedium.copyWith(
                           color: inv.salesStatus == SalesStatus.cancelled
                               ? palette.textSecondary
                               : palette.textPrimary,
-                          fontSize: 12.5,
                           fontWeight: FontWeight.bold,
                           fontFamily: 'Monospace',
                           decoration: inv.salesStatus == SalesStatus.cancelled
@@ -1561,7 +1582,11 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
     );
   }
 
-  void _showRedStubSheet(AppThemePalette palette, SalesRecord record) {
+  void _showRedStubSheet(
+    AppThemePalette palette,
+    SohoTypography typo,
+    SalesRecord record,
+  ) {
     final appSettings = ref.read(settingsProvider);
     final accSettings = ref.read(accountingSettingsProvider);
     final reasonController = TextEditingController();
@@ -1578,20 +1603,12 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  '売上取消 (赤伝反対仕訳起票)',
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+                Text('売上取消 (赤伝反対仕訳起票)', style: typo.titleMedium),
                 const SizedBox(height: 6),
                 Text(
                   '対象管理コード: ${record.displayCode}',
-                  style: TextStyle(
+                  style: typo.caption.copyWith(
                     fontFamily: 'Monospace',
-                    fontSize: 11,
                     color: palette.textSecondary,
                   ),
                 ),
@@ -1617,14 +1634,16 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                   icon: const Icon(Icons.calendar_today_rounded, size: 15),
                   label: Text(
                     '赤伝計上日: ${DateFormat('yyyy/MM/dd').format(cancelledAt)}',
+                    style: typo.bodySmall,
                   ),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: reasonController,
-                  style: TextStyle(color: palette.textPrimary, fontSize: 13),
+                  style: typo.bodyMedium,
                   decoration: _buildInputDecoration(
                     palette,
+                    typo,
                     labelText: '取消理由 (必須)',
                     hintText: '例: 契約内容変更のため赤伝処理',
                   ),
@@ -1637,14 +1656,16 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                       onPressed: () => Navigator.pop(sheetCtx),
                       child: Text(
                         'キャンセル',
-                        style: TextStyle(color: palette.textSecondary),
+                        style: typo.bodySmall.copyWith(
+                          color: palette.textSecondary,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
                     ElevatedButton(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.flightOrange,
-                        foregroundColor: Colors.white,
+                        backgroundColor: palette.primary,
+                        foregroundColor: palette.onPrimary,
                       ),
                       onPressed: () async {
                         if (reasonController.text.trim().isEmpty) return;
@@ -1657,7 +1678,13 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                             );
                         if (sheetCtx.mounted) Navigator.pop(sheetCtx);
                       },
-                      child: const Text('赤伝を発行'),
+                      child: Text(
+                        '赤伝を発行',
+                        style: typo.bodySmall.copyWith(
+                          color: palette.onPrimary,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -1669,7 +1696,11 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
     );
   }
 
-  void _showBadDebtSheet(AppThemePalette palette, SalesRecord record) {
+  void _showBadDebtSheet(
+    AppThemePalette palette,
+    SohoTypography typo,
+    SalesRecord record,
+  ) {
     final reasonController = TextEditingController();
     showSohoAdaptiveSheet(
       context: context,
@@ -1680,19 +1711,16 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              '貸倒処理 (${record.displayCode})',
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
-                color: palette.textPrimary,
-              ),
-            ),
+            Text('貸倒処理 (${record.displayCode})', style: typo.titleMedium),
             const SizedBox(height: 12),
             TextField(
               controller: reasonController,
-              style: TextStyle(color: palette.textPrimary, fontSize: 13),
-              decoration: _buildInputDecoration(palette, labelText: '貸倒理由'),
+              style: typo.bodyMedium,
+              decoration: _buildInputDecoration(
+                palette,
+                typo,
+                labelText: '貸倒理由',
+              ),
             ),
             const SizedBox(height: 16),
             Row(
@@ -1702,13 +1730,15 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                   onPressed: () => Navigator.pop(sheetCtx),
                   child: Text(
                     'キャンセル',
-                    style: TextStyle(color: palette.textSecondary),
+                    style: typo.bodySmall.copyWith(
+                      color: palette.textSecondary,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.errorRed,
+                    backgroundColor: palette.critical,
                     foregroundColor: Colors.white,
                   ),
                   onPressed: () async {
@@ -1717,7 +1747,13 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                         .markBadDebt(record.id, reasonController.text.trim());
                     if (sheetCtx.mounted) Navigator.pop(sheetCtx);
                   },
-                  child: const Text('貸倒処理を実行'),
+                  child: Text(
+                    '貸倒処理を実行',
+                    style: typo.bodySmall.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ),
               ],
             ),

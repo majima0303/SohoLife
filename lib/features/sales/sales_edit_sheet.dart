@@ -1,3 +1,6 @@
+// ==========================================
+// FILE: lib/features/sales/sales_quick_sheet.dart (1/2)
+// ==========================================
 import 'dart:ui';
 
 import 'package:flutter/cupertino.dart';
@@ -7,6 +10,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/record_helper.dart';
@@ -202,9 +206,13 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
   /// ⚠️ 請求済（billed）明細を訂正保存する際の確認ダイアログ（第2版作成）
   Future<({bool confirmed, String reason})?>
   _showRevisionConfirmDialog() async {
-    final palette = AppThemePalette.fromMode(
-      ref.read(settingsProvider.select((s) => s.themeMode)),
+    final appSettings = ref.read(settingsProvider);
+    final palette = AppThemePalette.of(
+      context,
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
     );
+    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final nextVersion = (_currentEditRecord?.auditLogs.length ?? 0) + 2;
     final reasonController = TextEditingController();
 
@@ -215,20 +223,12 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
           children: [
-            const Icon(
-              Icons.warning_amber_rounded,
-              color: AppColors.flightOrange,
-              size: 22,
-            ),
+            Icon(Icons.warning_amber_rounded, color: palette.primary, size: 22),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
                 '請求済の明細を訂正しますか？',
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontSize: 14,
-                  fontWeight: FontWeight.bold,
-                ),
+                style: typo.bodyMedium.copyWith(fontWeight: FontWeight.bold),
               ),
             ),
           ],
@@ -240,9 +240,8 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
             Text(
               'この請求書はすでに発行（請求済）されています。\n'
               '変更を保存すると、現在の内容は「第${nextVersion - 1}版」として監査履歴（電帳法ログ）に凍結保存され、新しい内容が「第$nextVersion版（訂正版）」として記録されます。',
-              style: TextStyle(
+              style: typo.bodySmall.copyWith(
                 color: palette.textSecondary,
-                fontSize: 12,
                 height: 1.5,
               ),
             ),
@@ -251,13 +250,16 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
               controller: reasonController,
               decoration: InputDecoration(
                 labelText: '訂正理由（任意）',
+                labelStyle: typo.bodySmall.copyWith(
+                  color: palette.textSecondary,
+                ),
                 hintText: '例: 先方依頼により請求日・対象期間を修正',
                 isDense: true,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
                 ),
               ),
-              style: TextStyle(fontSize: 12, color: palette.textPrimary),
+              style: typo.bodySmall,
             ),
           ],
         ),
@@ -267,19 +269,25 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                 Navigator.pop(context, (confirmed: false, reason: '')),
             child: Text(
               'キャンセル',
-              style: TextStyle(color: palette.textSecondary),
+              style: typo.bodySmall.copyWith(color: palette.textSecondary),
             ),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.flightOrange,
-              foregroundColor: Colors.white,
+              backgroundColor: palette.primary,
+              foregroundColor: palette.onPrimary,
             ),
             onPressed: () => Navigator.pop(context, (
               confirmed: true,
               reason: reasonController.text.trim(),
             )),
-            child: Text('第$nextVersion版として保存'),
+            child: Text(
+              '第$nextVersion版として保存',
+              style: typo.bodySmall.copyWith(
+                color: palette.onPrimary,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
           ),
         ],
       ),
@@ -288,12 +296,18 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
 
   /// 現在のフォーム入力値から SalesRecord を組み立てて保存する共通処理
   Future<SalesRecord?> _persistCurrentForm() async {
+    final appSettings = ref.read(settingsProvider);
+    final palette = AppThemePalette.of(
+      context,
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
+    );
     if (!(_formKey.currentState?.validate() ?? false)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('必須項目（件名・宛名など）を入力してください'),
-            backgroundColor: AppColors.errorRed,
+          SnackBar(
+            content: const Text('必須項目（件名・宛名など）を入力してください'),
+            backgroundColor: palette.critical,
           ),
         );
       }
@@ -304,27 +318,23 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
           .showSnackBar(const SnackBar(content: Text('明細行を1件以上入力してください')));
       return null;
     }
-
     final targetCheckDate = _invoiceDate ?? _estimateDate ?? DateTime.now();
     if (_isDateClosed(targetCheckDate)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('確定済みの過年度日付では登録・更新できません'),
-          backgroundColor: AppColors.errorRed,
+        SnackBar(
+          content: const Text('確定済みの過年度日付では登録・更新できません'),
+          backgroundColor: palette.critical,
         ),
       );
       return null;
     }
-
     String? auditReason;
     final isExistingEdit = _currentEditRecord != null && !_isNewFromEstimate;
-
     if (isExistingEdit && _currentEditRecord!.salesStatus.hasAccountingEntry) {
       final res = await _showRevisionConfirmDialog();
       if (res == null || !res.confirmed) return null;
       auditReason = res.reason;
     }
-
     try {
       final settings = ref.read(salesSettingsProvider);
       final subtotal = SalesCalculator.calculateSubtotalAmount(
@@ -332,7 +342,6 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
         _taxMode,
       );
       final tax = SalesCalculator.calculateTaxAmount(_items, _taxMode);
-
       ClientPreset? matchedPreset;
       for (final c in settings.clientPresets) {
         if (c.id == _selectedClientId) {
@@ -340,7 +349,6 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
           break;
         }
       }
-
       final withholding = SalesCalculator.calculateWithholdingTax(
         _items,
         _taxMode,
@@ -348,15 +356,12 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
       );
       final totalClaim = subtotal + tax - withholding;
       final now = DateTime.now();
-
       DateTime? finalInvoiceDate = _invoiceDate;
       if (_selectedStatus == SalesStatus.billed && finalInvoiceDate == null) {
         finalInvoiceDate = now;
       }
-
       final targetDate = finalInvoiceDate ?? _estimateDate ?? now;
       final monthKey = DateFormat('yyyy-MM').format(targetDate);
-
       String displayCode;
       if (_currentEditRecord != null && !_isNewFromEstimate) {
         displayCode = _currentEditRecord!.displayCode;
@@ -381,7 +386,6 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
           sequenceNumber: nextSeq,
         );
       }
-
       final clientSnapshot = ClientSnapshot(
         clientId: _selectedClientId,
         clientName: _clientNameController.text.trim(),
@@ -394,8 +398,6 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
         address: _addressController.text.trim(),
         email: _emailController.text.trim(),
       );
-
-      final appSettings = ref.read(settingsProvider);
       final latestIssuerSnapshot = IssuerSnapshot(
         companyName: appSettings.companyName,
         postalCode: appSettings.postalCode,
@@ -405,7 +407,6 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
         bankAccountInfo: appSettings.bankAccountInfo,
         companySealId: appSettings.companySealId,
       );
-
       final existing = _currentEditRecord;
       final record = SalesRecord(
         id: existing?.id ?? RecordHelper.generateRecordId('sal'),
@@ -452,11 +453,9 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
             ? null
             : _memoController.text.trim(),
       );
-
       await ref
           .read(salesRecordListProvider.notifier)
           .saveRecord(record, auditReason: auditReason);
-
       final updatedList = ref.read(salesRecordListProvider);
       final savedRecord = updatedList.firstWhere(
         (r) => r.id == record.id,
@@ -470,7 +469,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('保存中にエラーが発生しました: $e'),
-            backgroundColor: AppColors.errorRed,
+            backgroundColor: palette.critical,
           ),
         );
       }
@@ -479,10 +478,9 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
   }
 
   /// 保存処理（copyNext=true の場合は保存後に翌月シフト複製し、シートを閉じずに新データへ切替）
-  Future<void> _saveRecord({bool copyNext = false}) async {
+  Future _saveRecord({bool copyNext = false}) async {
     final savedRecord = await _persistCurrentForm();
     if (savedRecord == null || !mounted) return;
-
     if (copyNext) {
       final isEst = savedRecord.isEstimateRecord;
       final duplicated = await ref
@@ -509,34 +507,29 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
   }
 
   /// ヘッダー「複製して新規作成」ボタン押下時：編集内容を保存した上で翌月シフトデータへ切り替え
-  Future<void> _saveAndSwitchToNextMonthDuplicate() async {
+  Future _saveAndSwitchToNextMonthDuplicate() async {
     final rec = _currentEditRecord;
     if (rec == null) return;
-
     final isLocked =
         _isDateClosed(_invoiceDate ?? _estimateDate ?? DateTime.now()) ||
         _selectedStatus == SalesStatus.cancelled ||
         _selectedStatus == SalesStatus.badDebt;
-
     SalesRecord baseRecord = rec;
     if (!isLocked) {
       final saved = await _persistCurrentForm();
       if (saved == null || !mounted) return;
       baseRecord = saved;
     }
-
     final isEst = baseRecord.isEstimateRecord;
     final duplicated = await ref
         .read(salesRecordListProvider.notifier)
         .duplicateRecord(baseRecord, isEstimateCopy: isEst);
-
     if (!mounted) return;
     setState(() {
       _currentEditRecord = duplicated;
       _isNewFromEstimate = false;
       _applyRecordToForm(duplicated);
     });
-
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -548,10 +541,9 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
     );
   }
 
-  Future<void> _showDeleteConfirmDialog() async {
+  Future _showDeleteConfirmDialog() async {
     final rec = _currentEditRecord;
     if (rec == null) return;
-
     final confirmed = await SohoConfirmDeleteDialog.show(
       context,
       title: '販売・売上明細の削除',
@@ -564,11 +556,18 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
     }
   }
 
+  // ==========================================
+  // FILE: lib/features/sales/sales_quick_sheet.dart (2/2)
+  // ==========================================
   @override
   Widget build(BuildContext context) {
-    final palette = AppThemePalette.fromMode(
-      ref.watch(settingsProvider.select((s) => s.themeMode)),
+    final appSettings = ref.watch(settingsProvider);
+    final palette = AppThemePalette.of(
+      context,
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
     );
+    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final settings = ref.watch(salesSettingsProvider);
 
     final isExistingEdit = _currentEditRecord != null && !_isNewFromEstimate;
@@ -636,9 +635,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                               : isExistingEdit
                               ? '💰 販売・明細編集 (${_currentEditRecord!.displayCode})'
                               : '💰 見積・売上新規登録',
-                          style: TextStyle(
-                            color: palette.textPrimary,
-                            fontSize: 15,
+                          style: typo.titleMedium.copyWith(
                             fontWeight: FontWeight.bold,
                             fontFamily: 'Monospace',
                           ),
@@ -649,9 +646,9 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                         children: [
                           if (isExistingEdit) ...[
                             IconButton(
-                              icon: const Icon(
+                              icon: Icon(
                                 Icons.picture_as_pdf_rounded,
-                                color: AppColors.flightOrange,
+                                color: palette.primary,
                                 size: 20,
                               ),
                               tooltip: '帳票PDFプレビュー',
@@ -662,11 +659,11 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                                     : '適格請求書';
                                 Navigator.push(
                                   context,
-                                  CupertinoPageRoute(
+                                  CupertinoPageRoute<void>(
                                     builder: (_) => SohoDocumentPreviewPage(
                                       title: '$docTitle (${rec.displayCode})',
-                                      pdfFileName: '${rec.displayCode}.pdf',
-                                      buildPdf: (_) => ref
+                                      fileName: '${rec.displayCode}.pdf',
+                                      buildPdf: () => ref
                                           .read(salesPdfGeneratorProvider)
                                           .generateDocumentPdf(
                                             record: rec,
@@ -680,9 +677,9 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                               },
                             ),
                             IconButton(
-                              icon: const Icon(
+                              icon: Icon(
                                 Icons.copy_rounded,
-                                color: AppColors.flightOrange,
+                                color: palette.primary,
                                 size: 20,
                               ),
                               tooltip: '編集内容を保存して翌月分を連続作成',
@@ -700,10 +697,11 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                       ),
                     ],
                   ),
-                  const Divider(),
+                  Divider(color: palette.border),
                   const SizedBox(height: 8),
                   if (isClosedYear) ...[
-                    const SohoLockBanner(
+                    SohoLockBanner(
+                      palette: palette,
                       message: '年度末繰越済みの過年度日付のため、編集・登録・削除はできません（PDF閲覧・複製のみ可）。',
                     ),
                     const SizedBox(height: 12),
@@ -712,17 +710,17 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                       margin: const EdgeInsets.only(bottom: 12),
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: AppColors.successGreen.withValues(alpha: 0.12),
+                        color: palette.success.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                          color: AppColors.successGreen.withValues(alpha: 0.4),
+                          color: palette.success.withValues(alpha: 0.4),
                         ),
                       ),
                       child: Row(
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.verified_user_outlined,
-                            color: AppColors.successGreen,
+                            color: palette.success,
                             size: 16,
                           ),
                           const SizedBox(width: 8),
@@ -731,9 +729,8 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                               _selectedStatus == SalesStatus.received
                                   ? '入金完了済のため金額・請求日・明細行はロックされています（契約期間のみ修正可）。金額を変更する場合は詳細画面から赤伝取消を行ってください。'
                                   : '${_selectedStatus.label}のため閲覧専用モードです。',
-                              style: TextStyle(
+                              style: typo.caption.copyWith(
                                 color: palette.textPrimary,
-                                fontSize: 11,
                                 height: 1.4,
                               ),
                             ),
@@ -746,26 +743,25 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                       margin: const EdgeInsets.only(bottom: 12),
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: AppColors.flightOrange.withValues(alpha: 0.1),
+                        color: palette.primary.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                          color: AppColors.flightOrange.withValues(alpha: 0.4),
+                          color: palette.primary.withValues(alpha: 0.4),
                         ),
                       ),
                       child: Row(
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.lock_outline_rounded,
-                            color: AppColors.flightOrange,
+                            color: palette.primary,
                             size: 16,
                           ),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
                               '親見積 (${_currentEditRecord!.sourceEstimateDisplayCode}) に紐づけ中：取引先・件名は固定されています',
-                              style: const TextStyle(
-                                color: AppColors.flightOrange,
-                                fontSize: 11,
+                              style: typo.caption.copyWith(
+                                color: palette.primary,
                                 fontWeight: FontWeight.bold,
                                 fontFamily: 'Monospace',
                               ),
@@ -777,11 +773,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
 
                   Text(
                     'ステータス選択',
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: typo.bodySmall.copyWith(fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 6),
                   if (isPostPaymentLocked)
@@ -798,39 +790,37 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                       ),
                       child: Text(
                         '現在のステータス: ${_selectedStatus.label}（変更不可）',
-                        style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 12,
+                        style: typo.bodySmall.copyWith(
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                     )
                   else
-                    CupertinoSlidingSegmentedControl<SalesStatus>(
+                    CupertinoSlidingSegmentedControl(
                       groupValue: _selectedStatus,
                       children: hasParentEstimate
-                          ? const {
+                          ? {
                               SalesStatus.ordered: Text(
                                 '請求待ち',
-                                style: TextStyle(fontSize: 11),
+                                style: typo.caption,
                               ),
                               SalesStatus.billed: Text(
                                 '請求済',
-                                style: TextStyle(fontSize: 11),
+                                style: typo.caption,
                               ),
                             }
-                          : const {
+                          : {
                               SalesStatus.estimated: Text(
                                 '見積中',
-                                style: TextStyle(fontSize: 11),
+                                style: typo.caption,
                               ),
                               SalesStatus.ordered: Text(
                                 '受注/請求待ち',
-                                style: TextStyle(fontSize: 11),
+                                style: typo.caption,
                               ),
                               SalesStatus.billed: Text(
                                 '請求済',
-                                style: TextStyle(fontSize: 11),
+                                style: typo.caption,
                               ),
                             },
                       onValueChanged: (val) {
@@ -854,7 +844,9 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                           ? '件名・案件名 (親見積より固定)'
                           : '件名・案件名',
                       hintText: '例: Webシステム開発 月次保守費用',
-                      labelStyle: TextStyle(color: palette.textSecondary),
+                      labelStyle: typo.bodySmall.copyWith(
+                        color: palette.textSecondary,
+                      ),
                       filled: true,
                       fillColor: (hasParentEstimate || isPostPaymentLocked)
                           ? palette.background.withValues(alpha: 0.4)
@@ -863,11 +855,10 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                         borderRadius: BorderRadius.circular(10),
                       ),
                     ),
-                    style: TextStyle(
+                    style: typo.bodyMedium.copyWith(
                       color: (hasParentEstimate || isPostPaymentLocked)
                           ? palette.textSecondary
                           : palette.textPrimary,
-                      fontSize: 13,
                     ),
                     validator: (val) => val == null || val.trim().isEmpty
                         ? '件名を入力してください'
@@ -879,9 +870,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                     children: [
                       Text(
                         hasParentEstimate ? '取引先 (親見積より固定)' : '取引先 (Client)',
-                        style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 12,
+                        style: typo.bodySmall.copyWith(
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -894,10 +883,16 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                               _applyClientPreset(matchedPreset);
                             }
                           },
-                          icon: const Icon(Icons.refresh_rounded, size: 14),
-                          label: const Text(
+                          icon: Icon(
+                            Icons.refresh_rounded,
+                            size: 14,
+                            color: palette.primary,
+                          ),
+                          label: Text(
                             'マスタの最新を反映',
-                            style: TextStyle(fontSize: 11),
+                            style: typo.caption.copyWith(
+                              color: palette.primary,
+                            ),
                           ),
                         ),
                     ],
@@ -908,7 +903,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                       child: Row(
                         children: [
                           ChoiceChip(
-                            label: const Text('スポット (直接入力)'),
+                            label: Text('スポット (直接入力)', style: typo.caption),
                             selected: _selectedClientId == 'spot',
                             onSelected: (sel) {
                               if (sel) {
@@ -920,7 +915,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                             return Padding(
                               padding: const EdgeInsets.only(left: 6),
                               child: ChoiceChip(
-                                label: Text(preset.name),
+                                label: Text(preset.name, style: typo.caption),
                                 selected: _selectedClientId == preset.id,
                                 onSelected: (sel) {
                                   if (sel) _applyClientPreset(preset);
@@ -941,6 +936,9 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                           readOnly: hasParentEstimate || isPostPaymentLocked,
                           decoration: InputDecoration(
                             labelText: '会社名 / 宛名',
+                            labelStyle: typo.bodySmall.copyWith(
+                              color: palette.textSecondary,
+                            ),
                             filled: true,
                             fillColor:
                                 (hasParentEstimate || isPostPaymentLocked)
@@ -950,11 +948,10 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                               borderRadius: BorderRadius.circular(10),
                             ),
                           ),
-                          style: TextStyle(
+                          style: typo.bodySmall.copyWith(
                             color: (hasParentEstimate || isPostPaymentLocked)
                                 ? palette.textSecondary
                                 : palette.textPrimary,
-                            fontSize: 12,
                           ),
                           validator: (val) => val == null || val.trim().isEmpty
                               ? '宛名を入力してください'
@@ -969,6 +966,9 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                           readOnly: hasParentEstimate || isPostPaymentLocked,
                           decoration: InputDecoration(
                             labelText: '敬称',
+                            labelStyle: typo.bodySmall.copyWith(
+                              color: palette.textSecondary,
+                            ),
                             filled: true,
                             fillColor:
                                 (hasParentEstimate || isPostPaymentLocked)
@@ -978,11 +978,10 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                               borderRadius: BorderRadius.circular(10),
                             ),
                           ),
-                          style: TextStyle(
+                          style: typo.bodySmall.copyWith(
                             color: (hasParentEstimate || isPostPaymentLocked)
                                 ? palette.textSecondary
                                 : palette.textPrimary,
-                            fontSize: 12,
                           ),
                         ),
                       ),
@@ -1001,9 +1000,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                       children: [
                         Text(
                           '📅 日付・期間設定',
-                          style: TextStyle(
-                            color: palette.textPrimary,
-                            fontSize: 12,
+                          style: typo.bodySmall.copyWith(
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -1033,7 +1030,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                                   _contractStartDate != null
                                       ? '自: ${DateFormat('yyyy/MM/dd').format(_contractStartDate!)}'
                                       : '契約開始日',
-                                  style: const TextStyle(fontSize: 11),
+                                  style: typo.caption,
                                 ),
                               ),
                             ),
@@ -1061,7 +1058,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                                   _contractEndDate != null
                                       ? '至: ${DateFormat('yyyy/MM/dd').format(_contractEndDate!)}'
                                       : '契約終了日',
-                                  style: const TextStyle(fontSize: 11),
+                                  style: typo.caption,
                                 ),
                               ),
                             ),
@@ -1095,7 +1092,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                                     _estimateDate != null
                                         ? '見積日: ${DateFormat('yyyy/MM/dd').format(_estimateDate!)}'
                                         : '見積日選択',
-                                    style: const TextStyle(fontSize: 11),
+                                    style: typo.caption,
                                   ),
                                 ),
                               ),
@@ -1123,9 +1120,8 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                                     _invoiceDate != null
                                         ? '請求日: ${DateFormat('yyyy/MM/dd').format(_invoiceDate!)}'
                                         : '請求日選択',
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      color: AppColors.flightOrange,
+                                    style: typo.caption.copyWith(
+                                      color: palette.primary,
                                     ),
                                   ),
                                 ),
@@ -1142,23 +1138,21 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                     children: [
                       Text(
                         '明細行リスト',
-                        style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 12,
+                        style: typo.bodySmall.copyWith(
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                       if (!isPostPaymentLocked)
-                        CupertinoSlidingSegmentedControl<TaxCalculationMode>(
+                        CupertinoSlidingSegmentedControl(
                           groupValue: _taxMode,
-                          children: const {
+                          children: {
                             TaxCalculationMode.taxExcluded: Text(
                               '外税',
-                              style: TextStyle(fontSize: 10),
+                              style: typo.caption,
                             ),
                             TaxCalculationMode.taxIncluded: Text(
                               '内税',
-                              style: TextStyle(fontSize: 10),
+                              style: typo.caption,
                             ),
                           },
                           onValueChanged: (val) {
@@ -1168,11 +1162,9 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                     ],
                   ),
                   const SizedBox(height: 8),
-
                   ..._items.asMap().entries.map((entry) {
                     final idx = entry.key;
                     final item = entry.value;
-
                     return Container(
                       key: ValueKey(
                         '${_currentEditRecord?.id ?? 'new'}_${item.id}_$idx',
@@ -1193,11 +1185,14 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                                 child: TextFormField(
                                   initialValue: item.itemName,
                                   readOnly: isPostPaymentLocked,
-                                  decoration: const InputDecoration(
+                                  decoration: InputDecoration(
                                     labelText: '品目名・作業内容',
+                                    labelStyle: typo.caption.copyWith(
+                                      color: palette.textSecondary,
+                                    ),
                                     isDense: true,
                                   ),
-                                  style: const TextStyle(fontSize: 12),
+                                  style: typo.bodySmall,
                                   onChanged: (val) {
                                     _items[idx] = item.copyWith(itemName: val);
                                   },
@@ -1205,10 +1200,10 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                               ),
                               if (!isPostPaymentLocked)
                                 IconButton(
-                                  icon: const Icon(
+                                  icon: Icon(
                                     Icons.delete_outline,
                                     size: 18,
-                                    color: Colors.red,
+                                    color: palette.critical,
                                   ),
                                   onPressed: () => _removeItem(idx),
                                 ),
@@ -1223,11 +1218,14 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                                   initialValue: item.quantity.toString(),
                                   readOnly: isPostPaymentLocked,
                                   keyboardType: TextInputType.number,
-                                  decoration: const InputDecoration(
+                                  decoration: InputDecoration(
                                     labelText: '数量',
+                                    labelStyle: typo.caption.copyWith(
+                                      color: palette.textSecondary,
+                                    ),
                                     isDense: true,
                                   ),
-                                  style: const TextStyle(fontSize: 12),
+                                  style: typo.bodySmall,
                                   onChanged: (val) {
                                     final q = double.tryParse(val) ?? 1.0;
                                     _items[idx] = item.copyWith(quantity: q);
@@ -1241,11 +1239,14 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                                 child: TextFormField(
                                   initialValue: item.unit,
                                   readOnly: isPostPaymentLocked,
-                                  decoration: const InputDecoration(
+                                  decoration: InputDecoration(
                                     labelText: '単位',
+                                    labelStyle: typo.caption.copyWith(
+                                      color: palette.textSecondary,
+                                    ),
                                     isDense: true,
                                   ),
-                                  style: const TextStyle(fontSize: 12),
+                                  style: typo.bodySmall,
                                   onChanged: (val) {
                                     _items[idx] = item.copyWith(unit: val);
                                   },
@@ -1260,11 +1261,14 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                                       .toString(),
                                   readOnly: isPostPaymentLocked,
                                   keyboardType: TextInputType.number,
-                                  decoration: const InputDecoration(
+                                  decoration: InputDecoration(
                                     labelText: '単価 (円)',
+                                    labelStyle: typo.caption.copyWith(
+                                      color: palette.textSecondary,
+                                    ),
                                     isDense: true,
                                   ),
-                                  style: const TextStyle(fontSize: 12),
+                                  style: typo.bodySmall,
                                   onChanged: (val) {
                                     final p = double.tryParse(val) ?? 0.0;
                                     _items[idx] = item.copyWith(unitPrice: p);
@@ -1283,13 +1287,14 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                                 isDense: true,
                                 items: SalesTaxCategory.values
                                     .map(
-                                      (tc) => DropdownMenuItem(
-                                        value: tc,
-                                        child: Text(
-                                          tc.label,
-                                          style: const TextStyle(fontSize: 11),
-                                        ),
-                                      ),
+                                      (tc) =>
+                                          DropdownMenuItem<SalesTaxCategory>(
+                                            value: tc,
+                                            child: Text(
+                                              tc.label,
+                                              style: typo.caption,
+                                            ),
+                                          ),
                                     )
                                     .toList(),
                                 onChanged: isPostPaymentLocked
@@ -1305,10 +1310,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                               ),
                               Row(
                                 children: [
-                                  const Text(
-                                    '源泉徴収',
-                                    style: TextStyle(fontSize: 11),
-                                  ),
+                                  Text('源泉徴収', style: typo.caption),
                                   Checkbox(
                                     value: item.isWithholdingTarget,
                                     onChanged: isPostPaymentLocked
@@ -1324,8 +1326,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                               ),
                               Text(
                                 CurrencyFormatter.format(item.lineAmount),
-                                style: const TextStyle(
-                                  fontSize: 12,
+                                style: typo.bodySmall.copyWith(
                                   fontWeight: FontWeight.bold,
                                   fontFamily: 'Monospace',
                                 ),
@@ -1339,13 +1340,14 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                   if (!isPostPaymentLocked)
                     TextButton.icon(
                       onPressed: _addItem,
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.add_circle_outline_rounded,
                         size: 16,
+                        color: palette.primary,
                       ),
-                      label: const Text(
+                      label: Text(
                         '＋ 明細行を追加',
-                        style: TextStyle(fontSize: 12),
+                        style: typo.bodySmall.copyWith(color: palette.primary),
                       ),
                     ),
                   const SizedBox(height: 12),
@@ -1360,28 +1362,32 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                       children: [
                         _buildSummaryRow(
                           palette,
+                          typo,
                           '税抜小計',
                           CurrencyFormatter.format(subtotal),
                         ),
                         _buildSummaryRow(
                           palette,
+                          typo,
                           '消費税額',
                           CurrencyFormatter.format(tax),
                         ),
                         if (withholding > 0)
                           _buildSummaryRow(
                             palette,
+                            typo,
                             '源泉徴収税 (控除)',
                             CurrencyFormatter.format(-withholding),
-                            color: AppColors.flightOrange,
+                            color: palette.primary,
                           ),
-                        const Divider(),
+                        Divider(color: palette.border),
                         _buildSummaryRow(
                           palette,
+                          typo,
                           '差引請求総額',
                           CurrencyFormatter.format(totalClaim),
                           isBold: true,
-                          color: AppColors.flightOrange,
+                          color: palette.primary,
                         ),
                       ],
                     ),
@@ -1391,25 +1397,26 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                       _currentEditRecord!.isEstimateRecord) ...[
                     _buildEstimateLinkedInvoicesSection(
                       palette: palette,
+                      typo: typo,
                       estimate: _currentEditRecord!,
                     ),
                     const SizedBox(height: 16),
                   ],
-
                   if (isExistingEdit &&
                       _currentEditRecord!.auditLogs.isNotEmpty)
                     SalesAuditHistorySection(
                       currentRecord: _currentEditRecord!,
                       palette: palette,
+                      typo: typo,
                     ),
                   const SizedBox(height: 16),
                   Row(
                     children: [
                       if (isExistingEdit && !isCompletelyLocked)
                         IconButton(
-                          icon: const Icon(
+                          icon: Icon(
                             Icons.delete_rounded,
-                            color: Colors.red,
+                            color: palette.critical,
                           ),
                           onPressed: _showDeleteConfirmDialog,
                         ),
@@ -1418,8 +1425,8 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                           style: ElevatedButton.styleFrom(
                             backgroundColor: isCompletelyLocked
                                 ? palette.textSecondary
-                                : AppColors.flightOrange,
-                            foregroundColor: Colors.white,
+                                : palette.primary,
+                            foregroundColor: palette.onPrimary,
                             padding: const EdgeInsets.symmetric(vertical: 12),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(10),
@@ -1434,9 +1441,9 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                                 : isExistingEdit
                                 ? '変更内容を保存'
                                 : 'この内容で登録',
-                            style: const TextStyle(
+                            style: typo.bodyMedium.copyWith(
+                              color: palette.onPrimary,
                               fontWeight: FontWeight.bold,
-                              fontSize: 13,
                             ),
                           ),
                         ),
@@ -1445,10 +1452,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                         const SizedBox(width: 8),
                         OutlinedButton(
                           onPressed: () => _saveRecord(copyNext: true),
-                          child: const Text(
-                            '保存して翌月複製',
-                            style: TextStyle(fontSize: 12),
-                          ),
+                          child: Text('保存して翌月複製', style: typo.bodySmall),
                         ),
                       ],
                     ],
@@ -1464,6 +1468,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
 
   Widget _buildSummaryRow(
     AppThemePalette palette,
+    SohoTypography typo,
     String label,
     String value, {
     bool isBold = false,
@@ -1476,17 +1481,15 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
         children: [
           Text(
             label,
-            style: TextStyle(
+            style: typo.bodySmall.copyWith(
               color: palette.textSecondary,
-              fontSize: 12,
               fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
             ),
           ),
           Text(
             value,
-            style: TextStyle(
+            style: (isBold ? typo.bodyMedium : typo.bodySmall).copyWith(
               color: color ?? palette.textPrimary,
-              fontSize: isBold ? 14 : 12,
               fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
               fontFamily: 'Monospace',
             ),
@@ -1498,11 +1501,11 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
 
   Widget _buildEstimateLinkedInvoicesSection({
     required AppThemePalette palette,
+    required SohoTypography typo,
     required SalesRecord estimate,
   }) {
     final allRecords = ref.watch(salesRecordListProvider);
     final notifier = ref.read(salesRecordListProvider.notifier);
-
     final validInvoices =
         allRecords
             .where(
@@ -1517,12 +1520,10 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
             final keyB = notifier.resolveCoveredBillingMonthKey(b) ?? '';
             return keyA.compareTo(keyB);
           });
-
-    final totalBilledAmount = validInvoices.fold<double>(
+    final totalBilledAmount = validInvoices.fold(
       0.0,
       (sum, r) => sum + r.totalClaimAmount,
     );
-
     int contractMonths = 1;
     if (estimate.contractStartDate != null &&
         estimate.contractEndDate != null) {
@@ -1534,7 +1535,6 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
     final expectedTotalContract = estimate.totalClaimAmount * contractMonths;
     final remainingContractAmount = (expectedTotalContract - totalBilledAmount)
         .clamp(0.0, double.infinity);
-
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -1547,39 +1547,37 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.receipt_long_rounded,
                 size: 15,
-                color: AppColors.flightOrange,
+                color: palette.primary,
               ),
               const SizedBox(width: 6),
               Text(
                 '紐づく請求書状況 (${validInvoices.length} / $contractMonths件)',
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                ),
+                style: typo.bodySmall.copyWith(fontWeight: FontWeight.bold),
               ),
             ],
           ),
           const SizedBox(height: 8),
           _buildSummaryRow(
             palette,
+            typo,
             '請求済合計',
             CurrencyFormatter.format(totalBilledAmount),
-            color: AppColors.successGreen,
+            color: palette.success,
           ),
           _buildSummaryRow(
             palette,
+            typo,
             '未請求 残契約額',
             CurrencyFormatter.format(remainingContractAmount),
             color: remainingContractAmount > 0
-                ? AppColors.flightOrange
+                ? palette.primary
                 : palette.textSecondary,
           ),
           if (validInvoices.isNotEmpty) ...[
-            const Divider(height: 14),
+            Divider(height: 14, color: palette.border),
             ...validInvoices.map((inv) {
               final monthKey =
                   notifier.resolveCoveredBillingMonthKey(inv) ?? '-';
@@ -1590,17 +1588,14 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
                   children: [
                     Text(
                       '$monthKey分 (${inv.displayCode})',
-                      style: TextStyle(
+                      style: typo.caption.copyWith(
                         color: palette.textSecondary,
-                        fontSize: 11,
                         fontFamily: 'Monospace',
                       ),
                     ),
                     Text(
                       '${inv.displayStatusLabel} / ${CurrencyFormatter.format(inv.totalClaimAmount)}',
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontSize: 11,
+                      style: typo.caption.copyWith(
                         fontWeight: FontWeight.bold,
                         fontFamily: 'Monospace',
                       ),

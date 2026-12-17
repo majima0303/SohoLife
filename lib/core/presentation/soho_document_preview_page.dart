@@ -1,5 +1,7 @@
+// ==========================================
+// FILE: lib/core/widgets/soho_document_preview_page.dart (1/2)
+// ==========================================
 import 'dart:typed_data';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,74 +10,114 @@ import 'package:printing/printing.dart';
 
 import '../../features/settings/settings_provider.dart';
 import '../theme/app_colors.dart';
-import '../theme/app_theme.dart';
+import '../theme/app_typography.dart';
 
-/// 📄 全モジュール共通・帳票PDFプレビュー画面 (`SohoDocumentPreviewPage`)
-///
-/// 売上（見積書・適格請求書）、勤怠（月次勤務表）、給与（給与明細書）、年末調整（源泉徴収票）など
-/// すべての帳票PDF生成サービスから共通で呼び出される汎用プレビュー器。
+/// 📄 SOHO LIFE 全帳票共通 PDF プレビュー＆印刷・共有画面（A4固定）
 class SohoDocumentPreviewPage extends ConsumerWidget {
   final String title;
-  final String pdfFileName;
-  final Future<Uint8List> Function(PdfPageFormat format) buildPdf;
+  final String fileName;
+  final Future<Uint8List> Function() buildPdf;
 
   const SohoDocumentPreviewPage({
     super.key,
     required this.title,
-    required this.pdfFileName,
+    required this.fileName,
     required this.buildPdf,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final palette = AppThemePalette.fromMode(
-      ref.watch(settingsProvider.select((s) => s.themeMode)),
+    final settings = ref.watch(settingsProvider);
+    final palette = AppThemePalette.of(
+      context,
+      settings.themeMode,
+      colorTheme: settings.colorTheme,
     );
+    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
 
     return Scaffold(
       backgroundColor: palette.background,
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(56),
-        child: ClipRRect(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-            child: AppBar(
-              backgroundColor: palette.card.withOpacity(0.85),
-              elevation: 0,
-              iconTheme: IconThemeData(color: palette.textPrimary),
-              title: Text(
+      appBar: AppBar(
+        backgroundColor: palette.card.withValues(alpha: 0.90),
+        elevation: 0,
+        iconTheme: IconThemeData(color: palette.textPrimary),
+        titleSpacing: 4,
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: palette.primaryContainer,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(
+                Icons.picture_as_pdf_rounded,
+                color: palette.primary,
+                size: 18,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
                 title,
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontSize: 15,
+                style: typo.titleMedium.copyWith(fontFamily: 'Monospace'),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: palette.primary,
+                foregroundColor: palette.onPrimary,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              onPressed: () async {
+                final bytes = await buildPdf();
+                await Printing.sharePdf(bytes: bytes, filename: fileName);
+              },
+              icon: const Icon(Icons.share_rounded, size: 16),
+              label: Text(
+                'PDF保存・送信',
+                style: typo.bodySmall.copyWith(
+                  color: palette.onPrimary,
                   fontWeight: FontWeight.bold,
-                  fontFamily: 'Monospace',
                 ),
               ),
             ),
           ),
-        ),
+        ],
       ),
+      // ==========================================
+      // FILE: lib/core/widgets/soho_document_preview_page.dart (2/2)
+      // ==========================================
       body: PdfPreview(
-        build: buildPdf,
-        pdfFileName: pdfFileName,
+        build: (_) => buildPdf(),
+        pdfFileName: fileName,
         initialPageFormat: PdfPageFormat.a4,
         canChangePageFormat: false,
         canChangeOrientation: false,
         canDebug: false,
         allowPrinting: true,
         allowSharing: true,
-        loadingWidget: const Center(
-          child: CircularProgressIndicator(color: AppColors.flightOrange),
-        ),
-        onError: (context, error) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(
-              'PDFの生成に失敗しました。\n$error',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: palette.textPrimary, fontSize: 12),
-            ),
+        loadingWidget: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(color: palette.primary),
+              const SizedBox(height: 12),
+              Text(
+                'A4帳票PDFを生成しています...',
+                style: typo.bodySmall.copyWith(fontFamily: 'Monospace'),
+              ),
+            ],
           ),
         ),
       ),
