@@ -1,0 +1,46 @@
+name: SOHO Life CI (Analyze & Test)
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+  pull_request:
+    branches:
+      - main
+      - develop
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze-and-test:
+    name: 静的解析・全自動テスト (Analyze & Flutter Test)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: リポジトリのチェックアウト
+        uses: actions/checkout@v4
+
+      - name: Flutter SDK のセットアップ
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Flutter バージョン確認
+        run: flutter --version
+
+      - name: 依存パッケージの取得 (flutter pub get)
+        run: flutter pub get
+
+      - name: コードフォーマット検証 (dart format)
+        run: dart format --output=none --set-exit-if-changed lib test
+
+      - name: 静的解析の実行 (flutter analyze)
+        run: flutter analyze --no-fatal-infos
+
+      - name: 全自動テストスイートの実行 (flutter test)
+        run: flutter test --reporter expanded

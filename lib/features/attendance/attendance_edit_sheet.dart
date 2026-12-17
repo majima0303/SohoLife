@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/constants/module_type.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/widgets/soho_common_widgets.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
@@ -152,6 +153,7 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
       appSettings.themeMode,
       colorTheme: appSettings.colorTheme,
     );
+    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final isSalesEnabled = appSettings.isModuleEnabled(ModuleType.sales);
     final salesRecords = isSalesEnabled
         ? ref.watch(salesRecordListProvider)
@@ -244,12 +246,11 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                         children: [
                           Row(
                             children: [
-                              const Text(
+                              Text(
                                 '✈️ 勤怠打刻・詳細編集',
-                                style: TextStyle(
+                                style: typo.titleMedium.copyWith(
                                   fontFamily: 'Monospace',
                                   fontWeight: FontWeight.bold,
-                                  fontSize: 16,
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -271,11 +272,9 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                 ),
                                 child: Text(
                                   displayCode,
-                                  style: TextStyle(
+                                  style: typo.badge.copyWith(
                                     color: palette.primary,
-                                    fontSize: 11,
                                     fontFamily: 'Monospace',
-                                    fontWeight: FontWeight.bold,
                                   ),
                                 ),
                               ),
@@ -284,9 +283,7 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                           const SizedBox(height: 2),
                           Text(
                             '対象日: $_targetDateKey',
-                            style: TextStyle(
-                              color: palette.textSecondary,
-                              fontSize: 12,
+                            style: typo.bodySmall.copyWith(
                               fontFamily: 'Monospace',
                             ),
                           ),
@@ -315,7 +312,7 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                 if (isClosedYear) ...[
                   SohoLockBanner(
                     palette: palette,
-                    message: '確定ロック済みの事業年度のため編集できません。', // 既存のmessageはそのまま
+                    message: '会計モジュールで年度末繰越が確定済みの過年度のため、勤怠の編集・削除はロックされています。',
                   ),
                   const SizedBox(height: 12),
                 ],
@@ -332,9 +329,7 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                     children: [
                       Text(
                         '区分 ＆ 予定工数設定',
-                        style: TextStyle(
-                          color: palette.textSecondary,
-                          fontSize: 12,
+                        style: typo.bodySmall.copyWith(
                           fontFamily: 'Monospace',
                           fontWeight: FontWeight.bold,
                         ),
@@ -350,9 +345,8 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                               child: ChoiceChip(
                                 label: Text(
                                   type.label,
-                                  style: TextStyle(
+                                  style: typo.bodySmall.copyWith(
                                     fontFamily: 'Monospace',
-                                    fontSize: 12,
                                     color: selected
                                         ? palette.onPrimary
                                         : palette.textPrimary,
@@ -390,9 +384,7 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                         children: [
                           Text(
                             '予定工数:',
-                            style: TextStyle(
-                              color: palette.textSecondary,
-                              fontSize: 12,
+                            style: typo.bodySmall.copyWith(
                               fontFamily: 'Monospace',
                             ),
                           ),
@@ -412,11 +404,9 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                           ),
                           Text(
                             '${_expectedHours.toStringAsFixed(1)}h',
-                            style: TextStyle(
+                            style: typo.titleMedium.copyWith(
                               fontFamily: 'Monospace',
-                              fontSize: 16,
                               fontWeight: FontWeight.bold,
-                              color: palette.textPrimary,
                             ),
                           ),
                           IconButton(
@@ -440,9 +430,8 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                               child: ActionChip(
                                 label: Text(
                                   '${h.toStringAsFixed(1)}h',
-                                  style: TextStyle(
+                                  style: typo.caption.copyWith(
                                     fontFamily: 'Monospace',
-                                    fontSize: 11,
                                     color: sel
                                         ? palette.onPrimary
                                         : palette.textPrimary,
@@ -479,18 +468,14 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                         children: [
                           Text(
                             '実績出退勤打刻 (${settings.roundingUnit.label})',
-                            style: TextStyle(
-                              color: palette.textSecondary,
-                              fontSize: 12,
+                            style: typo.bodySmall.copyWith(
                               fontFamily: 'Monospace',
                               fontWeight: FontWeight.bold,
                             ),
                           ),
                           Text(
                             '出:切り上げ / 退:切り捨て',
-                            style: TextStyle(
-                              color: palette.textSecondary,
-                              fontSize: 10,
+                            style: typo.caption.copyWith(
                               fontFamily: 'Monospace',
                             ),
                           ),
@@ -503,13 +488,7 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  '出勤時刻 (切り上げ)',
-                                  style: TextStyle(
-                                    color: palette.textSecondary,
-                                    fontSize: 11,
-                                  ),
-                                ),
+                                Text('出勤時刻 (切り上げ)', style: typo.caption),
                                 const SizedBox(height: 4),
                                 Row(
                                   children: [
@@ -538,7 +517,7 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                                       now.hour,
                                                       now.minute,
                                                     );
-                                                _showTimePicker(
+                                                showTimePicker(
                                                   context,
                                                   baseIn,
                                                   (dt) {
@@ -553,6 +532,7 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                                     );
                                                   },
                                                   palette,
+                                                  typo,
                                                 );
                                               },
                                         child: Text(
@@ -560,7 +540,7 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                               ? DateFormat('HH:mm')
                                                     .format(_clockIn!)
                                               : '--:--',
-                                          style: TextStyle(
+                                          style: typo.bodyMedium.copyWith(
                                             fontFamily: 'Monospace',
                                             fontWeight: FontWeight.bold,
                                             color: _clockIn != null
@@ -591,9 +571,8 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                     ),
                                     child: Text(
                                       '➔ 判定: $roundedInStr',
-                                      style: TextStyle(
+                                      style: typo.caption.copyWith(
                                         color: palette.primary,
-                                        fontSize: 10,
                                         fontFamily: 'Monospace',
                                       ),
                                     ),
@@ -606,13 +585,7 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  '退勤時刻 (切り捨て)',
-                                  style: TextStyle(
-                                    color: palette.textSecondary,
-                                    fontSize: 11,
-                                  ),
-                                ),
+                                Text('退勤時刻 (切り捨て)', style: typo.caption),
                                 const SizedBox(height: 4),
                                 Row(
                                   children: [
@@ -641,7 +614,7 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                                       now.hour,
                                                       now.minute,
                                                     );
-                                                _showTimePicker(
+                                                showTimePicker(
                                                   context,
                                                   baseOut,
                                                   (dt) {
@@ -657,13 +630,14 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                                     );
                                                   },
                                                   palette,
+                                                  typo,
                                                 );
                                               },
                                         child: Text(
                                           _clockOut != null
                                               ? '${_isOvernight ? "翌" : ""}${DateFormat('HH:mm').format(_clockOut!)}'
                                               : '--:-- (勤務中)',
-                                          style: TextStyle(
+                                          style: typo.bodyMedium.copyWith(
                                             fontFamily: 'Monospace',
                                             fontWeight: FontWeight.bold,
                                             color: _clockOut != null
@@ -694,9 +668,8 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                     ),
                                     child: Text(
                                       '➔ 判定: $roundedOutStr',
-                                      style: TextStyle(
+                                      style: typo.caption.copyWith(
                                         color: palette.success,
-                                        fontSize: 10,
                                         fontFamily: 'Monospace',
                                       ),
                                     ),
@@ -712,8 +685,7 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                         children: [
                           Text(
                             '日跨ぎ勤務 (翌日退勤)',
-                            style: TextStyle(
-                              fontSize: 12,
+                            style: typo.bodySmall.copyWith(
                               fontFamily: 'Monospace',
                               color: palette.textPrimary,
                             ),
@@ -733,18 +705,15 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                         children: [
                           Text(
                             '休憩時間:',
-                            style: TextStyle(
-                              color: palette.textSecondary,
-                              fontSize: 12,
+                            style: typo.bodySmall.copyWith(
                               fontFamily: 'Monospace',
                             ),
                           ),
                           Text(
                             '${_breakHours.toStringAsFixed(2)}h',
-                            style: TextStyle(
+                            style: typo.bodyMedium.copyWith(
                               fontFamily: 'Monospace',
                               fontWeight: FontWeight.bold,
-                              color: palette.textPrimary,
                             ),
                           ),
                         ],
@@ -774,19 +743,17 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                           children: [
                             Text(
                               '計算純労働時間 (端数丸め後)',
-                              style: TextStyle(
+                              style: typo.bodySmall.copyWith(
                                 fontFamily: 'Monospace',
-                                fontSize: 12,
                                 color: palette.textPrimary,
                               ),
                             ),
                             Text(
                               '${currentNet.toStringAsFixed(1)}h',
-                              style: TextStyle(
+                              style: typo.titleMedium.copyWith(
                                 fontFamily: 'Monospace',
                                 color: palette.primary,
                                 fontWeight: FontWeight.bold,
-                                fontSize: 17,
                               ),
                             ),
                           ],
@@ -795,8 +762,7 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 12),
-                // カード③：案件別工数配分 (売上モジュール連動対応)
+                const SizedBox(height: 12), // カード③：案件別工数配分 (売上モジュール連動対応)
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
@@ -814,20 +780,17 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                             isSalesEnabled
                                 ? '案件別工数配分 (売上案件連動)'
                                 : '案件別工数配分 (プリセット)',
-                            style: TextStyle(
-                              color: palette.textSecondary,
-                              fontSize: 12,
+                            style: typo.bodySmall.copyWith(
                               fontFamily: 'Monospace',
                               fontWeight: FontWeight.bold,
                             ),
                           ),
                           Text(
                             '合計: ${totalAllocated.toStringAsFixed(1)}h / ${currentNet.toStringAsFixed(1)}h',
-                            style: TextStyle(
+                            style: typo.caption.copyWith(
                               color: isAllocationMismatch
                                   ? palette.warning
                                   : palette.success,
-                              fontSize: 11,
                               fontFamily: 'Monospace',
                               fontWeight: FontWeight.bold,
                             ),
@@ -840,10 +803,7 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                           padding: const EdgeInsets.symmetric(vertical: 8),
                           child: Text(
                             '選択可能な案件がありません。売上明細または非課金プリセットを登録してください。',
-                            style: TextStyle(
-                              color: palette.textSecondary,
-                              fontSize: 11.5,
-                            ),
+                            style: typo.bodySmall,
                           ),
                         ),
                       ...taskCandidates.map((item) {
@@ -872,16 +832,14 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                     children: [
                                       Text(
                                         item.name,
-                                        style: TextStyle(
-                                          fontSize: 12,
+                                        style: typo.bodySmall.copyWith(
                                           fontWeight: FontWeight.bold,
                                           color: palette.textPrimary,
                                         ),
                                       ),
                                       Text(
                                         item.subLabel,
-                                        style: TextStyle(
-                                          fontSize: 10,
+                                        style: typo.caption.copyWith(
                                           color: item.isBillable
                                               ? palette.primary
                                               : palette.textSecondary,
@@ -905,10 +863,9 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                 ),
                                 Text(
                                   '${hrs.toStringAsFixed(1)}h',
-                                  style: TextStyle(
+                                  style: typo.bodyMedium.copyWith(
                                     fontFamily: 'Monospace',
                                     fontWeight: FontWeight.bold,
-                                    color: palette.textPrimary,
                                   ),
                                 ),
                                 IconButton(
@@ -945,9 +902,8 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                                       : null,
                                   child: Text(
                                     '⚡ 100%',
-                                    style: TextStyle(
+                                    style: typo.caption.copyWith(
                                       color: palette.primary,
-                                      fontSize: 11,
                                       fontFamily: 'Monospace',
                                       fontWeight: FontWeight.bold,
                                     ),
@@ -980,9 +936,8 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                               Expanded(
                                 child: Text(
                                   '配分合計 (${totalAllocated.toStringAsFixed(1)}h) が計算労働時間 (${currentNet.toStringAsFixed(1)}h) と一致していません。',
-                                  style: TextStyle(
+                                  style: typo.caption.copyWith(
                                     color: palette.warning,
-                                    fontSize: 11,
                                   ),
                                 ),
                               ),
@@ -1016,10 +971,10 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                   ),
                   label: Text(
                     isClosedYear ? '閉じる（過年度ロック中）' : '保存して反映する',
-                    style: const TextStyle(
+                    style: typo.bodyMedium.copyWith(
+                      color: palette.onPrimary,
                       fontFamily: 'Monospace',
                       fontWeight: FontWeight.bold,
-                      fontSize: 15,
                     ),
                   ),
                 ),
@@ -1094,11 +1049,12 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
     }
   }
 
-  void _showTimePicker(
+  void showTimePicker(
     BuildContext context,
     DateTime initialDate,
-    ValueChanged<DateTime> onSelected,
+    ValueChanged onSelected,
     AppThemePalette palette,
+    SohoTypography typo,
   ) {
     showCupertinoModalPopup(
       context: context,
@@ -1115,14 +1071,16 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
                 children: [
                   Text(
                     '時刻選択',
-                    style: TextStyle(
-                      color: palette.textPrimary,
+                    style: typo.bodyMedium.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   CupertinoButton(
                     padding: EdgeInsets.zero,
-                    child: Text('完了', style: TextStyle(color: palette.primary)),
+                    child: Text(
+                      '完了',
+                      style: typo.bodyMedium.copyWith(color: palette.primary),
+                    ),
                     onPressed: () => Navigator.pop(context),
                   ),
                 ],

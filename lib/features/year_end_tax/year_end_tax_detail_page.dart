@@ -344,31 +344,36 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
       children: [
         SohoGroupedCard(
           palette: palette,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               IconButton(
                 icon: const Icon(Icons.chevron_left_rounded),
                 color: palette.textPrimary,
                 onPressed: () => notifier.selectYear(selectedYear - 1),
               ),
-              Column(
-                children: [
-                  Text(
-                    '$selectedYear年分（令和${selectedYear - 2018}年分）年末調整',
-                    style: typo.bodyMedium.copyWith(
-                      fontWeight: FontWeight.bold,
+              Expanded(
+                child: Column(
+                  children: [
+                    Text(
+                      '$selectedYear年分（令和${selectedYear - 2018}年分）年末調整',
+                      textAlign: TextAlign.center,
+                      overflow: TextOverflow.ellipsis,
+                      style: typo.bodyMedium.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
-                  ),
-                  Text(
-                    '対象期間: $selectedYear/01/01 〜 $selectedYear/12/31 支給分',
-                    style: typo.caption.copyWith(
-                      color: palette.textSecondary,
-                      fontFamily: 'Monospace',
+                    Text(
+                      '対象期間: $selectedYear/01/01 〜 $selectedYear/12/31 支給分',
+                      textAlign: TextAlign.center,
+                      overflow: TextOverflow.ellipsis,
+                      style: typo.caption.copyWith(
+                        color: palette.textSecondary,
+                        fontFamily: 'Monospace',
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               IconButton(
                 icon: const Icon(Icons.chevron_right_rounded),
@@ -378,6 +383,7 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
             ],
           ),
         ),
+
         if (appSettings.canSwitchTargetUser) ...[
           const SizedBox(height: 8),
           SohoTargetUserSelectorPill(
@@ -688,7 +694,7 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: palette.success,
-                    foregroundColor: Colors.white,
+                    foregroundColor: palette.onPrimary,
                     minimumSize: const Size(0, 38),
                   ),
                   icon: const Icon(
@@ -698,7 +704,7 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
                   label: Text(
                     '承認・給与反映',
                     style: typo.bodySmall.copyWith(
-                      color: Colors.white,
+                      color: palette.onPrimary,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -1154,13 +1160,13 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: palette.critical,
-              foregroundColor: Colors.white,
+              foregroundColor: palette.onPrimary,
             ),
             onPressed: () => Navigator.pop(dialogCtx, true),
             child: Text(
               '差し戻す',
               style: typo.bodySmall.copyWith(
-                color: Colors.white,
+                color: palette.onPrimary,
                 fontWeight: FontWeight.bold,
               ),
             ),

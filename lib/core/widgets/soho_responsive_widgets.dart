@@ -41,7 +41,8 @@ class SohoResponsiveContainer extends StatelessWidget {
 }
 
 /// 🖥️ レスポンシブ Master-Detail 2ペインレイアウト
-class SohoMasterDetailLayout extends StatelessWidget {
+/// 🖥️ レスポンシブ Master-Detail 2ペインレイアウト
+class SohoMasterDetailLayout extends ConsumerWidget {
   final AppThemePalette palette;
   final Widget masterPane;
   final Widget? detailPane;
@@ -64,10 +65,13 @@ class SohoMasterDetailLayout extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     if (!ResponsiveHelper.isTwoPane(context)) {
       return masterPane;
     }
+
+    final fontScale = ref.watch(settingsProvider.select((s) => s.fontScale));
+    final typo = SohoTypography(palette: palette, scale: fontScale);
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -88,14 +92,17 @@ class SohoMasterDetailLayout extends StatelessWidget {
                       ),
                     ),
                   )
-                : _buildEmptyDetailPlaceholder(context),
+                : _buildEmptyDetailPlaceholder(context, typo),
           ),
         ),
       ],
     );
   }
 
-  Widget _buildEmptyDetailPlaceholder(BuildContext context) {
+  Widget _buildEmptyDetailPlaceholder(
+    BuildContext context,
+    SohoTypography typo,
+  ) {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
@@ -116,23 +123,12 @@ class SohoMasterDetailLayout extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 14),
-            Text(
-              emptyDetailTitle,
-              style: TextStyle(
-                color: palette.textPrimary,
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
+            Text(emptyDetailTitle, style: typo.titleMedium),
             const SizedBox(height: 6),
             Text(
               emptyDetailSubtitle,
               textAlign: TextAlign.center,
-              style: TextStyle(
-                color: palette.textSecondary,
-                fontSize: 12.5,
-                height: 1.5,
-              ),
+              style: typo.bodySmall.copyWith(height: 1.5),
             ),
           ],
         ),
@@ -250,11 +246,11 @@ class SohoStatusBadge extends ConsumerWidget {
     this.isOutlined = false,
   });
 
-  factory SohoStatusBadge.success(String label) =>
-      SohoStatusBadge(label: label, color: AppColors.successGreen);
+  factory SohoStatusBadge.success(String label, AppThemePalette palette) =>
+      SohoStatusBadge(label: label, color: palette.success);
 
-  factory SohoStatusBadge.warning(String label) =>
-      SohoStatusBadge(label: label, color: AppColors.warningOrange);
+  factory SohoStatusBadge.warning(String label, AppThemePalette palette) =>
+      SohoStatusBadge(label: label, color: palette.warning);
 
   factory SohoStatusBadge.neutral(String label, AppThemePalette palette) =>
       SohoStatusBadge(

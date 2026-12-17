@@ -104,7 +104,7 @@ class SohoConfirmDeleteDialog {
               ),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.errorRed,
+                  backgroundColor: palette.critical,
                   foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),

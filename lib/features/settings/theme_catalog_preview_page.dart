@@ -386,7 +386,7 @@ class _ThemeCatalogPreviewPageState
               ),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.errorRed,
+                  backgroundColor: palette.critical,
                   foregroundColor: Colors.white,
                 ),
                 onPressed: () {},

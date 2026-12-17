@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
 import '../settings/settings_provider.dart';
 import 'tax_payment_model.dart';
@@ -16,8 +17,12 @@ Future<void> showTaxPaymentEditSheet(
   TaxPaymentRecord record,
 ) {
   final container = ProviderScope.containerOf(context);
-  final themeMode = container.read(settingsProvider).themeMode;
-  final palette = AppThemePalette.of(context, themeMode);
+  final settings = container.read(settingsProvider);
+  final palette = AppThemePalette.of(
+    context,
+    settings.themeMode,
+    colorTheme: settings.colorTheme,
+  );
 
   return showSohoAdaptiveSheet<void>(
     context: context,
@@ -104,6 +109,12 @@ class _TaxPaymentEditSheetState extends ConsumerState<TaxPaymentEditSheet> {
   }
 
   Future<void> _save() async {
+    final appSettings = ref.read(settingsProvider);
+    final palette = AppThemePalette.of(
+      context,
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
+    );
     final r = widget.record;
     final inputVal = _parsedInputAmount;
     final isFinal = r.paymentType == TaxPaymentType.finalReturn;
@@ -124,9 +135,9 @@ class _TaxPaymentEditSheetState extends ConsumerState<TaxPaymentEditSheet> {
     if (!mounted) return;
     if (!ok) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('過年度ロック中のため変更できません。'),
-          backgroundColor: AppColors.errorRed,
+        SnackBar(
+          content: const Text('過年度ロック中のため変更できません。'),
+          backgroundColor: palette.critical,
         ),
       );
       return;
@@ -140,7 +151,12 @@ class _TaxPaymentEditSheetState extends ConsumerState<TaxPaymentEditSheet> {
     final nf = NumberFormat('#,###');
     final isFinal = r.paymentType == TaxPaymentType.finalReturn;
     final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(context, appSettings.themeMode);
+    final palette = AppThemePalette.of(
+      context,
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
 
     return SingleChildScrollView(
       padding: EdgeInsets.only(
@@ -155,20 +171,14 @@ class _TaxPaymentEditSheetState extends ConsumerState<TaxPaymentEditSheet> {
         children: [
           Row(
             children: [
-              const Icon(
-                Icons.account_balance,
-                color: AppColors.flightOrange,
-                size: 20,
-              ),
+              Icon(Icons.account_balance, color: palette.primary, size: 20),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   '${r.taxCategory.label}（${r.displayCode}）',
-                  style: TextStyle(
+                  style: typo.titleMedium.copyWith(
                     fontFamily: 'Monospace',
                     fontWeight: FontWeight.bold,
-                    fontSize: 14,
-                    color: palette.textPrimary,
                   ),
                 ),
               ),
@@ -180,7 +190,7 @@ class _TaxPaymentEditSheetState extends ConsumerState<TaxPaymentEditSheet> {
           ),
           Text(
             '${r.targetPeriod} / 法定期限: ${DateFormat('yyyy/MM/dd').format(r.dueDate)}',
-            style: TextStyle(fontSize: 12, color: palette.textSecondary),
+            style: typo.bodySmall.copyWith(color: palette.textSecondary),
           ),
           const Divider(height: 20),
           Container(
@@ -197,19 +207,16 @@ class _TaxPaymentEditSheetState extends ConsumerState<TaxPaymentEditSheet> {
                   children: [
                     Text(
                       'システム仮試算額（参考）',
-                      style: TextStyle(
-                        fontSize: 12,
+                      style: typo.bodySmall.copyWith(
                         color: palette.textSecondary,
                       ),
                     ),
                     const Spacer(),
                     Text(
                       '¥${nf.format(r.estimatedTaxAmount.round())}',
-                      style: TextStyle(
+                      style: typo.bodyMedium.copyWith(
                         fontFamily: 'Monospace',
                         fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                        color: palette.textPrimary,
                       ),
                     ),
                   ],
@@ -217,15 +224,18 @@ class _TaxPaymentEditSheetState extends ConsumerState<TaxPaymentEditSheet> {
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.flightOrange,
-                    side: const BorderSide(color: AppColors.flightOrange),
+                    foregroundColor: palette.primary,
+                    side: BorderSide(color: palette.primary),
                     padding: const EdgeInsets.symmetric(vertical: 8),
                   ),
                   onPressed: _syncWithEstimated,
                   icon: const Icon(Icons.sync_alt_rounded, size: 16),
-                  label: const Text(
+                  label: Text(
                     '申告書確定額と一致させる（試算値を反映）',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                    style: typo.bodySmall.copyWith(
+                      color: palette.primary,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
               ],
@@ -235,13 +245,14 @@ class _TaxPaymentEditSheetState extends ConsumerState<TaxPaymentEditSheet> {
           TextField(
             controller: _amountCtrl,
             keyboardType: TextInputType.number,
-            style: TextStyle(
+            style: typo.bodyMedium.copyWith(
               fontFamily: 'Monospace',
-              color: palette.textPrimary,
+              fontWeight: FontWeight.bold,
             ),
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
               labelText: isFinal ? '申告書 確定年税額（円）' : '納付書 確定税額（円）',
+              labelStyle: typo.bodySmall.copyWith(color: palette.textSecondary),
               prefixText: '¥ ',
               filled: true,
               fillColor: palette.background.withValues(alpha: 0.6),
@@ -253,28 +264,18 @@ class _TaxPaymentEditSheetState extends ConsumerState<TaxPaymentEditSheet> {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: AppColors.flightOrange.withValues(alpha: 0.1),
+                color: palette.primary.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Column(
                 children: [
                   Row(
                     children: [
-                      Text(
-                        '中間納付済 控除額',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: palette.textPrimary,
-                        ),
-                      ),
+                      Text('中間納付済 控除額', style: typo.caption),
                       const Spacer(),
                       Text(
                         '- ¥${nf.format(r.interimDeductedTax.round())}',
-                        style: TextStyle(
-                          fontFamily: 'Monospace',
-                          fontSize: 11,
-                          color: palette.textPrimary,
-                        ),
+                        style: typo.caption.copyWith(fontFamily: 'Monospace'),
                       ),
                     ],
                   ),
@@ -283,20 +284,17 @@ class _TaxPaymentEditSheetState extends ConsumerState<TaxPaymentEditSheet> {
                     children: [
                       Text(
                         '期末 差引納付税額',
-                        style: TextStyle(
-                          fontSize: 12,
+                        style: typo.bodySmall.copyWith(
                           fontWeight: FontWeight.bold,
-                          color: palette.textPrimary,
                         ),
                       ),
                       const Spacer(),
                       Text(
                         '¥${nf.format(_effectivePayableAmount.round())}',
-                        style: const TextStyle(
+                        style: typo.bodyMedium.copyWith(
                           fontFamily: 'Monospace',
-                          fontSize: 13,
                           fontWeight: FontWeight.bold,
-                          color: AppColors.flightOrange,
+                          color: palette.primary,
                         ),
                       ),
                     ],
@@ -310,36 +308,28 @@ class _TaxPaymentEditSheetState extends ConsumerState<TaxPaymentEditSheet> {
             contentPadding: EdgeInsets.zero,
             title: Text(
               '申告書・納付書で税額確定済',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-                color: palette.textPrimary,
-              ),
+              style: typo.bodyMedium.copyWith(fontWeight: FontWeight.bold),
             ),
             subtitle: Text(
               'ONにすると確定税額として決算未払計上・スケジュールに反映します',
-              style: TextStyle(fontSize: 11, color: palette.textSecondary),
+              style: typo.caption.copyWith(color: palette.textSecondary),
             ),
             value: _isTaxConfirmed,
-            activeTrackColor: AppColors.flightOrange,
+            activeTrackColor: palette.primary,
             onChanged: (v) => setState(() => _isTaxConfirmed = v),
           ),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
             title: Text(
               '納付完了済（普通預金出金）',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-                color: palette.textPrimary,
-              ),
+              style: typo.bodyMedium.copyWith(fontWeight: FontWeight.bold),
             ),
             subtitle: Text(
               'ONにすると会計元帳・通帳ビューへ自動記帳されます',
-              style: TextStyle(fontSize: 11, color: palette.textSecondary),
+              style: typo.caption.copyWith(color: palette.textSecondary),
             ),
             value: _isPaid,
-            activeTrackColor: AppColors.flightOrange,
+            activeTrackColor: palette.primary,
             onChanged: (v) => setState(() {
               _isPaid = v;
               if (v) _isTaxConfirmed = true;
@@ -348,16 +338,13 @@ class _TaxPaymentEditSheetState extends ConsumerState<TaxPaymentEditSheet> {
           if (_isPaid) ...[
             ListTile(
               contentPadding: EdgeInsets.zero,
-              title: Text(
-                '実納付日',
-                style: TextStyle(fontSize: 13, color: palette.textPrimary),
-              ),
+              title: Text('実納付日', style: typo.bodyMedium),
               trailing: OutlinedButton.icon(
                 onPressed: _pickPaidDate,
                 icon: const Icon(Icons.event, size: 16),
                 label: Text(
                   DateFormat('yyyy/MM/dd').format(_paidDate),
-                  style: const TextStyle(fontFamily: 'Monospace'),
+                  style: typo.bodySmall.copyWith(fontFamily: 'Monospace'),
                 ),
               ),
             ),
@@ -365,9 +352,10 @@ class _TaxPaymentEditSheetState extends ConsumerState<TaxPaymentEditSheet> {
           const SizedBox(height: 8),
           TextField(
             controller: _memoCtrl,
-            style: TextStyle(color: palette.textPrimary),
+            style: typo.bodyMedium,
             decoration: InputDecoration(
               labelText: 'メモ（e-Tax受付番号・納付方法など）',
+              labelStyle: typo.bodySmall.copyWith(color: palette.textSecondary),
               filled: true,
               fillColor: palette.background.withValues(alpha: 0.6),
               border: const OutlineInputBorder(),
@@ -378,8 +366,8 @@ class _TaxPaymentEditSheetState extends ConsumerState<TaxPaymentEditSheet> {
             width: double.infinity,
             child: ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.flightOrange,
-                foregroundColor: Colors.white,
+                backgroundColor: palette.primary,
+                foregroundColor: palette.onPrimary,
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
@@ -387,9 +375,12 @@ class _TaxPaymentEditSheetState extends ConsumerState<TaxPaymentEditSheet> {
               ),
               onPressed: _save,
               icon: const Icon(Icons.check_circle_outline),
-              label: const Text(
+              label: Text(
                 'この内容で保存・会計連携',
-                style: TextStyle(fontWeight: FontWeight.bold),
+                style: typo.bodyMedium.copyWith(
+                  color: palette.onPrimary,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
           ),

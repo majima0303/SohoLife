@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../core/vault/cloud_sync_status_provider.dart';
 import '../../../core/vault/deployment_mode_provider.dart';
 import '../../../core/vault/local_device_settings_storage.dart';
@@ -274,7 +275,12 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
     final notifier = ref.read(settingsProvider.notifier);
     final deviceConfig = ref.watch(localDeviceConfigProvider);
     final deployment = ref.watch(deploymentStateProvider);
-    final palette = AppThemePalette.of(context, settings.themeMode);
+    final palette = AppThemePalette.of(
+      context,
+      settings.themeMode,
+      colorTheme: settings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
     final isAdmin = deployment.effectiveRole == UserRole.admin;
 
     final effectiveLocalLatest = ref.watch(latestLocalDataTimestampProvider);
@@ -305,11 +311,7 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
                       : deployment.isCloudDbMode
                       ? 'クラウドDB同期 ＆ バックアップ'
                       : '世代バックアップ ＆ データ初期化',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                    color: palette.textPrimary,
-                  ),
+                  style: typo.bodyMedium.copyWith(fontWeight: FontWeight.bold),
                 ),
               ),
               if (_isBusy)
@@ -351,8 +353,7 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
                       child: Text(
                         'クラウドへ未保存の変更があります（最終更新: ${_formatDateTime(effectiveLocalLatest)}）。\n'
                         '他の端末へ切り替える前に「クラウド最新データを保存」を実行してください。',
-                        style: TextStyle(
-                          fontSize: 11,
+                        style: typo.caption.copyWith(
                           fontWeight: FontWeight.bold,
                           color: palette.textPrimary,
                           height: 1.4,
@@ -376,6 +377,7 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
                 children: [
                   _buildStatusRow(
                     palette,
+                    typo,
                     icon: Icons.download_done_rounded,
                     label: 'この端末の最終取込日時',
                     value: deviceConfig.lastImportedAt != null
@@ -385,6 +387,7 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
                   const SizedBox(height: 6),
                   _buildStatusRow(
                     palette,
+                    typo,
                     icon: Icons.cloud_upload_outlined,
                     label: 'この端末の最終クラウド保存',
                     value: _formatDateTime(deviceConfig.lastExportedAt),
@@ -392,6 +395,7 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
                   const SizedBox(height: 6),
                   _buildStatusRow(
                     palette,
+                    typo,
                     icon: Icons.edit_calendar_rounded,
                     label: 'この端末のデータ最新更新',
                     value: _formatDateTime(effectiveLocalLatest),
@@ -402,17 +406,12 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
             const SizedBox(height: 14),
             Text(
               '① 端末間データ受け渡し（クラウド最新データ正本）',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: palette.textPrimary,
-              ),
+              style: typo.bodySmall.copyWith(fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 4),
             Text(
               '推奨ファイル名: $syncFileName（Google Drive 等へ上書き保存して端末間で共有）',
-              style: TextStyle(
-                fontSize: 11,
+              style: typo.caption.copyWith(
                 color: palette.textSecondary,
                 fontFamily: 'Monospace',
               ),
@@ -424,17 +423,17 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
                   child: ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: palette.primary,
-                      foregroundColor: Colors.white,
+                      foregroundColor: palette.onPrimary,
                       padding: const EdgeInsets.symmetric(vertical: 11),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10),
                       ),
                     ),
                     icon: const Icon(Icons.cloud_upload_rounded, size: 16),
-                    label: const Text(
+                    label: Text(
                       'クラウド最新を保存',
-                      style: TextStyle(
-                        fontSize: 12,
+                      style: typo.bodySmall.copyWith(
+                        color: palette.onPrimary,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -455,10 +454,10 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
                       ),
                     ),
                     icon: const Icon(Icons.cloud_download_rounded, size: 16),
-                    label: const Text(
+                    label: Text(
                       'クラウド最新を取込',
-                      style: TextStyle(
-                        fontSize: 12,
+                      style: typo.bodySmall.copyWith(
+                        color: palette.primary,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -497,18 +496,15 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
                       children: [
                         Text(
                           'クラウドDB自動同期（${deployment.pattern.badgeLabel}）',
-                          style: TextStyle(
-                            fontSize: 12,
+                          style: typo.bodySmall.copyWith(
                             fontWeight: FontWeight.bold,
-                            color: palette.textPrimary,
                           ),
                         ),
                         const SizedBox(height: 3),
                         Text(
                           '変更内容はクラウドDBへ自動同期されます（未送信Outbox: 0件）。\n'
                           '税理士提出や万一の控えが必要な場合は下のスナップショット保存をご利用ください。',
-                          style: TextStyle(
-                            fontSize: 11,
+                          style: typo.caption.copyWith(
                             color: palette.textSecondary,
                             height: 1.4,
                           ),
@@ -531,16 +527,12 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
               deployment.isCloudDriveMode
                   ? '② 純粋な世代バックアップ（スナップショット保全）'
                   : '世代バックアップ（スナップショット保全）',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: palette.textPrimary,
-              ),
+              style: typo.bodySmall.copyWith(fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 4),
             Text(
               '月末締め・確定申告前など、特定時点の状態を日時付き別ファイル（soho_life_backup_*.json）で残します。',
-              style: TextStyle(fontSize: 11, color: palette.textSecondary),
+              style: typo.caption.copyWith(color: palette.textSecondary),
             ),
             const SizedBox(height: 8),
             Row(
@@ -556,10 +548,9 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
                       ),
                     ),
                     icon: const Icon(Icons.archive_outlined, size: 16),
-                    label: const Text(
+                    label: Text(
                       '世代バックアップ作成',
-                      style: TextStyle(
-                        fontSize: 12,
+                      style: typo.bodySmall.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -580,10 +571,9 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
                       ),
                     ),
                     icon: const Icon(Icons.restore_page_outlined, size: 16),
-                    label: const Text(
+                    label: Text(
                       'バックアップから復元',
-                      style: TextStyle(
-                        fontSize: 12,
+                      style: typo.bodySmall.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -610,15 +600,11 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
               ),
               title: Text(
                 'ゴミ箱（論理削除データ）を空にする',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  color: palette.textPrimary,
-                ),
+                style: typo.bodySmall.copyWith(fontWeight: FontWeight.bold),
               ),
               subtitle: Text(
                 '削除済みフラグが付いたレコードをストレージから完全消去します',
-                style: TextStyle(fontSize: 11, color: palette.textSecondary),
+                style: typo.caption.copyWith(color: palette.textSecondary),
               ),
               onTap: () async {
                 final count = await notifier.countLogicalDeletedRecords();
@@ -643,7 +629,7 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text('ゴミ箱を空にしました'),
+                      content: const Text('ゴミ箱を空にしました'),
                       backgroundColor: palette.success,
                     ),
                   );
@@ -655,15 +641,14 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
               leading: Icon(Icons.dangerous_outlined, color: palette.critical),
               title: Text(
                 '全データ完全初期化（工場出荷状態へリセット）',
-                style: TextStyle(
-                  fontSize: 12,
+                style: typo.bodySmall.copyWith(
                   fontWeight: FontWeight.bold,
                   color: palette.critical,
                 ),
               ),
               subtitle: Text(
                 '全9領域のデータ・証憑画像・設定をすべて消去します（管理者専用）',
-                style: TextStyle(fontSize: 11, color: palette.textSecondary),
+                style: typo.caption.copyWith(color: palette.textSecondary),
               ),
               onTap: () async {
                 final ok = await SohoConfirmDeleteDialog.show(
@@ -683,7 +668,7 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text('全データの初期化が完了しました'),
+                      content: const Text('全データの初期化が完了しました'),
                       backgroundColor: palette.critical,
                     ),
                   );
@@ -695,7 +680,7 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text(
                 '※ チーム運用時（③）のバックアップ・初期化操作は管理者（admin）権限のみ実行できます。',
-                style: TextStyle(fontSize: 11, color: palette.textSecondary),
+                style: typo.caption.copyWith(color: palette.textSecondary),
               ),
             ),
           ],
@@ -705,7 +690,8 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
   }
 
   Widget _buildStatusRow(
-    AppThemePalette palette, {
+    AppThemePalette palette,
+    SohoTypography typo, {
     required IconData icon,
     required String label,
     required String value,
@@ -716,13 +702,12 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
         const SizedBox(width: 6),
         Text(
           '$label: ',
-          style: TextStyle(fontSize: 11, color: palette.textSecondary),
+          style: typo.caption.copyWith(color: palette.textSecondary),
         ),
         Expanded(
           child: Text(
             value,
-            style: TextStyle(
-              fontSize: 11,
+            style: typo.caption.copyWith(
               fontWeight: FontWeight.bold,
               fontFamily: 'Monospace',
               color: palette.textPrimary,

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/module_type.dart';
 import '../../../core/module/module_registry_provider.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/soho_notification_rule_tile.dart';
 import '../settings_provider.dart';
 
@@ -31,6 +32,7 @@ class _NotificationSettingsSectionState
       settings.themeMode,
       colorTheme: settings.colorTheme,
     );
+    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
 
     // 1. ModuleType定義順でDIレジストリから現在表示すべき通知ルールを収集
     final deployedDescriptors = <NotificationRuleDescriptor>[];
@@ -78,11 +80,9 @@ class _NotificationSettingsSectionState
                   Expanded(
                     child: Text(
                       'OSローカル通知・リマインド設定',
-                      style: TextStyle(
+                      style: typo.bodyMedium.copyWith(
                         fontFamily: 'Monospace',
                         fontWeight: FontWeight.bold,
-                        fontSize: 12,
-                        color: palette.textPrimary,
                       ),
                     ),
                   ),
@@ -97,10 +97,8 @@ class _NotificationSettingsSectionState
                     ),
                     child: Text(
                       '$enabledCount / $totalCount 有効',
-                      style: TextStyle(
+                      style: typo.badge.copyWith(
                         fontFamily: 'Monospace',
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
                         color: palette.primary,
                       ),
                     ),
@@ -124,17 +122,13 @@ class _NotificationSettingsSectionState
                 children: [
                   Text(
                     '※未完了イベントが存在する場合のみ、基準日の指定営業日前に通知を発火します（完了時は自動キャンセル）。有効化されている機能モジュールのみ設定変更できます。',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: palette.textSecondary,
-                    ),
+                    style: typo.caption.copyWith(color: palette.textSecondary),
                   ),
                   const SizedBox(height: 10),
                   if (deployedDescriptors.isEmpty)
                     Text(
                       '現在表示可能な通知ルールはありません。',
-                      style: TextStyle(
-                        fontSize: 12,
+                      style: typo.bodySmall.copyWith(
                         color: palette.textSecondary,
                       ),
                     )

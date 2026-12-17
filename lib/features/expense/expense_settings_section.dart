@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/vault/local_device_settings_storage.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
@@ -42,15 +43,18 @@ class _ExpenseSettingsSectionState
   }
 
   InputDecoration _buildInputDecoration(
-    AppThemePalette palette, {
+    AppThemePalette palette,
+    SohoTypography typo, {
     String? labelText,
     String? hintText,
   }) {
     return InputDecoration(
       labelText: labelText,
-      labelStyle: TextStyle(color: palette.textSecondary, fontSize: 12),
+      labelStyle: typo.bodySmall.copyWith(color: palette.textSecondary),
       hintText: hintText,
-      hintStyle: TextStyle(color: palette.textSecondary.withValues(alpha: 0.7)),
+      hintStyle: typo.bodySmall.copyWith(
+        color: palette.textSecondary.withValues(alpha: 0.7),
+      ),
       isDense: true,
       filled: true,
       fillColor: palette.background,
@@ -65,7 +69,7 @@ class _ExpenseSettingsSectionState
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: AppColors.flightOrange, width: 1.6),
+        borderSide: BorderSide(color: palette.primary, width: 1.6),
       ),
     );
   }
@@ -79,8 +83,12 @@ class _ExpenseSettingsSectionState
     final expensesMap = ref.watch(expenseProvider);
     final appSettings = ref.watch(settingsProvider);
     final isCorporate = appSettings.businessMode == BusinessMode.corporate;
-    final canManageMasters = !appSettings.isMember;
-    final palette = AppThemePalette.of(context, appSettings.themeMode);
+    final palette = AppThemePalette.of(
+      context,
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -97,12 +105,11 @@ class _ExpenseSettingsSectionState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   '⚙️ 基本識別 ＆ 優先精算設定',
-                  style: TextStyle(
-                    color: AppColors.flightOrange,
+                  style: typo.bodyMedium.copyWith(
+                    color: palette.primary,
                     fontWeight: FontWeight.bold,
-                    fontSize: 13,
                     fontFamily: 'Monospace',
                   ),
                 ),
@@ -113,22 +120,16 @@ class _ExpenseSettingsSectionState
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            '自動採番プレフィックス',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: palette.textSecondary,
-                            ),
-                          ),
+                          Text('自動採番プレフィックス', style: typo.caption),
                           const SizedBox(height: 4),
                           TextFormField(
                             controller: _prefixController,
-                            style: TextStyle(
+                            style: typo.bodyMedium.copyWith(
+                              color: palette.primary,
+                              fontWeight: FontWeight.bold,
                               fontFamily: 'Monospace',
-                              fontSize: 13,
-                              color: palette.textPrimary,
                             ),
-                            decoration: _buildInputDecoration(palette),
+                            decoration: _buildInputDecoration(palette, typo),
                             onChanged: (val) =>
                                 settingsNotifier.updateAutoPrefix(val),
                           ),
@@ -141,29 +142,17 @@ class _ExpenseSettingsSectionState
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              '優先精算モード',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: palette.textSecondary,
-                              ),
-                            ),
+                            Text('優先精算モード', style: typo.caption),
                             const SizedBox(height: 4),
                             SegmentedButton<String>(
-                              segments: const [
+                              segments: [
                                 ButtonSegment(
                                   value: 'payroll',
-                                  label: Text(
-                                    '給与同時',
-                                    style: TextStyle(fontSize: 11),
-                                  ),
+                                  label: Text('給与同時', style: typo.caption),
                                 ),
                                 ButtonSegment(
                                   value: 'individual',
-                                  label: Text(
-                                    '個別',
-                                    style: TextStyle(fontSize: 11),
-                                  ),
+                                  label: Text('個別', style: typo.caption),
                                 ),
                               ],
                               selected: {
@@ -206,19 +195,20 @@ class _ExpenseSettingsSectionState
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      '🏢 定額固定費マスタ (自動起票設定)',
-                      style: TextStyle(
-                        color: AppColors.flightOrange,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                        fontFamily: 'Monospace',
+                    Expanded(
+                      child: Text(
+                        '🏢 定額固定費マスタ (自動起票設定)',
+                        style: typo.bodyMedium.copyWith(
+                          color: palette.primary,
+                          fontWeight: FontWeight.bold,
+                          fontFamily: 'Monospace',
+                        ),
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.add_circle_outline,
-                        color: AppColors.flightOrange,
+                        color: palette.primary,
                         size: 22,
                       ),
                       onPressed: () => _showFixedCostSheet(
@@ -226,19 +216,17 @@ class _ExpenseSettingsSectionState
                         null,
                         isCorporate,
                         palette,
+                        typo,
                       ),
                     ),
                   ],
                 ),
                 if (!isCorporate)
-                  const Padding(
-                    padding: EdgeInsets.only(bottom: 8),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
                     child: Text(
                       '※家事按分が必要な固定費は、事業割合計算後の金額でマスタ登録してください。',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: AppColors.flightOrange,
-                      ),
+                      style: typo.caption,
                     ),
                   ),
                 if (fixedCostsMap.isEmpty)
@@ -246,10 +234,7 @@ class _ExpenseSettingsSectionState
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     child: Text(
                       '登録済みの固定費マスタはありません。[＋] から登録できます。',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: palette.textSecondary,
-                      ),
+                      style: typo.bodySmall,
                     ),
                   )
                 else
@@ -271,19 +256,15 @@ class _ExpenseSettingsSectionState
                               children: [
                                 Text(
                                   '${fc.title} (¥${fc.amount.toStringAsFixed(0)})',
-                                  style: TextStyle(
+                                  style: typo.bodyMedium.copyWith(
+                                    color: palette.primary,
                                     fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                    color: palette.textPrimary,
+                                    fontFamily: 'Monospace',
                                   ),
                                 ),
                                 Text(
                                   '${fc.displayCode} | ${fc.category} | ${fc.vendor} | 毎月 ${fc.isMonthEnd ? "末日" : "${fc.payDay}日"} 引落',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: palette.textSecondary,
-                                    fontFamily: 'Monospace',
-                                  ),
+                                  style: typo.caption,
                                 ),
                               ],
                             ),
@@ -301,13 +282,14 @@ class _ExpenseSettingsSectionState
                                   fc,
                                   isCorporate,
                                   palette,
+                                  typo,
                                 ),
                               ),
                               IconButton(
-                                icon: const Icon(
+                                icon: Icon(
                                   Icons.delete_outline,
                                   size: 18,
-                                  color: AppColors.errorRed,
+                                  color: palette.critical,
                                 ),
                                 onPressed: () => _showFixedCostDeleteDialog(
                                   context,
@@ -326,6 +308,7 @@ class _ExpenseSettingsSectionState
           ),
         ),
         const SizedBox(height: 14),
+
         // 4. 勘定科目マスタ管理
         Card(
           color: palette.card,
@@ -338,19 +321,18 @@ class _ExpenseSettingsSectionState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   '📋 勘定科目マスタ管理 (参照整合性ガード付き)',
-                  style: TextStyle(
-                    color: AppColors.flightOrange,
+                  style: typo.bodyMedium.copyWith(
+                    color: palette.primary,
                     fontWeight: FontWeight.bold,
-                    fontSize: 13,
                     fontFamily: 'Monospace',
                   ),
                 ),
                 const SizedBox(height: 8),
                 Text(
                   '※使用実績のある科目は誤消去防止のため物理削除がロックされます。非表示切り替えを活用してください。',
-                  style: TextStyle(fontSize: 10, color: palette.textSecondary),
+                  style: typo.caption,
                 ),
                 const SizedBox(height: 10),
                 Wrap(
@@ -366,8 +348,7 @@ class _ExpenseSettingsSectionState
                     return InputChip(
                       label: Text(
                         cat,
-                        style: TextStyle(
-                          fontSize: 12,
+                        style: typo.bodySmall.copyWith(
                           color: isHidden
                               ? palette.textSecondary
                               : palette.textPrimary,
@@ -377,13 +358,11 @@ class _ExpenseSettingsSectionState
                         ),
                       ),
                       selected: !isHidden,
-                      selectedColor: AppColors.flightOrange.withValues(
-                        alpha: 0.2,
-                      ),
+                      selectedColor: palette.primary.withValues(alpha: 0.2),
                       backgroundColor: palette.background,
                       side: BorderSide(
                         color: !isHidden
-                            ? AppColors.flightOrange.withValues(alpha: 0.5)
+                            ? palette.primary.withValues(alpha: 0.5)
                             : palette.border,
                       ),
                       onSelected: (_) {
@@ -395,10 +374,10 @@ class _ExpenseSettingsSectionState
                               size: 14,
                               color: palette.textSecondary,
                             )
-                          : const Icon(
+                          : Icon(
                               Icons.visibility_outlined,
                               size: 14,
-                              color: AppColors.flightOrange,
+                              color: palette.primary,
                             ),
                       onDeleted: isUsed
                           ? null
@@ -418,10 +397,10 @@ class _ExpenseSettingsSectionState
                               size: 13,
                               color: palette.textSecondary,
                             )
-                          : const Icon(
+                          : Icon(
                               Icons.close_rounded,
                               size: 14,
-                              color: AppColors.errorRed,
+                              color: palette.critical,
                             ),
                     );
                   }).toList(),
@@ -432,12 +411,12 @@ class _ExpenseSettingsSectionState
                     Expanded(
                       child: TextField(
                         controller: _newCategoryController,
-                        style: TextStyle(
-                          fontSize: 12,
+                        style: typo.bodySmall.copyWith(
                           color: palette.textPrimary,
                         ),
                         decoration: _buildInputDecoration(
                           palette,
+                          typo,
                           hintText: '新しい勘定科目名を追加',
                         ),
                       ),
@@ -445,8 +424,8 @@ class _ExpenseSettingsSectionState
                     const SizedBox(width: 8),
                     ElevatedButton(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.flightOrange,
-                        foregroundColor: Colors.white,
+                        backgroundColor: palette.primary,
+                        foregroundColor: palette.onPrimary,
                       ),
                       onPressed: () {
                         final cat = _newCategoryController.text.trim();
@@ -455,7 +434,13 @@ class _ExpenseSettingsSectionState
                           _newCategoryController.clear();
                         }
                       },
-                      child: const Text('追加'),
+                      child: Text(
+                        '追加',
+                        style: typo.bodySmall.copyWith(
+                          color: palette.onPrimary,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -472,6 +457,7 @@ class _ExpenseSettingsSectionState
     FixedCostRecord? initial,
     bool isCorporate,
     AppThemePalette palette,
+    SohoTypography typo,
   ) {
     final titleCtrl = TextEditingController(text: initial?.title ?? '');
     final amountCtrl = TextEditingController(
@@ -492,6 +478,7 @@ class _ExpenseSettingsSectionState
     final expenseSettings = ref.read(expenseSettingsProvider);
     final fixedCostsNotifier = ref.read(fixedCostsProvider.notifier);
     final appSettings = ref.read(settingsProvider);
+
     showSohoAdaptiveSheet(
       context: context,
       palette: palette,
@@ -506,18 +493,17 @@ class _ExpenseSettingsSectionState
                 children: [
                   Text(
                     initial == null ? '🏢 定額固定費マスタ追加' : '✏️ 定額固定費マスタ編集',
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 16,
+                    style: typo.titleMedium.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   const SizedBox(height: 14),
                   TextField(
                     controller: titleCtrl,
-                    style: TextStyle(color: palette.textPrimary, fontSize: 13),
+                    style: typo.bodySmall.copyWith(color: palette.textPrimary),
                     decoration: _buildInputDecoration(
                       palette,
+                      typo,
                       labelText: '件名・摘要 (例: 事務所家賃)',
                     ),
                   ),
@@ -525,41 +511,44 @@ class _ExpenseSettingsSectionState
                   TextField(
                     controller: amountCtrl,
                     keyboardType: TextInputType.number,
-                    style: TextStyle(
+                    style: typo.bodySmall.copyWith(
                       color: palette.textPrimary,
                       fontFamily: 'Monospace',
-                      fontSize: 13,
                     ),
                     decoration: _buildInputDecoration(
                       palette,
+                      typo,
                       labelText: '金額 (税込¥)',
                     ),
                   ),
                   const SizedBox(height: 10),
                   TextField(
                     controller: vendorCtrl,
-                    style: TextStyle(color: palette.textPrimary, fontSize: 13),
+                    style: typo.bodySmall.copyWith(color: palette.textPrimary),
                     decoration: _buildInputDecoration(
                       palette,
+                      typo,
                       labelText: '支払先 (例: ○○不動産)',
                     ),
                   ),
                   const SizedBox(height: 10),
-                  DropdownButtonFormField(
+                  DropdownButtonFormField<String>(
                     initialValue: expenseSettings.categories.contains(category)
                         ? category
                         : (expenseSettings.categories.isNotEmpty
                               ? expenseSettings.categories.first
                               : '地代家賃'),
                     dropdownColor: palette.card,
-                    style: TextStyle(color: palette.textPrimary, fontSize: 13),
+                    style: typo.bodySmall.copyWith(color: palette.textPrimary),
                     items: expenseSettings.categories
                         .map(
                           (c) => DropdownMenuItem(
                             value: c,
                             child: Text(
                               c,
-                              style: TextStyle(color: palette.textPrimary),
+                              style: typo.bodySmall.copyWith(
+                                color: palette.textPrimary,
+                              ),
                             ),
                           ),
                         )
@@ -569,19 +558,20 @@ class _ExpenseSettingsSectionState
                     },
                     decoration: _buildInputDecoration(
                       palette,
+                      typo,
                       labelText: '勘定科目',
                     ),
                   ),
                   const SizedBox(height: 10),
                   TextField(
                     controller: invoiceCtrl,
-                    style: TextStyle(
+                    style: typo.bodySmall.copyWith(
                       color: palette.textPrimary,
                       fontFamily: 'Monospace',
-                      fontSize: 13,
                     ),
                     decoration: _buildInputDecoration(
                       palette,
+                      typo,
                       labelText: 'インボイスNo (T13桁・任意)',
                     ),
                   ),
@@ -593,15 +583,15 @@ class _ExpenseSettingsSectionState
                           controller: payDayCtrl,
                           enabled: !isMonthEnd,
                           keyboardType: TextInputType.number,
-                          style: TextStyle(
+                          style: typo.bodySmall.copyWith(
                             color: isMonthEnd
                                 ? palette.textSecondary
                                 : palette.textPrimary,
                             fontFamily: 'Monospace',
-                            fontSize: 13,
                           ),
                           decoration: _buildInputDecoration(
                             palette,
+                            typo,
                             labelText: isMonthEnd
                                 ? '毎月引落日 (当月末日)'
                                 : '毎月引落日 (1-31)',
@@ -611,7 +601,7 @@ class _ExpenseSettingsSectionState
                       const SizedBox(width: 8),
                       Checkbox(
                         value: isMonthEnd,
-                        activeColor: AppColors.flightOrange,
+                        activeColor: palette.primary,
                         onChanged: (val) {
                           setSheetState(() {
                             isMonthEnd = val ?? false;
@@ -625,8 +615,7 @@ class _ExpenseSettingsSectionState
                       ),
                       Text(
                         '当月末日',
-                        style: TextStyle(
-                          fontSize: 12,
+                        style: typo.bodySmall.copyWith(
                           color: palette.textPrimary,
                         ),
                       ),
@@ -637,13 +626,12 @@ class _ExpenseSettingsSectionState
                       contentPadding: EdgeInsets.zero,
                       title: Text(
                         '自動起票時要精算 (役員立替)',
-                        style: TextStyle(
-                          fontSize: 12,
+                        style: typo.bodySmall.copyWith(
                           color: palette.textPrimary,
                         ),
                       ),
                       value: defaultReimbursable,
-                      activeTrackColor: AppColors.flightOrange,
+                      activeTrackColor: palette.primary,
                       onChanged: (val) {
                         setSheetState(() => defaultReimbursable = val);
                       },
@@ -656,14 +644,16 @@ class _ExpenseSettingsSectionState
                         onPressed: () => Navigator.pop(sheetCtx),
                         child: Text(
                           'キャンセル',
-                          style: TextStyle(color: palette.textSecondary),
+                          style: typo.bodySmall.copyWith(
+                            color: palette.textSecondary,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
                       ElevatedButton(
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.flightOrange,
-                          foregroundColor: Colors.white,
+                          backgroundColor: palette.primary,
+                          foregroundColor: palette.onPrimary,
                         ),
                         onPressed: () async {
                           final title = titleCtrl.text.trim();
@@ -707,7 +697,13 @@ class _ExpenseSettingsSectionState
                           await fixedCostsNotifier.saveFixedCost(record);
                           if (sheetCtx.mounted) Navigator.pop(sheetCtx);
                         },
-                        child: const Text('保存'),
+                        child: Text(
+                          '保存',
+                          style: typo.bodySmall.copyWith(
+                            color: palette.onPrimary,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -720,7 +716,7 @@ class _ExpenseSettingsSectionState
     );
   }
 
-  Future _showFixedCostDeleteDialog(
+  Future<void> _showFixedCostDeleteDialog(
     BuildContext context,
     FixedCostRecord fc,
     FixedCostsNotifier notifier,
@@ -842,6 +838,8 @@ class _GeminiOcrSettingsCardState extends ConsumerState<GeminiOcrSettingsCard> {
   @override
   Widget build(BuildContext context) {
     final AppThemePalette palette = widget.palette;
+    final fontScale = ref.watch(settingsProvider.select((s) => s.fontScale));
+    final typo = SohoTypography(palette: palette, scale: fontScale);
     final String currentSavedKey = ref.watch(geminiApiKeyProvider);
 
     if (_apiKeyController.text.isEmpty && currentSavedKey.isNotEmpty) {
@@ -862,12 +860,11 @@ class _GeminiOcrSettingsCardState extends ConsumerState<GeminiOcrSettingsCard> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
+                Text(
                   '🤖 領収書OCR・Gemini API設定',
-                  style: TextStyle(
-                    color: AppColors.flightOrange,
+                  style: typo.bodyMedium.copyWith(
+                    color: palette.primary,
                     fontWeight: FontWeight.bold,
-                    fontSize: 13,
                     fontFamily: 'Monospace',
                   ),
                 ),
@@ -879,19 +876,17 @@ class _GeminiOcrSettingsCardState extends ConsumerState<GeminiOcrSettingsCard> {
                   decoration: BoxDecoration(
                     color:
                         (currentSavedKey.isNotEmpty
-                                ? AppColors.successGreen
-                                : AppColors.flightOrange)
+                                ? palette.success
+                                : palette.primary)
                             .withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
                     currentSavedKey.isNotEmpty ? '設定済' : '未設定',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
+                    style: typo.badge.copyWith(
                       color: currentSavedKey.isNotEmpty
-                          ? AppColors.successGreen
-                          : AppColors.flightOrange,
+                          ? palette.success
+                          : palette.primary,
                     ),
                   ),
                 ),
@@ -900,22 +895,21 @@ class _GeminiOcrSettingsCardState extends ConsumerState<GeminiOcrSettingsCard> {
             const SizedBox(height: 6),
             Text(
               '※APIキーはこの端末のローカル領域のみに保存され、JSONバックアップには含まれません。',
-              style: TextStyle(fontSize: 11, color: palette.textSecondary),
+              style: typo.caption,
             ),
             const SizedBox(height: 10),
             TextField(
               controller: _apiKeyController,
               obscureText: _obscureText,
-              style: TextStyle(
+              style: typo.bodyMedium.copyWith(
+                color: palette.primary,
+                fontWeight: FontWeight.bold,
                 fontFamily: 'Monospace',
-                fontSize: 13,
-                color: palette.textPrimary,
               ),
               decoration: InputDecoration(
                 labelText: 'Gemini API Key (AIza...)',
-                labelStyle: TextStyle(
+                labelStyle: typo.bodySmall.copyWith(
                   color: palette.textSecondary,
-                  fontSize: 12,
                 ),
                 isDense: true,
                 filled: true,
@@ -954,14 +948,14 @@ class _GeminiOcrSettingsCardState extends ConsumerState<GeminiOcrSettingsCard> {
                       : const Icon(Icons.wifi_tethering_rounded, size: 16),
                   label: Text(
                     _isTesting ? 'テスト中...' : '接続テスト',
-                    style: const TextStyle(fontSize: 12),
+                    style: typo.bodySmall,
                   ),
                 ),
                 const SizedBox(width: 8),
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.flightOrange,
-                    foregroundColor: Colors.white,
+                    backgroundColor: palette.primary,
+                    foregroundColor: palette.onPrimary,
                   ),
                   onPressed: () async {
                     await ref
@@ -969,16 +963,19 @@ class _GeminiOcrSettingsCardState extends ConsumerState<GeminiOcrSettingsCard> {
                         .saveApiKey(_apiKeyController.text);
                     if (!context.mounted) return;
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Gemini APIキーを端末ローカルに保存しました'),
-                        backgroundColor: AppColors.successGreen,
+                      SnackBar(
+                        content: const Text('Gemini APIキーを端末ローカルに保存しました'),
+                        backgroundColor: palette.success,
                       ),
                     );
                   },
                   icon: const Icon(Icons.save_rounded, size: 16),
-                  label: const Text(
+                  label: Text(
                     '保存',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                    style: typo.bodySmall.copyWith(
+                      color: palette.onPrimary,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
               ],
@@ -993,19 +990,18 @@ class _GeminiOcrSettingsCardState extends ConsumerState<GeminiOcrSettingsCard> {
                         : Icons.error_outline_rounded,
                     size: 15,
                     color: _lastTestSuccess == true
-                        ? AppColors.successGreen
-                        : AppColors.errorRed,
+                        ? palette.success
+                        : palette.critical,
                   ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       _testResultMessage!,
-                      style: TextStyle(
-                        fontSize: 11,
+                      style: typo.caption.copyWith(
                         fontWeight: FontWeight.bold,
                         color: _lastTestSuccess == true
-                            ? AppColors.successGreen
-                            : AppColors.errorRed,
+                            ? palette.success
+                            : palette.critical,
                       ),
                     ),
                   ),

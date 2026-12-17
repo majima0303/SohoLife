@@ -413,17 +413,22 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // --- 3/7 の月次サマリーヘッダー部分（Row） ---
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    '月次サマリー (出勤切上・退勤切捨試算)',
-                    style: typo.caption.copyWith(
-                      color: palette.textSecondary,
-                      fontFamily: 'Monospace',
-                      fontWeight: FontWeight.bold,
+                  Flexible(
+                    child: Text(
+                      '月次サマリー (出勤切上・退勤切捨試算)',
+                      overflow: TextOverflow.ellipsis,
+                      style: typo.caption.copyWith(
+                        color: palette.textSecondary,
+                        fontFamily: 'Monospace',
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
+                  const SizedBox(width: 8),
                   Text(
                     '丸め: ${settings.roundingUnit.label}',
                     style: typo.caption.copyWith(
@@ -434,6 +439,7 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                   ),
                 ],
               ),
+
               const SizedBox(height: 10),
               Row(
                 children: [
@@ -633,160 +639,174 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                     ? palette.info
                     : palette.textPrimary));
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
+    // --- 4/7 の _buildDailyAttendanceTile の return 部分 ---
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
         color: cardColor,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: borderColor,
-          width: (isSelected || isForgotClockOut) ? 1.5 : 1.0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(
+            color: borderColor,
+            width: (isSelected || isForgotClockOut) ? 1.5 : 1.0,
+          ),
         ),
-      ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        leading: Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: isToday
-                ? palette.info.withValues(alpha: 0.12)
-                : (isWeekend ? palette.background : palette.card),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 6,
+          ),
+          leading: Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
               color: isToday
-                  ? palette.info
-                  : (dateObj.weekday == DateTime.sunday
-                        ? palette.critical.withValues(alpha: 0.5)
-                        : (dateObj.weekday == DateTime.saturday
-                              ? palette.info.withValues(alpha: 0.5)
-                              : palette.border)),
-              width: isToday ? 1.4 : 1.0,
+                  ? palette.info.withValues(alpha: 0.12)
+                  : (isWeekend ? palette.background : palette.card),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: isToday
+                    ? palette.info
+                    : (dateObj.weekday == DateTime.sunday
+                          ? palette.critical.withValues(alpha: 0.5)
+                          : (dateObj.weekday == DateTime.saturday
+                                ? palette.info.withValues(alpha: 0.5)
+                                : palette.border)),
+                width: isToday ? 1.4 : 1.0,
+              ),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  '${dateObj.day}',
+                  style: typo.bodyMedium.copyWith(
+                    color: dayColor,
+                    fontWeight: FontWeight.bold,
+                    fontFamily: 'Monospace',
+                  ),
+                ),
+                Text(
+                  isToday ? '今日' : weekdayStr,
+                  style: typo.caption.copyWith(
+                    color:
+                        isToday ||
+                            dateObj.weekday == DateTime.sunday ||
+                            dateObj.weekday == DateTime.saturday
+                        ? dayColor
+                        : palette.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ),
           ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
+          title: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Flexible(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        timeRangeStr,
+                        overflow: TextOverflow.ellipsis,
+                        style: typo.bodySmall.copyWith(
+                          color: record?.clockIn != null
+                              ? palette.textPrimary
+                              : palette.textSecondary,
+                          fontFamily: 'Monospace',
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    if (isClockedIn) ...[
+                      const SizedBox(width: 6),
+                      SohoStatusBadge(
+                        label: isToday ? '勤務中' : '退勤未打刻',
+                        color: isToday ? palette.success : palette.critical,
+                      ),
+                    ],
+                    if (record?.isAutoClockedIn ?? false) ...[
+                      const SizedBox(width: 4),
+                      SohoTagBadge(label: 'GPS', color: palette.success),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              SohoTagBadge(label: displayCode, color: palette.textSecondary),
+            ],
+          ),
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(
+                  child: Text(
+                    '${dayType.label} | 予定:${expectedH > 0 ? "${expectedH.toStringAsFixed(1)}h" : "-"}',
+                    overflow: TextOverflow.ellipsis,
+                    style: typo.caption.copyWith(
+                      color: palette.textSecondary,
+                      fontFamily: 'Monospace',
+                    ),
+                  ),
+                ),
+                if (record != null && record.allocations.isNotEmpty) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    '工数:${record.allocations.length}件',
+                    style: typo.caption.copyWith(
+                      color: palette.primary,
+                      fontFamily: 'Monospace',
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                '${dateObj.day}',
+                '${exactNet.toStringAsFixed(1)}h',
                 style: typo.bodyMedium.copyWith(
-                  color: dayColor,
+                  color: exactNet > 0 ? palette.primary : palette.textSecondary,
                   fontWeight: FontWeight.bold,
                   fontFamily: 'Monospace',
                 ),
               ),
-              Text(
-                isToday ? '今日' : weekdayStr,
-                style: typo.caption.copyWith(
-                  color:
-                      isToday ||
-                          dateObj.weekday == DateTime.sunday ||
-                          dateObj.weekday == DateTime.saturday
-                      ? dayColor
-                      : palette.textSecondary,
-                  fontWeight: FontWeight.w600,
-                ),
+              const SizedBox(width: 2),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: palette.textSecondary,
+                size: 18,
               ),
             ],
           ),
-        ),
-        title: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Flexible(
-              child: Row(
-                children: [
-                  Flexible(
-                    child: Text(
-                      timeRangeStr,
-                      overflow: TextOverflow.ellipsis,
-                      style: typo.bodySmall.copyWith(
-                        color: record?.clockIn != null
-                            ? palette.textPrimary
-                            : palette.textSecondary,
-                        fontFamily: 'Monospace',
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  if (isClockedIn) ...[
-                    const SizedBox(width: 6),
-                    SohoStatusBadge(
-                      label: isToday ? '勤務中' : '退勤未打刻',
-                      color: isToday ? palette.success : palette.critical,
-                    ),
-                  ],
-                  if (record?.isAutoClockedIn ?? false) ...[
-                    const SizedBox(width: 4),
-                    SohoTagBadge(label: 'GPS', color: palette.success),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(width: 6),
-            SohoTagBadge(label: displayCode, color: palette.textSecondary),
-          ],
-        ),
-        subtitle: Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                '${dayType.label} | 予定:${expectedH > 0 ? "${expectedH.toStringAsFixed(1)}h" : "-"}',
-                style: typo.caption.copyWith(
-                  color: palette.textSecondary,
-                  fontFamily: 'Monospace',
+          onTap: () {
+            if (isTwoPane) {
+              setState(() {
+                _selectedDateKey = (_selectedDateKey == dateKey)
+                    ? null
+                    : dateKey;
+              });
+            } else {
+              showModalBottomSheet(
+                context: context,
+                isScrollControlled: true,
+                backgroundColor: Colors.transparent,
+                builder: (context) => AttendanceBottomSheet(
+                  dateKey: dateKey,
+                  targetUserId: targetUserId,
                 ),
-              ),
-              if (record != null && record.allocations.isNotEmpty)
-                Text(
-                  '工数:${record.allocations.length}件',
-                  style: typo.caption.copyWith(
-                    color: palette.primary,
-                    fontFamily: 'Monospace',
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-            ],
-          ),
+              );
+            }
+          },
         ),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '${exactNet.toStringAsFixed(1)}h',
-              style: typo.bodyMedium.copyWith(
-                color: exactNet > 0 ? palette.primary : palette.textSecondary,
-                fontWeight: FontWeight.bold,
-                fontFamily: 'Monospace',
-              ),
-            ),
-            const SizedBox(width: 2),
-            Icon(
-              Icons.chevron_right_rounded,
-              color: palette.textSecondary,
-              size: 18,
-            ),
-          ],
-        ),
-        onTap: () {
-          if (isTwoPane) {
-            setState(() {
-              _selectedDateKey = (_selectedDateKey == dateKey) ? null : dateKey;
-            });
-          } else {
-            showModalBottomSheet(
-              context: context,
-              isScrollControlled: true,
-              backgroundColor: Colors.transparent,
-              builder: (context) => AttendanceBottomSheet(
-                dateKey: dateKey,
-                targetUserId: targetUserId,
-              ),
-            );
-          }
-        },
       ),
     );
   }

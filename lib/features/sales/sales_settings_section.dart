@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
@@ -42,15 +43,18 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
   }
 
   InputDecoration _buildInputDecoration(
-    AppThemePalette palette, {
+    AppThemePalette palette,
+    SohoTypography typo, {
     String? labelText,
     String? hintText,
   }) {
     return InputDecoration(
       labelText: labelText,
-      labelStyle: TextStyle(color: palette.textSecondary, fontSize: 12),
+      labelStyle: typo.bodySmall.copyWith(color: palette.textSecondary),
       hintText: hintText,
-      hintStyle: TextStyle(color: palette.textSecondary.withValues(alpha: 0.7)),
+      hintStyle: typo.bodySmall.copyWith(
+        color: palette.textSecondary.withValues(alpha: 0.7),
+      ),
       isDense: true,
       filled: true,
       fillColor: palette.background,
@@ -65,12 +69,18 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: AppColors.flightOrange, width: 1.6),
+        borderSide: BorderSide(color: palette.primary, width: 1.6),
       ),
     );
   }
 
   void _savePrefixSettings() {
+    final settingsState = ref.read(settingsProvider);
+    final palette = AppThemePalette.of(
+      context,
+      settingsState.themeMode,
+      colorTheme: settingsState.colorTheme,
+    );
     final current = ref.read(salesSettingsProvider);
     final updated = current.copyWith(
       autoPrefixEstimate: _estPrefixController.text.trim(),
@@ -78,14 +88,18 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
     );
     ref.read(salesSettingsProvider.notifier).saveSettings(updated);
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('自動採番プレフィックスを保存しました'),
-        backgroundColor: AppColors.successGreen,
+      SnackBar(
+        content: const Text('自動採番プレフィックスを保存しました'),
+        backgroundColor: palette.success,
       ),
     );
   }
 
-  void _showClientSheet(AppThemePalette palette, [ClientPreset? editPreset]) {
+  void _showClientSheet(
+    AppThemePalette palette,
+    SohoTypography typo, [
+    ClientPreset? editPreset,
+  ]) {
     final nameCtrl = TextEditingController(text: editPreset?.name ?? '');
     final deptCtrl = TextEditingController(
       text: editPreset?.departmentName ?? '',
@@ -120,18 +134,15 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
               children: [
                 Text(
                   editPreset != null ? '🏢 取引先マスタ編集' : '🏢 取引先マスタ新規登録',
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: typo.titleMedium.copyWith(fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 14),
                 TextField(
                   controller: nameCtrl,
-                  style: TextStyle(color: palette.textPrimary, fontSize: 13),
+                  style: typo.bodySmall.copyWith(color: palette.textPrimary),
                   decoration: _buildInputDecoration(
                     palette,
+                    typo,
                     labelText: '取引先名称 (会社名/屋号) *',
                   ),
                 ),
@@ -141,12 +152,12 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                     Expanded(
                       child: TextField(
                         controller: deptCtrl,
-                        style: TextStyle(
+                        style: typo.bodySmall.copyWith(
                           color: palette.textPrimary,
-                          fontSize: 13,
                         ),
                         decoration: _buildInputDecoration(
                           palette,
+                          typo,
                           labelText: '部署名',
                         ),
                       ),
@@ -155,12 +166,12 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                     Expanded(
                       child: TextField(
                         controller: contactCtrl,
-                        style: TextStyle(
+                        style: typo.bodySmall.copyWith(
                           color: palette.textPrimary,
-                          fontSize: 13,
                         ),
                         decoration: _buildInputDecoration(
                           palette,
+                          typo,
                           labelText: '担当者名',
                         ),
                       ),
@@ -173,12 +184,12 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                     Expanded(
                       child: TextField(
                         controller: emailCtrl,
-                        style: TextStyle(
+                        style: typo.bodySmall.copyWith(
                           color: palette.textPrimary,
-                          fontSize: 13,
                         ),
                         decoration: _buildInputDecoration(
                           palette,
+                          typo,
                           labelText: 'メールアドレス',
                         ),
                       ),
@@ -188,12 +199,12 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                       width: 84,
                       child: TextField(
                         controller: honorificCtrl,
-                        style: TextStyle(
+                        style: typo.bodySmall.copyWith(
                           color: palette.textPrimary,
-                          fontSize: 13,
                         ),
                         decoration: _buildInputDecoration(
                           palette,
+                          typo,
                           labelText: '敬称',
                         ),
                       ),
@@ -203,18 +214,15 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                 const SizedBox(height: 10),
                 Text(
                   'デフォルト支払サイト',
-                  style: TextStyle(
-                    color: palette.textSecondary,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                  ),
+                  style: typo.caption.copyWith(fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 4),
                 TextField(
                   controller: payTermsCtrl,
-                  style: TextStyle(color: palette.textPrimary, fontSize: 13),
+                  style: typo.bodySmall.copyWith(color: palette.textPrimary),
                   decoration: _buildInputDecoration(
                     palette,
+                    typo,
                     hintText: '例: 当月末締め翌月末払い',
                   ),
                 ),
@@ -231,8 +239,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                               side: BorderSide(color: palette.border),
                               label: Text(
                                 term,
-                                style: TextStyle(
-                                  fontSize: 10,
+                                style: typo.caption.copyWith(
                                   color: palette.textPrimary,
                                 ),
                               ),
@@ -250,15 +257,14 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                   children: [
                     Checkbox(
                       value: withholding,
-                      activeColor: AppColors.flightOrange,
+                      activeColor: palette.primary,
                       onChanged: (val) {
                         setSheetState(() => withholding = val ?? true);
                       },
                     ),
                     Text(
                       'デフォルトで源泉徴収あり',
-                      style: TextStyle(
-                        fontSize: 12,
+                      style: typo.bodySmall.copyWith(
                         color: palette.textPrimary,
                       ),
                     ),
@@ -269,7 +275,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                     children: [
                       Checkbox(
                         value: withholdingBaseInc,
-                        activeColor: AppColors.flightOrange,
+                        activeColor: palette.primary,
                         onChanged: (val) {
                           setSheetState(
                             () => withholdingBaseInc = val ?? false,
@@ -277,13 +283,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                         },
                       ),
                       Expanded(
-                        child: Text(
-                          '税込額ベースで源泉算定 (例外)',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: palette.textSecondary,
-                          ),
-                        ),
+                        child: Text('税込額ベースで源泉算定 (例外)', style: typo.caption),
                       ),
                     ],
                   ),
@@ -295,14 +295,16 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                       onPressed: () => Navigator.pop(sheetCtx),
                       child: Text(
                         'キャンセル',
-                        style: TextStyle(color: palette.textSecondary),
+                        style: typo.bodySmall.copyWith(
+                          color: palette.textSecondary,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
                     ElevatedButton(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.flightOrange,
-                        foregroundColor: Colors.white,
+                        backgroundColor: palette.primary,
+                        foregroundColor: palette.onPrimary,
                       ),
                       onPressed: () async {
                         if (nameCtrl.text.trim().isEmpty) return;
@@ -335,7 +337,13 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                         }
                         if (sheetCtx.mounted) Navigator.pop(sheetCtx);
                       },
-                      child: const Text('保存'),
+                      child: Text(
+                        '保存',
+                        style: typo.bodySmall.copyWith(
+                          color: palette.onPrimary,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -347,7 +355,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
     );
   }
 
-  Future<void> _showDeleteClientConfirmDialog(ClientPreset preset) async {
+  Future _showDeleteClientConfirmDialog(ClientPreset preset) async {
     final confirmed = await SohoConfirmDeleteDialog.show(
       context,
       title: '取引先マスタ削除の確認',
@@ -364,7 +372,15 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
   @override
   Widget build(BuildContext context) {
     final settingsState = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(context, settingsState.themeMode);
+    final palette = AppThemePalette.of(
+      context,
+      settingsState.themeMode,
+      colorTheme: settingsState.colorTheme,
+    );
+    final typo = SohoTypography(
+      palette: palette,
+      scale: settingsState.fontScale,
+    );
     final salesSettings = ref.watch(salesSettingsProvider);
 
     return Column(
@@ -373,14 +389,10 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
         const SizedBox(height: 8),
         Text(
           '💰 販売・売上入金管理 詳細設定',
-          style: TextStyle(
-            color: palette.textPrimary,
-            fontSize: 14,
-            fontWeight: FontWeight.bold,
-            fontFamily: 'Monospace',
-          ),
+          style: typo.titleMedium.copyWith(fontFamily: 'Monospace'),
         ),
         const SizedBox(height: 12),
+
         // 1. 自動採番プレフィックス設定 (見積 / 請求)
         Container(
           padding: const EdgeInsets.all(12),
@@ -394,11 +406,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
             children: [
               Text(
                 '自動採番キープレフィックス',
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
-                ),
+                style: typo.bodyMedium.copyWith(fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 10),
               Row(
@@ -408,10 +416,10 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                       controller: _estPrefixController,
                       decoration: _buildInputDecoration(
                         palette,
+                        typo,
                         labelText: '見積書 (初期値 EST-)',
                       ),
-                      style: TextStyle(
-                        fontSize: 12,
+                      style: typo.bodySmall.copyWith(
                         fontFamily: 'Monospace',
                         color: palette.textPrimary,
                       ),
@@ -423,10 +431,10 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                       controller: _invPrefixController,
                       decoration: _buildInputDecoration(
                         palette,
+                        typo,
                         labelText: '請求書 (初期値 INV-)',
                       ),
-                      style: TextStyle(
-                        fontSize: 12,
+                      style: typo.bodySmall.copyWith(
                         fontFamily: 'Monospace',
                         color: palette.textPrimary,
                       ),
@@ -439,18 +447,25 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                 alignment: Alignment.centerRight,
                 child: ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.flightOrange,
-                    foregroundColor: Colors.white,
+                    backgroundColor: palette.primary,
+                    foregroundColor: palette.onPrimary,
                   ),
                   onPressed: _savePrefixSettings,
                   icon: const Icon(Icons.save_rounded, size: 16),
-                  label: const Text('採番設定を保存', style: TextStyle(fontSize: 12)),
+                  label: Text(
+                    '採番設定を保存',
+                    style: typo.bodySmall.copyWith(
+                      color: palette.onPrimary,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ),
               ),
             ],
           ),
         ),
         const SizedBox(height: 12),
+
         // 2. 取引先マスタ管理
         Container(
           padding: const EdgeInsets.all(12),
@@ -467,19 +482,17 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                 children: [
                   Text(
                     '🏢 取引先マスタ一覧 (${salesSettings.clientPresets.length}件)',
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 13,
+                    style: typo.bodyMedium.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.add_circle_outline_rounded,
-                      color: AppColors.flightOrange,
+                      color: palette.primary,
                       size: 20,
                     ),
-                    onPressed: () => _showClientSheet(palette),
+                    onPressed: () => _showClientSheet(palette, typo),
                   ),
                 ],
               ),
@@ -489,10 +502,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Text(
                     '登録済みの取引先はありません。[＋] から追加できます。',
-                    style: TextStyle(
-                      color: palette.textSecondary,
-                      fontSize: 12,
-                    ),
+                    style: typo.bodySmall,
                   ),
                 )
               else
@@ -514,19 +524,15 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                             children: [
                               Text(
                                 preset.name,
-                                style: TextStyle(
+                                style: typo.bodySmall.copyWith(
                                   color: palette.textPrimary,
-                                  fontSize: 12,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
                               const SizedBox(height: 2),
                               Text(
                                 '支払サイト: ${preset.defaultPaymentTerm} / 源泉徴収: ${preset.defaultWithholdingTax ? "あり" : "なし"}',
-                                style: TextStyle(
-                                  color: palette.textSecondary,
-                                  fontSize: 10.5,
-                                ),
+                                style: typo.caption,
                               ),
                             ],
                           ),
@@ -534,19 +540,19 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                         Row(
                           children: [
                             IconButton(
-                              icon: const Icon(
+                              icon: Icon(
                                 Icons.edit_rounded,
                                 size: 16,
-                                color: AppColors.flightOrange,
+                                color: palette.primary,
                               ),
                               onPressed: () =>
-                                  _showClientSheet(palette, preset),
+                                  _showClientSheet(palette, typo, preset),
                             ),
                             IconButton(
-                              icon: const Icon(
+                              icon: Icon(
                                 Icons.delete_outline_rounded,
                                 size: 16,
-                                color: AppColors.errorRed,
+                                color: palette.critical,
                               ),
                               onPressed: () =>
                                   _showDeleteClientConfirmDialog(preset),

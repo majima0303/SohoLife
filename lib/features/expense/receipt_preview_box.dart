@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/vault/receipt_storage_repository.dart';
+import '../settings/settings_provider.dart';
 import 'expense_model.dart';
 
 /// 🖼️ 証憑プレビューウィジェット（分離バイナリ / Base64 両対応 ＆ タップ全画面拡大）
@@ -118,7 +120,13 @@ class _ReceiptStoragePreviewBoxState
 
   @override
   Widget build(BuildContext context) {
-    final palette = widget.palette;
+    final appSettings = ref.watch(settingsProvider);
+    final palette = AppThemePalette.of(
+      context,
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
 
     return Container(
       padding: const EdgeInsets.all(10),
@@ -135,15 +143,14 @@ class _ReceiptStoragePreviewBoxState
               Icon(
                 _isPdf ? Icons.picture_as_pdf_rounded : Icons.image_outlined,
                 size: 16,
-                color: AppColors.flightOrange,
+                color: palette.primary,
               ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   _isPdf ? '電子取引データ (PDF)' : '証憑スキャン・領収書画像（タップで拡大）',
-                  style: TextStyle(
+                  style: typo.bodySmall.copyWith(
                     color: palette.textPrimary,
-                    fontSize: 12,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -172,7 +179,7 @@ class _ReceiptStoragePreviewBoxState
                     ? '証憑データの読み込みに失敗しました (${widget.record.receiptIds.join(", ")})'
                     : '証憑データは添付されていません',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: palette.textSecondary, fontSize: 12),
+                style: typo.bodySmall,
               ),
             )
           else if (_isPdf)
@@ -187,10 +194,10 @@ class _ReceiptStoragePreviewBoxState
               ),
               child: Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.picture_as_pdf_rounded,
                     size: 36,
-                    color: AppColors.flightOrange,
+                    color: palette.primary,
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -204,19 +211,15 @@ class _ReceiptStoragePreviewBoxState
                               : 'PDF証憑ファイル',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
+                          style: typo.bodySmall.copyWith(
                             color: palette.textPrimary,
-                            fontSize: 12,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
                         const SizedBox(height: 2),
                         Text(
                           '電子取引データとして分離保存済み (${(_bytes!.length / 1024).toStringAsFixed(1)} KB)',
-                          style: TextStyle(
-                            color: palette.textSecondary,
-                            fontSize: 11,
-                          ),
+                          style: typo.caption,
                         ),
                       ],
                     ),
@@ -244,13 +247,7 @@ class _ReceiptStoragePreviewBoxState
                           Object error,
                           StackTrace? stack,
                         ) => Center(
-                          child: Text(
-                            '証憑画像をプレビューできません',
-                            style: TextStyle(
-                              color: palette.textSecondary,
-                              fontSize: 12,
-                            ),
-                          ),
+                          child: Text('証憑画像をプレビューできません', style: typo.bodySmall),
                         ),
                   ),
                 ),

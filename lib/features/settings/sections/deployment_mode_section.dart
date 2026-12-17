@@ -121,7 +121,7 @@ class DeploymentModeSection extends ConsumerWidget {
                             color:
                                 (isLocked
                                         ? palette.textSecondary
-                                        : AppColors.successGreen)
+                                        : palette.success)
                                     .withValues(alpha: 0.18),
                             borderRadius: BorderRadius.circular(4),
                           ),
@@ -132,7 +132,7 @@ class DeploymentModeSection extends ConsumerWidget {
                               fontWeight: FontWeight.bold,
                               color: isLocked
                                   ? palette.textSecondary
-                                  : AppColors.successGreen,
+                                  : palette.success,
                             ),
                           ),
                         ),

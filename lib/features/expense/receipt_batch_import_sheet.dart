@@ -3,11 +3,12 @@ import 'dart:ui';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/vault/local_device_settings_storage.dart';
 import '../settings/settings_provider.dart';
 import 'expense_model.dart';
@@ -31,8 +32,18 @@ class _ReceiptBatchImportSheetState
   bool get _isMobilePlatform =>
       !kIsWeb && (Platform.isIOS || Platform.isAndroid);
 
+  AppThemePalette _resolvePalette(BuildContext context) {
+    final appSettings = ref.read(settingsProvider);
+    return AppThemePalette.of(
+      context,
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
+    );
+  }
+
   /// 1. ファイルピッカーで画像・PDFを複数選択（全OS共通）
   Future<void> _pickFiles() async {
+    final palette = _resolvePalette(context);
     try {
       final result = await FilePicker.platform.pickFiles(
         allowMultiple: true,
@@ -68,7 +79,7 @@ class _ReceiptBatchImportSheetState
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('ファイルの読み込みに失敗しました: $e'),
-          backgroundColor: AppColors.errorRed,
+          backgroundColor: palette.critical,
         ),
       );
     }
@@ -76,6 +87,7 @@ class _ReceiptBatchImportSheetState
 
   /// 2. 写真ライブラリから画像を複数選択（iOS / Android）
   Future<void> _pickFromGallery() async {
+    final palette = _resolvePalette(context);
     try {
       final images = await _imagePicker.pickMultiImage(imageQuality: 85);
       if (images.isEmpty) return;
@@ -103,7 +115,7 @@ class _ReceiptBatchImportSheetState
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('アルバムからの読み込みに失敗しました: $e'),
-          backgroundColor: AppColors.errorRed,
+          backgroundColor: palette.critical,
         ),
       );
     }
@@ -111,6 +123,13 @@ class _ReceiptBatchImportSheetState
 
   /// 3. カメラ連続シャッター撮影（iOS / Android）
   Future<void> _captureFromCameraLoop() async {
+    final appSettings = ref.read(settingsProvider);
+    final palette = AppThemePalette.of(
+      context,
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     bool keepCapturing = true;
 
     while (keepCapturing && mounted) {
@@ -142,20 +161,33 @@ class _ReceiptBatchImportSheetState
         final next = await showDialog<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
-            title: Text('📷 撮影完了（現在 ${_pendingFiles.length}枚）'),
-            content: const Text('続けて次の領収書を撮影しますか？'),
+            backgroundColor: palette.card,
+            title: Text(
+              '📷 撮影完了（現在 ${_pendingFiles.length}枚）',
+              style: typo.titleMedium,
+            ),
+            content: Text('続けて次の領収書を撮影しますか？', style: typo.bodyMedium),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('撮影終了して確認'),
+                child: Text(
+                  '撮影終了して確認',
+                  style: typo.bodySmall.copyWith(color: palette.textSecondary),
+                ),
               ),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.flightOrange,
-                  foregroundColor: Colors.white,
+                  backgroundColor: palette.primary,
+                  foregroundColor: palette.onPrimary,
                 ),
                 onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('次の1枚を撮影'),
+                child: Text(
+                  '次の1枚を撮影',
+                  style: typo.bodySmall.copyWith(
+                    color: palette.onPrimary,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
               ),
             ],
           ),
@@ -167,7 +199,7 @@ class _ReceiptBatchImportSheetState
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('カメラを起動できませんでした: $e'),
-            backgroundColor: AppColors.errorRed,
+            backgroundColor: palette.critical,
           ),
         );
       }
@@ -177,7 +209,7 @@ class _ReceiptBatchImportSheetState
   /// 一括仮登録 ＆ バックグラウンドOCR解析開始
   Future<void> _submitBatch() async {
     if (_pendingFiles.isEmpty || _isSubmitting) return;
-
+    final palette = _resolvePalette(context);
     setState(() => _isSubmitting = true);
     final messenger = ScaffoldMessenger.of(context);
 
@@ -197,7 +229,7 @@ class _ReceiptBatchImportSheetState
                 ? '${created.length}件を仮登録し、バックグラウンドでOCR解析を開始しました'
                 : '${created.length}件を「未読取」で仮登録しました（APIキー設定後にOCRリトライできます）',
           ),
-          backgroundColor: AppColors.flightOrange,
+          backgroundColor: palette.primary,
           duration: const Duration(seconds: 3),
         ),
       );
@@ -207,7 +239,7 @@ class _ReceiptBatchImportSheetState
       messenger.showSnackBar(
         SnackBar(
           content: Text('一括登録中にエラーが発生しました: $e'),
-          backgroundColor: AppColors.errorRed,
+          backgroundColor: palette.critical,
         ),
       );
     }
@@ -216,7 +248,12 @@ class _ReceiptBatchImportSheetState
   @override
   Widget build(BuildContext context) {
     final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(context, appSettings.themeMode);
+    final palette = AppThemePalette.of(
+      context,
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final hasApiKey = ref.watch(geminiApiKeyProvider).trim().isNotEmpty;
 
     return ClipRRect(
@@ -248,9 +285,9 @@ class _ReceiptBatchImportSheetState
               // ヘッダー
               Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.document_scanner_rounded,
-                    color: AppColors.flightOrange,
+                    color: palette.primary,
                     size: 22,
                   ),
                   const SizedBox(width: 8),
@@ -259,10 +296,8 @@ class _ReceiptBatchImportSheetState
                       _isMobilePlatform
                           ? '📷 領収書 連続撮影・一括取込'
                           : '🖼️ 証憑 一括アップロード（画像・PDF）',
-                      style: TextStyle(
-                        color: palette.textPrimary,
+                      style: typo.titleMedium.copyWith(
                         fontWeight: FontWeight.bold,
-                        fontSize: 16,
                       ),
                     ),
                   ),
@@ -283,26 +318,25 @@ class _ReceiptBatchImportSheetState
                   margin: const EdgeInsets.only(bottom: 12),
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: AppColors.flightOrange.withValues(alpha: 0.12),
+                    color: palette.primary.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
-                      color: AppColors.flightOrange.withValues(alpha: 0.5),
+                      color: palette.primary.withValues(alpha: 0.5),
                     ),
                   ),
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.info_outline_rounded,
-                        color: AppColors.flightOrange,
+                        color: palette.primary,
                         size: 18,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           'Gemini APIキーが未設定のため「未読取」として仮登録されます。後から設定画面でキー登録後、OCRリトライで一括解析できます。',
-                          style: TextStyle(
+                          style: typo.caption.copyWith(
                             color: palette.textPrimary,
-                            fontSize: 11,
                           ),
                         ),
                       ),
@@ -318,15 +352,15 @@ class _ReceiptBatchImportSheetState
                   if (_isMobilePlatform) ...[
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.flightOrange,
-                        foregroundColor: Colors.white,
+                        backgroundColor: palette.primary,
+                        foregroundColor: palette.onPrimary,
                       ),
                       onPressed: _isSubmitting ? null : _captureFromCameraLoop,
                       icon: const Icon(Icons.camera_alt_rounded, size: 18),
-                      label: const Text(
+                      label: Text(
                         'カメラ連続撮影',
-                        style: TextStyle(
-                          fontSize: 12,
+                        style: typo.bodySmall.copyWith(
+                          color: palette.onPrimary,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -338,32 +372,37 @@ class _ReceiptBatchImportSheetState
                       ),
                       onPressed: _isSubmitting ? null : _pickFromGallery,
                       icon: const Icon(Icons.photo_library_rounded, size: 18),
-                      label: const Text(
+                      label: Text(
                         '写真ライブラリ複数選択',
-                        style: TextStyle(fontSize: 12),
+                        style: typo.bodySmall.copyWith(
+                          color: palette.textPrimary,
+                        ),
                       ),
                     ),
                   ],
+
                   OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
                       foregroundColor: _isMobilePlatform
                           ? palette.textPrimary
-                          : Colors.white,
+                          : palette.onPrimary,
                       backgroundColor: _isMobilePlatform
                           ? null
-                          : AppColors.flightOrange,
+                          : palette.primary,
                       side: BorderSide(
                         color: _isMobilePlatform
                             ? palette.border
-                            : AppColors.flightOrange,
+                            : palette.primary,
                       ),
                     ),
                     onPressed: _isSubmitting ? null : _pickFiles,
                     icon: const Icon(Icons.upload_file_rounded, size: 18),
                     label: Text(
                       _isMobilePlatform ? 'PDF・ファイル選択' : 'ファイルを選択（画像・PDF複数可）',
-                      style: const TextStyle(
-                        fontSize: 12,
+                      style: typo.bodySmall.copyWith(
+                        color: _isMobilePlatform
+                            ? palette.textPrimary
+                            : palette.onPrimary,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -371,6 +410,7 @@ class _ReceiptBatchImportSheetState
                 ],
               ),
               const SizedBox(height: 12),
+
               // 選択済みファイル一覧（電帳法保存区分プレビュー）
               Flexible(
                 child: _pendingFiles.isEmpty
@@ -395,20 +435,16 @@ class _ReceiptBatchImportSheetState
                             Text(
                               '上のボタンから領収書画像（JPG/PNG/HEIC）やPDFを追加してください',
                               textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: palette.textSecondary,
-                                fontSize: 12,
-                              ),
+                              style: typo.bodySmall,
                             ),
                             const SizedBox(height: 4),
                             Text(
                               '※画像は「スキャナ保存」、PDFは「電子取引データ」へ自動判定されます',
                               textAlign: TextAlign.center,
-                              style: TextStyle(
+                              style: typo.caption.copyWith(
                                 color: palette.textSecondary.withValues(
                                   alpha: 0.8,
                                 ),
-                                fontSize: 10,
                               ),
                             ),
                           ],
@@ -441,9 +477,9 @@ class _ReceiptBatchImportSheetState
                                     height: 44,
                                     color: palette.card,
                                     child: isPdf
-                                        ? const Icon(
+                                        ? Icon(
                                             Icons.picture_as_pdf_rounded,
-                                            color: AppColors.flightOrange,
+                                            color: palette.primary,
                                             size: 24,
                                           )
                                         : Image.memory(
@@ -468,9 +504,8 @@ class _ReceiptBatchImportSheetState
                                         file.fileName,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
+                                        style: typo.bodySmall.copyWith(
                                           color: palette.textPrimary,
-                                          fontSize: 12,
                                           fontWeight: FontWeight.bold,
                                         ),
                                       ),
@@ -483,8 +518,8 @@ class _ReceiptBatchImportSheetState
                                         decoration: BoxDecoration(
                                           color:
                                               (isPdf
-                                                      ? AppColors.infoBlue
-                                                      : AppColors.successGreen)
+                                                      ? palette.info
+                                                      : palette.success)
                                                   .withValues(alpha: 0.15),
                                           borderRadius: BorderRadius.circular(
                                             4,
@@ -492,12 +527,10 @@ class _ReceiptBatchImportSheetState
                                         ),
                                         child: Text(
                                           '電帳法自動判定: ${storageType.label}',
-                                          style: TextStyle(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.bold,
+                                          style: typo.badge.copyWith(
                                             color: isPdf
-                                                ? AppColors.infoBlue
-                                                : AppColors.successGreen,
+                                                ? palette.info
+                                                : palette.success,
                                           ),
                                         ),
                                       ),
@@ -505,9 +538,9 @@ class _ReceiptBatchImportSheetState
                                   ),
                                 ),
                                 IconButton(
-                                  icon: const Icon(
+                                  icon: Icon(
                                     Icons.remove_circle_outline_rounded,
-                                    color: AppColors.errorRed,
+                                    color: palette.critical,
                                     size: 20,
                                   ),
                                   tooltip: 'キューから除外',
@@ -526,11 +559,12 @@ class _ReceiptBatchImportSheetState
                       ),
               ),
               const SizedBox(height: 16),
+
               // 送信ボタン
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.flightOrange,
-                  foregroundColor: Colors.white,
+                  backgroundColor: palette.primary,
+                  foregroundColor: palette.onPrimary,
                   padding: const EdgeInsets.symmetric(vertical: 13),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
@@ -540,12 +574,12 @@ class _ReceiptBatchImportSheetState
                     ? null
                     : _submitBatch,
                 icon: _isSubmitting
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 16,
                         height: 16,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: Colors.white,
+                          color: palette.onPrimary,
                         ),
                       )
                     : const Icon(Icons.auto_awesome_rounded, size: 18),
@@ -553,10 +587,10 @@ class _ReceiptBatchImportSheetState
                   _pendingFiles.isEmpty
                       ? '証憑を追加してください'
                       : '${_pendingFiles.length}件を一括仮登録 ＆ OCR解析開始',
-                  style: const TextStyle(
+                  style: typo.bodyMedium.copyWith(
+                    color: palette.onPrimary,
                     fontFamily: 'Monospace',
                     fontWeight: FontWeight.bold,
-                    fontSize: 13,
                   ),
                 ),
               ),

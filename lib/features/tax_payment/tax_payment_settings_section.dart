@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
 import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
@@ -23,7 +24,12 @@ class _TaxPaymentSettingsSectionState
   @override
   Widget build(BuildContext context) {
     final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(context, appSettings.themeMode);
+    final palette = AppThemePalette.of(
+      context,
+      appSettings.themeMode,
+      colorTheme: appSettings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final taxState = ref.watch(taxPaymentProvider);
     final settings = taxState.settings;
     final notifier = ref.read(taxPaymentProvider.notifier);
@@ -38,7 +44,7 @@ class _TaxPaymentSettingsSectionState
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
           side: BorderSide(
-            color: _isExpanded ? AppColors.flightOrange : palette.border,
+            color: _isExpanded ? palette.primary : palette.border,
             width: _isExpanded ? 1.4 : 1.0,
           ),
         ),
@@ -54,20 +60,18 @@ class _TaxPaymentSettingsSectionState
                 ),
                 child: Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.account_balance_outlined,
                       size: 18,
-                      color: AppColors.flightOrange,
+                      color: palette.primary,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         '納税管理・仮試算税率設定',
-                        style: TextStyle(
+                        style: typo.bodyMedium.copyWith(
                           fontFamily: 'Monospace',
                           fontWeight: FontWeight.bold,
-                          fontSize: 12,
-                          color: palette.textPrimary,
                         ),
                       ),
                     ),
@@ -92,21 +96,18 @@ class _TaxPaymentSettingsSectionState
                         contentPadding: EdgeInsets.zero,
                         title: Text(
                           '源泉所得税 納期の特例（年2回納付）',
-                          style: TextStyle(
-                            fontSize: 12,
+                          style: typo.bodySmall.copyWith(
                             fontWeight: FontWeight.bold,
-                            color: palette.textPrimary,
                           ),
                         ),
                         subtitle: Text(
                           'ON: 7/10・翌1/20 ／ OFF: 毎月翌月10日納付',
-                          style: TextStyle(
-                            fontSize: 11,
+                          style: typo.caption.copyWith(
                             color: palette.textSecondary,
                           ),
                         ),
                         value: settings.isSpecialWithholdingProvision,
-                        activeTrackColor: AppColors.flightOrange,
+                        activeTrackColor: palette.primary,
                         onChanged: (v) => notifier.updateSettings(
                           settings.copyWith(isSpecialWithholdingProvision: v),
                         ),
@@ -114,6 +115,7 @@ class _TaxPaymentSettingsSectionState
                       Divider(color: palette.border),
                       _DoubleDropdownTile(
                         palette: palette,
+                        typo: typo,
                         label: '法人税 年800万円以下（軽減税率）',
                         value: settings.corporateTaxRateUnder8M,
                         options: const [15.0, 19.0],
@@ -124,6 +126,7 @@ class _TaxPaymentSettingsSectionState
                       ),
                       _DoubleDropdownTile(
                         palette: palette,
+                        typo: typo,
                         label: '法人税 年800万円超（本則税率）',
                         value: settings.corporateTaxRateOver8M,
                         options: const [23.2, 23.4],
@@ -134,6 +137,7 @@ class _TaxPaymentSettingsSectionState
                       ),
                       _DoubleDropdownTile(
                         palette: palette,
+                        typo: typo,
                         label: '法人住民税 法人税割標準率',
                         value: settings.corporateInhabitantTaxRate,
                         options: const [7.0, 10.4],
@@ -144,21 +148,22 @@ class _TaxPaymentSettingsSectionState
                       ),
                       _NumberTile(
                         palette: palette,
+                        typo: typo,
                         label: '法人住民税 均等割年額（円）',
                         value: settings.corporateEqualizationTax.round(),
-                        items: <int>[70000, 71000, 72000, 75000, 80000],
+                        items: const <int>[70000, 71000, 72000, 75000, 80000],
                         onChanged: (v) => notifier.updateSettings(
                           settings.copyWith(
                             corporateEqualizationTax: v.toDouble(),
                           ),
                         ),
                       ),
-
                       _NumberTile(
                         palette: palette,
+                        typo: typo,
                         label: '法人税 中間申告判定基準額（円）',
                         value: settings.corporateInterimThreshold.round(),
-                        items: <int>[200000, 300000, 500000],
+                        items: const <int>[200000, 300000, 500000],
                         onChanged: (v) => notifier.updateSettings(
                           settings.copyWith(
                             corporateInterimThreshold: v.toDouble(),
@@ -170,19 +175,15 @@ class _TaxPaymentSettingsSectionState
                         contentPadding: EdgeInsets.zero,
                         title: Text(
                           '青色申告特別控除額',
-                          style: TextStyle(
-                            fontSize: 12,
+                          style: typo.bodySmall.copyWith(
                             fontWeight: FontWeight.bold,
-                            color: palette.textPrimary,
                           ),
                         ),
-                        trailing: DropdownButton(
+                        trailing: DropdownButton<int>(
                           value: settings.personalBlueReturnDeduction.round(),
                           dropdownColor: palette.card,
-                          style: TextStyle(
-                            fontSize: 12,
+                          style: typo.bodySmall.copyWith(
                             fontWeight: FontWeight.bold,
-                            color: palette.textPrimary,
                           ),
                           items: const [
                             DropdownMenuItem(
@@ -212,6 +213,7 @@ class _TaxPaymentSettingsSectionState
                       ),
                       _DoubleDropdownTile(
                         palette: palette,
+                        typo: typo,
                         label: '個人事業税 業種別標準税率',
                         value: settings.personalBusinessTaxRate,
                         options: const [5.0, 4.0, 3.0],
@@ -222,9 +224,10 @@ class _TaxPaymentSettingsSectionState
                       ),
                       _NumberTile(
                         palette: palette,
+                        typo: typo,
                         label: '申告所得税 予定納税基準額（円）',
                         value: settings.personalEstimatedTaxThreshold.round(),
-                        items: <int>[150000, 200000, 300000],
+                        items: const [150000, 200000, 300000],
                         onChanged: (v) => notifier.updateSettings(
                           settings.copyWith(
                             personalEstimatedTaxThreshold: v.toDouble(),
@@ -237,26 +240,21 @@ class _TaxPaymentSettingsSectionState
                       contentPadding: EdgeInsets.zero,
                       title: Text(
                         '消費税 簡易課税みなし仕入率',
-                        style: TextStyle(
-                          fontSize: 12,
+                        style: typo.bodySmall.copyWith(
                           fontWeight: FontWeight.bold,
-                          color: palette.textPrimary,
                         ),
                       ),
                       subtitle: Text(
                         '第5種サービス業・IT開発: 50% ／ 第4種: 60%',
-                        style: TextStyle(
-                          fontSize: 11,
+                        style: typo.caption.copyWith(
                           color: palette.textSecondary,
                         ),
                       ),
                       trailing: DropdownButton(
                         value: settings.simplifiedConsumptionRatio.round(),
                         dropdownColor: palette.card,
-                        style: TextStyle(
-                          fontSize: 12,
+                        style: typo.bodySmall.copyWith(
                           fontWeight: FontWeight.bold,
-                          color: palette.textPrimary,
                         ),
                         items: const [
                           DropdownMenuItem(value: 90, child: Text('第1種 90%')),
@@ -290,6 +288,7 @@ class _TaxPaymentSettingsSectionState
 
 class _NumberTile extends StatelessWidget {
   final AppThemePalette palette;
+  final SohoTypography typo;
   final String label;
   final int value;
   final List<int> items;
@@ -297,6 +296,7 @@ class _NumberTile extends StatelessWidget {
 
   const _NumberTile({
     required this.palette,
+    required this.typo,
     required this.label,
     required this.value,
     required this.items,
@@ -310,19 +310,14 @@ class _NumberTile extends StatelessWidget {
       contentPadding: EdgeInsets.zero,
       title: Text(
         label,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.bold,
-          color: palette.textPrimary,
-        ),
+        style: typo.bodySmall.copyWith(fontWeight: FontWeight.bold),
       ),
       trailing: DropdownButton<int>(
         value: safeVal,
         dropdownColor: palette.card,
-        style: TextStyle(
-          fontSize: 12,
+        style: typo.bodySmall.copyWith(
+          fontFamily: 'Monospace',
           fontWeight: FontWeight.bold,
-          color: palette.textPrimary,
         ),
         items: items
             .map(
@@ -344,6 +339,7 @@ class _NumberTile extends StatelessWidget {
 
 class _DoubleDropdownTile extends StatelessWidget {
   final AppThemePalette palette;
+  final SohoTypography typo;
   final String label;
   final double value;
   final List<double> options;
@@ -352,6 +348,7 @@ class _DoubleDropdownTile extends StatelessWidget {
 
   const _DoubleDropdownTile({
     required this.palette,
+    required this.typo,
     required this.label,
     required this.value,
     required this.options,
@@ -366,19 +363,14 @@ class _DoubleDropdownTile extends StatelessWidget {
       contentPadding: EdgeInsets.zero,
       title: Text(
         label,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.bold,
-          color: palette.textPrimary,
-        ),
+        style: typo.bodySmall.copyWith(fontWeight: FontWeight.bold),
       ),
       trailing: DropdownButton<double>(
         value: safeVal,
         dropdownColor: palette.card,
-        style: TextStyle(
-          fontSize: 12,
+        style: typo.bodySmall.copyWith(
+          fontFamily: 'Monospace',
           fontWeight: FontWeight.bold,
-          color: palette.textPrimary,
         ),
         items: options
             .map(

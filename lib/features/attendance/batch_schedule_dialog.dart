@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../settings/settings_provider.dart';
 import 'attendance_model.dart';
 import 'attendance_provider.dart';
@@ -32,8 +33,17 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final themeMode = ref.watch(settingsProvider.select((s) => s.themeMode));
-    final palette = AppThemePalette.of(context, themeMode);
+    final settingsState = ref.watch(settingsProvider);
+    final palette = AppThemePalette.of(
+      context,
+      settingsState.themeMode,
+      colorTheme: settingsState.colorTheme,
+    );
+    final typo = SohoTypography(
+      palette: palette,
+      scale: settingsState.fontScale,
+    );
+
     final map = ref.watch(attendanceProvider);
 
     // 月間全日数の算出 (1日〜末日)
@@ -81,7 +91,7 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
             border: Border.all(color: palette.border, width: 1.0),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withOpacity(0.3),
+                color: Colors.black.withValues(alpha: 0.3),
                 blurRadius: 20,
                 offset: const Offset(0, 8),
               ),
@@ -100,17 +110,15 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                     children: [
                       Row(
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.flash_on_rounded,
-                            color: AppColors.flightOrange,
+                            color: palette.primary,
                             size: 22,
                           ),
                           const SizedBox(width: 8),
                           Text(
                             '⚡ 平日予定一括セット',
-                            style: TextStyle(
-                              color: palette.textPrimary,
-                              fontSize: 17,
+                            style: typo.titleMedium.copyWith(
                               fontWeight: FontWeight.bold,
                             ),
                           ),
@@ -126,6 +134,7 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                     ],
                   ),
                   const Divider(height: 16),
+
                   // 対象月表示
                   Container(
                     padding: const EdgeInsets.symmetric(
@@ -140,19 +149,19 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
+                        Text(
                           '対象月度',
-                          style: TextStyle(
-                            fontSize: 13,
+                          style: typo.bodySmall.copyWith(
+                            color: palette.textPrimary,
                             fontFamily: 'Monospace',
                           ),
                         ),
                         Text(
-                          '${year}年${month.toString().padLeft(2, '0')}月 (全$daysInMonth日間)',
-                          style: const TextStyle(
+                          '$year年${month.toString().padLeft(2, '0')}月 (全$daysInMonth日間)',
+                          style: typo.bodySmall.copyWith(
                             fontFamily: 'Monospace',
                             fontWeight: FontWeight.bold,
-                            color: AppColors.flightOrange,
+                            color: palette.primary,
                           ),
                         ),
                       ],
@@ -163,19 +172,15 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                   // 平日指定予定工数
                   Text(
                     '平日1日あたりの予定工数:',
-                    style: TextStyle(
-                      color: palette.textSecondary,
-                      fontSize: 12,
-                      fontFamily: 'Monospace',
-                    ),
+                    style: typo.bodySmall.copyWith(fontFamily: 'Monospace'),
                   ),
                   const SizedBox(height: 8),
                   Row(
                     children: [
                       IconButton(
-                        icon: const Icon(
+                        icon: Icon(
                           Icons.remove_circle_outline,
-                          color: AppColors.flightOrange,
+                          color: palette.primary,
                         ),
                         onPressed: _weekdayHours > 0.5
                             ? () => setState(() => _weekdayHours -= 0.5)
@@ -183,17 +188,14 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                       ),
                       Text(
                         '${_weekdayHours.toStringAsFixed(1)}h',
-                        style: TextStyle(
+                        style: typo.headlineLarge.copyWith(
                           fontFamily: 'Monospace',
-                          fontSize: 22,
-                          fontWeight: FontWeight.bold,
-                          color: palette.textPrimary,
                         ),
                       ),
                       IconButton(
-                        icon: const Icon(
+                        icon: Icon(
                           Icons.add_circle_outline,
-                          color: AppColors.flightOrange,
+                          color: palette.primary,
                         ),
                         onPressed: _weekdayHours < 16.0
                             ? () => setState(() => _weekdayHours += 0.5)
@@ -208,16 +210,15 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                           child: ChoiceChip(
                             label: Text(
                               '${h.toStringAsFixed(1)}h',
-                              style: TextStyle(
+                              style: typo.caption.copyWith(
                                 fontFamily: 'Monospace',
-                                fontSize: 11,
                                 color: isSelected
-                                    ? Colors.white
+                                    ? palette.onPrimary
                                     : palette.textPrimary,
                               ),
                             ),
                             selected: isSelected,
-                            selectedColor: AppColors.flightOrange,
+                            selectedColor: palette.primary,
                             backgroundColor: palette.background,
                             onSelected: (val) {
                               if (val) setState(() => _weekdayHours = h);
@@ -228,6 +229,7 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                     ],
                   ),
                   const SizedBox(height: 16),
+
                   // 既存予定の上書き保護スイッチ
                   Container(
                     padding: const EdgeInsets.symmetric(
@@ -248,26 +250,21 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                             children: [
                               Text(
                                 'すでに設定済みの予定も上書き',
-                                style: TextStyle(
-                                  color: palette.textPrimary,
-                                  fontSize: 13,
+                                style: typo.bodyMedium.copyWith(
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
                               const SizedBox(height: 2),
                               Text(
                                 'OFFの場合、個別に設定した有休や特別予定を保護します',
-                                style: TextStyle(
-                                  color: palette.textSecondary,
-                                  fontSize: 11,
-                                ),
+                                style: typo.caption,
                               ),
                             ],
                           ),
                         ),
                         CupertinoSwitch(
                           value: _overwriteExisting,
-                          activeColor: AppColors.flightOrange,
+                          activeTrackColor: palette.primary,
                           onChanged: (val) =>
                               setState(() => _overwriteExisting = val),
                         ),
@@ -279,29 +276,28 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: AppColors.flightOrange.withOpacity(0.1),
+                      color: palette.primary.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
-                        color: AppColors.flightOrange.withOpacity(0.4),
+                        color: palette.primary.withValues(alpha: 0.4),
                       ),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Row(
+                        Row(
                           children: [
                             Icon(
                               Icons.analytics_outlined,
-                              color: AppColors.flightOrange,
+                              color: palette.primary,
                               size: 16,
                             ),
-                            SizedBox(width: 6),
+                            const SizedBox(width: 6),
                             Text(
                               '適用結果プレビュー (リアルタイム試算)',
-                              style: TextStyle(
-                                color: AppColors.flightOrange,
+                              style: typo.bodySmall.copyWith(
+                                color: palette.primary,
                                 fontWeight: FontWeight.bold,
-                                fontSize: 12,
                                 fontFamily: 'Monospace',
                               ),
                             ),
@@ -313,18 +309,17 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                           children: [
                             Text(
                               '・平日対象:',
-                              style: TextStyle(
+                              style: typo.bodySmall.copyWith(
                                 color: palette.textPrimary,
-                                fontSize: 12,
                                 fontFamily: 'Monospace',
                               ),
                             ),
                             Text(
                               '$targetWeekdayCount 日間 (${totalWeekdayScheduledHours.toStringAsFixed(1)}h)',
-                              style: const TextStyle(
+                              style: typo.bodySmall.copyWith(
                                 fontFamily: 'Monospace',
                                 fontWeight: FontWeight.bold,
-                                color: AppColors.flightOrange,
+                                color: palette.primary,
                               ),
                             ),
                           ],
@@ -334,15 +329,14 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                           children: [
                             Text(
                               '・土日祝公休:',
-                              style: TextStyle(
+                              style: typo.bodySmall.copyWith(
                                 color: palette.textPrimary,
-                                fontSize: 12,
                                 fontFamily: 'Monospace',
                               ),
                             ),
                             Text(
                               '$targetHolidayCount 日間 (0.0h)',
-                              style: TextStyle(
+                              style: typo.bodySmall.copyWith(
                                 fontFamily: 'Monospace',
                                 color: palette.textSecondary,
                               ),
@@ -355,17 +349,16 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                             children: [
                               Text(
                                 '・保護スキップ:',
-                                style: TextStyle(
+                                style: typo.bodySmall.copyWith(
                                   color: palette.textPrimary,
-                                  fontSize: 12,
                                   fontFamily: 'Monospace',
                                 ),
                               ),
                               Text(
                                 '$skippedCount 日間 (既存有休等)',
-                                style: const TextStyle(
+                                style: typo.bodySmall.copyWith(
                                   fontFamily: 'Monospace',
-                                  color: AppColors.warningOrange,
+                                  color: palette.warning,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
@@ -375,7 +368,6 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                     ),
                   ),
                   const SizedBox(height: 20),
-
                   // アクションボタン
                   Row(
                     children: [
@@ -391,7 +383,9 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                           onPressed: () => Navigator.pop(context),
                           child: Text(
                             'キャンセル',
-                            style: TextStyle(color: palette.textSecondary),
+                            style: typo.bodySmall.copyWith(
+                              color: palette.textSecondary,
+                            ),
                           ),
                         ),
                       ),
@@ -399,8 +393,8 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                       Expanded(
                         child: ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.flightOrange,
-                            foregroundColor: Colors.white,
+                            backgroundColor: palette.primary,
+                            foregroundColor: palette.onPrimary,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(10),
                             ),
@@ -420,19 +414,21 @@ class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
                                 SnackBar(
                                   content: Text(
                                     '${widget.targetMonth.month}月度の平日予定 ($targetWeekdayCount 日間) を一括適用しました',
-                                    style: const TextStyle(
+                                    style: typo.bodySmall.copyWith(
+                                      color: Colors.white,
                                       fontFamily: 'Monospace',
                                     ),
                                   ),
-                                  backgroundColor: AppColors.successGreen,
+                                  backgroundColor: palette.success,
                                 ),
                               );
                             }
                           },
                           icon: const Icon(Icons.flash_on_rounded, size: 18),
-                          label: const Text(
+                          label: Text(
                             '一括適用する',
-                            style: TextStyle(
+                            style: typo.bodySmall.copyWith(
+                              color: palette.onPrimary,
                               fontFamily: 'Monospace',
                               fontWeight: FontWeight.bold,
                             ),

@@ -26,8 +26,7 @@
   * 領収書画像、控除証明書画像/PDF、自社印影PNG等のバイナリデータはJSON Vault内にBase64直書きせず、保存先ルート配下のテナント固有フォルダ（`receipt_blobs_tenant_{tenantId}/`）へ `.bin` ファイルとして分離保存し、JSON側にはID文字列のみを保持する。
 * **第3階層：端末ローカル設定 (`LocalDeviceSettingsStorage` / `soho_local_device_settings.json`)**:
   * 保存先は常に**端末アプリ専用ドキュメント領域に固定**し、クラウドドライブ同期および統合JSONバックアップ・受け渡しファイルの対象外として独立保持する。
-  * 格納対象：Gemini APIキー、カラーテーマ（5パターン）、表示言語、端末側GPSバックグラウンド許可・OSローカル通知許可、クラウドドライブ同期有効フラグ（`isCloudDriveActive`）、選択済みクラウドドライブフォルダパス（`cloudDriveDirectoryPath`）、接続中 `tenantId`、および端末別ファイル同期履歴（`lastImportedAt`, `lastImportedFileExportedAt`, `lastExportedAt`）。
-  * 格納対象：Gemini APIキー、外観明暗モード（`AppThemeMode` 5パターン）、拡張カラーテーマ（`SohoColorTheme`）、アプリ内文字サイズ倍率（`SohoFontScale`）、表示言語、端末側GPSバックグラウンド許可・OSローカル通知許可、クラウドドライブ同期有効フラグ（`isCloudDriveActive`）、選択済みクラウドドライブフォルダパス（`cloudDriveDirectoryPath`）、接続中 `tenantId`、および端末別ファイル同期履歴（`lastImportedAt`, `lastImportedFileExportedAt`, `lastExportedAt`）。
+  * 格納対象：Gemini APIキー、外観明暗モード（`AppThemeMode` 5種）、拡張カラーテーマ（`SohoColorTheme` 6種）、アプリ内文字サイズ倍率（`SohoFontScale` 4段階）、表示言語、端末側GPSバックグラウンド許可・OSローカル通知許可、クラウドドライブ同期有効フラグ（`isCloudDriveActive`）、選択済みクラウドドライブフォルダパス（`cloudDriveDirectoryPath`）、接続中 `tenantId`、および端末別ファイル同期履歴（`lastImportedAt`, `lastImportedFileExportedAt`, `lastExportedAt`）。
 
 ### 1.3 クラウドドライブ共有フォルダ同期 ＆ アプリ復帰時自動リロード
 * **保存先ディレクトリ解決 (`StorageDirectoryService`)**:
@@ -237,6 +236,8 @@ abstract class BaseRecord {
     *   通知スイッチを OFF に切り替えた際は、対象通知IDのOSスケジュール済み通知を即座にキャンセル（NotificationService.cancelNotification）する。
 *   **showSohoAdaptiveSheet（適応型モーダル）** : width < 600pt は下端ボトムシート（最大高さ 90%）、width >= 600pt は中央ダイアログ（標準 maxWidth: 520pt、ワイド時 maxWidth: 860pt かつ width >= 720pt で左右2カラム化）。
 *   **期間セレクター ＆ ロックバナー** : FiscalPeriodSelector、SohoSingleMonthBar、SohoLockBanner（確定年度ロック警告）。
+*   **カード内 `ListTile` の実装規約**: 背景色・枠線を持つカード行に `ListTile` を配置する際は、背景色付き `Container` の直下に置かず **`Material(color: ..., shape: RoundedRectangleBorder(...), clipBehavior: Clip.antiAlias)`** を親に使用し、リップルエフェクトの視認性とフレームワーク準拠を保証する。
+*   **2ペイン狭幅・文字拡大時のテキスト省略規約**: 横並び（`Row`）内に可変長タイトルや期間見出しを配置する際は、必ず `Expanded` または `Flexible` と `overflow: TextOverflow.ellipsis` を指定し、2ペイン左ペイン（`360pt〜420pt`）および `SohoFontScale.extraLarge`（1.25x）設定時もオーバーフローを発生させない。
 
 --------------------------------------------------------------------------------
 
