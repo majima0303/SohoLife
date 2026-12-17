@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/features/accounting/accounting_card.dart (1/2)
-// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,7 +9,7 @@ import '../../core/widgets/cockpit_module_card.dart';
 import '../settings/settings_provider.dart';
 import 'accounting_detail_page.dart';
 import 'accounting_provider.dart';
-import 'annual_ledger_sheet.dart';
+import 'accounting_passbook_page.dart';
 
 /// 📒 会計・決算 コックピットホームカード UI (AccountingHomeCard)
 class AccountingHomeCard extends ConsumerWidget {
@@ -69,9 +66,6 @@ class AccountingHomeCard extends ConsumerWidget {
         );
       },
 
-      // ==========================================
-      // FILE: lib/features/accounting/accounting_card.dart (2/2)
-      // ==========================================
       accordionContent: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -154,7 +148,7 @@ class AccountingHomeCard extends ConsumerWidget {
               Navigator.push(
                 context,
                 CupertinoPageRoute(
-                  builder: (context) => const AnnualLedgerSheet(),
+                  builder: (context) => const AccountingPassbookPage(),
                 ),
               );
             },

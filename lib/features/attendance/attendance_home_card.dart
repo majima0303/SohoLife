@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/features/attendance/attendance_card.dart (1/3)
-// ==========================================
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -119,9 +116,6 @@ class AttendanceHomeCard extends ConsumerWidget {
           MaterialPageRoute(builder: (context) => const AttendanceDetailPage()),
         );
       },
-      // ==========================================
-      // FILE: lib/features/attendance/attendance_card.dart (2/3)
-      // ==========================================
       accordionContent: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -300,7 +294,7 @@ class AttendanceHomeCard extends ConsumerWidget {
               context: context,
               isScrollControlled: true,
               backgroundColor: Colors.transparent,
-              builder: (context) => const AttendanceBottomSheet(),
+              builder: (context) => const AttendanceEditSheet(),
             );
           },
         ),
@@ -308,9 +302,6 @@ class AttendanceHomeCard extends ConsumerWidget {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/attendance/attendance_card.dart (3/3)
-  // ==========================================
   Widget _buildTimeStatTile({
     required AppThemePalette palette,
     required SohoTypography typo,

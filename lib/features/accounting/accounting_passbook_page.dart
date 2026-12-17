@@ -22,14 +22,15 @@ import 'accounting_model.dart';
 import 'accounting_provider.dart';
 
 /// 📊 閲覧専用 12ヶ月通帳ビュー ＆ 実残高一致検証画面 (`AnnualLedgerSheet`)
-class AnnualLedgerSheet extends ConsumerStatefulWidget {
-  const AnnualLedgerSheet({super.key});
+class AccountingPassbookPage extends ConsumerStatefulWidget {
+  const AccountingPassbookPage({super.key});
 
   @override
-  ConsumerState<AnnualLedgerSheet> createState() => _AnnualLedgerSheetState();
+  ConsumerState<AccountingPassbookPage> createState() =>
+      _AnnualLedgerSheetState();
 }
 
-class _AnnualLedgerSheetState extends ConsumerState<AnnualLedgerSheet> {
+class _AnnualLedgerSheetState extends ConsumerState<AccountingPassbookPage> {
   final TextEditingController _actualBankController = TextEditingController();
   final Set<String> _expandedMonthKeys = <String>{};
   bool _initialized = false;

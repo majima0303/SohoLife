@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/features/expense/expense_card.dart (1/4)
-// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,7 +12,7 @@ import 'expense_detail_page.dart';
 import 'expense_edit_sheet.dart';
 import 'expense_model.dart';
 import 'expense_provider.dart';
-import 'receipt_batch_import_sheet.dart';
+import 'expense_batch_import_sheet.dart';
 
 /// 📸 経費管理 コックピットホームカード (ExpenseHomeCard)
 class ExpenseHomeCard extends ConsumerWidget {
@@ -115,9 +112,6 @@ class ExpenseHomeCard extends ConsumerWidget {
           CupertinoPageRoute(builder: (context) => const ExpenseDetailPage()),
         );
       },
-      // ==========================================
-      // FILE: lib/features/expense/expense_card.dart (2/4)
-      // ==========================================
       accordionContent: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -177,7 +171,7 @@ class ExpenseHomeCard extends ConsumerWidget {
                     context: context,
                     isScrollControlled: true,
                     backgroundColor: Colors.transparent,
-                    builder: (context) => ExpenseQuickSheet(initialRecord: rec),
+                    builder: (context) => ExpenseEditSheet(initialRecord: rec),
                   );
                 },
                 child: Container(
@@ -275,9 +269,6 @@ class ExpenseHomeCard extends ConsumerWidget {
             }),
         ],
       ),
-      // ==========================================
-      // FILE: lib/features/expense/expense_card.dart (3/4)
-      // ==========================================
       alwaysActions: [
         Expanded(
           child: OutlinedButton.icon(
@@ -294,7 +285,7 @@ class ExpenseHomeCard extends ConsumerWidget {
                 context: context,
                 isScrollControlled: true,
                 backgroundColor: Colors.transparent,
-                builder: (context) => const ReceiptBatchImportSheet(),
+                builder: (context) => const ExpenseBatchImportSheet(),
               );
             },
             icon: const Icon(Icons.document_scanner_rounded, size: 18),
@@ -325,7 +316,7 @@ class ExpenseHomeCard extends ConsumerWidget {
                 context: context,
                 isScrollControlled: true,
                 backgroundColor: Colors.transparent,
-                builder: (context) => const ExpenseQuickSheet(),
+                builder: (context) => const ExpenseEditSheet(),
               );
             },
             icon: const Icon(Icons.add_rounded, size: 18),
@@ -343,9 +334,6 @@ class ExpenseHomeCard extends ConsumerWidget {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/expense/expense_card.dart (4/4)
-  // ==========================================
   Widget _buildBadgeTile({
     required AppThemePalette palette,
     required SohoTypography typo,

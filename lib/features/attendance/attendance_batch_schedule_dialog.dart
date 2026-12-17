@@ -18,16 +18,17 @@ import 'attendance_provider.dart';
 /// - 土日祝日は自動的に「公休・休日 (legalHoliday / 0.0h)」を割り当て。
 /// - 誤上書き保護スイッチ (初期値 OFF) により、個別に設定した有休・特別休暇・特別予定を保護。
 /// - 実行前に「平日対象日数・合計時間」「休日数」「スキップ数」のリアルタイムプレビューを表示。
-class BatchScheduleDialog extends ConsumerStatefulWidget {
+class AttendanceBatchScheduleDialog extends ConsumerStatefulWidget {
   final DateTime targetMonth;
-  const BatchScheduleDialog({super.key, required this.targetMonth});
+  const AttendanceBatchScheduleDialog({super.key, required this.targetMonth});
 
   @override
-  ConsumerState<BatchScheduleDialog> createState() =>
+  ConsumerState<AttendanceBatchScheduleDialog> createState() =>
       _BatchScheduleDialogState();
 }
 
-class _BatchScheduleDialogState extends ConsumerState<BatchScheduleDialog> {
+class _BatchScheduleDialogState
+    extends ConsumerState<AttendanceBatchScheduleDialog> {
   double _weekdayHours = 8.0;
   bool _overwriteExisting = false;
 

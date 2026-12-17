@@ -11,13 +11,13 @@ import '../settings/settings_provider.dart';
 import 'expense_model.dart';
 
 /// 🖼️ 証憑プレビューウィジェット（分離バイナリ / Base64 両対応 ＆ タップ全画面拡大）
-class ReceiptStoragePreviewBox extends ConsumerStatefulWidget {
+class ExpenseReceiptPreviewBox extends ConsumerStatefulWidget {
   final ExpenseRecord record;
   final AppThemePalette palette;
   final double height;
   final Widget? headerTrailing;
 
-  const ReceiptStoragePreviewBox({
+  const ExpenseReceiptPreviewBox({
     super.key,
     required this.record,
     required this.palette,
@@ -26,12 +26,12 @@ class ReceiptStoragePreviewBox extends ConsumerStatefulWidget {
   });
 
   @override
-  ConsumerState<ReceiptStoragePreviewBox> createState() =>
+  ConsumerState<ExpenseReceiptPreviewBox> createState() =>
       _ReceiptStoragePreviewBoxState();
 }
 
 class _ReceiptStoragePreviewBoxState
-    extends ConsumerState<ReceiptStoragePreviewBox> {
+    extends ConsumerState<ExpenseReceiptPreviewBox> {
   Uint8List? _bytes;
   bool _isLoading = true;
   bool _isPdf = false;
@@ -43,7 +43,7 @@ class _ReceiptStoragePreviewBoxState
   }
 
   @override
-  void didUpdateWidget(covariant ReceiptStoragePreviewBox oldWidget) {
+  void didUpdateWidget(covariant ExpenseReceiptPreviewBox oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.record.id != widget.record.id ||
         oldWidget.record.version != widget.record.version ||

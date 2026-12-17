@@ -21,7 +21,7 @@ import '../expense/expense_provider.dart';
 import '../settings/settings_provider.dart';
 import 'payroll_calculator.dart';
 import 'payroll_model.dart';
-import 'payroll_pdf_generator.dart';
+import 'services/payroll_pdf_service.dart';
 import 'payroll_provider.dart';
 
 /// 🛠️ 給与・賞与入力・確定専用ボトムシート (`PayrollEditSheet` - spec_payroll-v7.md 準拠)
@@ -987,7 +987,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                       onPressed: () async {
                         final targetRecord = isEditable ? draft : record;
                         final pdfBytes =
-                            await PayrollPdfGenerator.generatePayslipPdf(
+                            await PayrollPdfService.generatePayslipPdf(
                               record: targetRecord,
                               appSettings: appSettings,
                             );

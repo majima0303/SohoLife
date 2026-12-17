@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:soho_life/features/accounting/accounting_model.dart';
-import 'package:soho_life/features/tax_payment/tax_payment_calculator_service.dart';
+import 'package:soho_life/features/tax_payment/tax_payment_calculator.dart';
 import 'package:soho_life/features/tax_payment/tax_payment_model.dart';
 
 void main() {
-  const service = TaxCalculationService();
+  const service = TaxPaymentCalculator();
 
   group('TaxCalculationService 単体テスト', () {
     test('calcCorporateTax: 年800万円境界の2段階税率と地方法人税10.3%を100円未満切捨で算出する', () {

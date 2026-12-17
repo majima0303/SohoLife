@@ -23,8 +23,8 @@ import '../sales/sales_provider.dart';
 import '../settings/settings_provider.dart';
 import 'accounting_model.dart';
 import 'accounting_provider.dart';
-import 'annual_ledger_sheet.dart';
-import 'manual_journal_sheet.dart';
+import 'accounting_passbook_page.dart';
+import 'accounting_edit_sheet.dart';
 
 /// 📒 会計・決算 詳細画面（1カラム / 2ペイン自動切替：PL/BS・仕訳帳・総勘定元帳・CSV出力・年度末繰越）
 class AccountingDetailPage extends ConsumerStatefulWidget {
@@ -137,7 +137,9 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
             if (!context.mounted) return;
             Navigator.push(
               context,
-              CupertinoPageRoute(builder: (_) => const AnnualLedgerSheet()),
+              CupertinoPageRoute(
+                builder: (_) => const AccountingPassbookPage(),
+              ),
             );
           },
         ),
@@ -159,7 +161,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                 context: context,
                 palette: palette,
                 isWide: true,
-                builder: (_) => const ManualJournalSheet(),
+                builder: (_) => const AccountingEditSheet(),
               );
               await _refreshAccountingData();
             },
@@ -890,7 +892,8 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                           context: context,
                           palette: palette,
                           isWide: true,
-                          builder: (_) => ManualJournalSheet(editEntry: target),
+                          builder: (_) =>
+                              AccountingEditSheet(editEntry: target),
                         );
                         await _refreshAccountingData();
                       }

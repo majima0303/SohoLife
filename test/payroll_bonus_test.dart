@@ -14,7 +14,7 @@ import 'package:soho_life/features/payroll/payroll_provider.dart';
 import 'package:soho_life/features/payroll/payroll_repository.dart';
 import 'package:soho_life/features/settings/settings_provider.dart';
 import 'package:soho_life/features/settings/tenant_member_model.dart';
-import 'package:soho_life/features/tax_payment/tax_payment_calculator_service.dart';
+import 'package:soho_life/features/tax_payment/tax_payment_calculator.dart';
 
 /// インメモリ用の擬似 PayrollRepository（ディスクI/Oなしでテスト実行）
 class _InMemoryPayrollRepository implements PayrollRepository {
@@ -329,7 +329,7 @@ void main() {
       expect(statements.totalPayroll, 900000);
       expect(statements.bsLiabilities['預り金'], 75000);
 
-      const taxCalc = TaxCalculationService();
+      const taxCalc = TaxPaymentCalculator();
       final withholdingSum = taxCalc.sumWithholdingTaxForRange(
         payrollRecords: [officerBonus, staffBonus],
         yearEndTaxRecords: const [],

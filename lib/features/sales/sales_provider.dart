@@ -9,7 +9,7 @@ import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import 'sales_model.dart';
 import 'sales_repository.dart';
-import 'services/sales_pdf_generator.dart';
+import 'services/sales_pdf_service.dart';
 
 /// 選択中の対象月 Provider（ホームカード月次集計用）
 final selectedSalesMonthProvider = StateProvider<DateTime>((ref) {
@@ -733,6 +733,6 @@ final salesSettingsProvider =
       return SalesSettingsNotifier(repo);
     });
 
-final salesPdfGeneratorProvider = Provider<SalesPdfGenerator>((ref) {
-  return SalesPdfGenerator(ref.watch(receiptStorageRepositoryProvider));
+final salesPdfGeneratorProvider = Provider<SalesPdfService>((ref) {
+  return SalesPdfService(ref.watch(receiptStorageRepositoryProvider));
 });

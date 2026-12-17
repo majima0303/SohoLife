@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../features/Expense/Expense_module.dart';
-import '../../features/Payroll/payroll_module.dart';
+import '../../features/expense/expense_module.dart';
+import '../../features/payroll/payroll_module.dart';
 import '../../features/accounting/accounting_module.dart';
 import '../../features/attendance/attendance_module.dart';
 import '../../features/sales/sales_module.dart';

@@ -208,7 +208,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 context: context,
                 isScrollControlled: true,
                 backgroundColor: Colors.transparent,
-                builder: (context) => const SalesQuickSheet(),
+                builder: (context) => const SalesEditSheet(),
               );
             },
           ),
@@ -619,7 +619,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
             context: context,
             palette: palette,
             isWide: true,
-            builder: (context) => SalesQuickSheet(editRecord: record),
+            builder: (context) => SalesEditSheet(editRecord: record),
           );
         }
       },
@@ -685,7 +685,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
               context: context,
               isScrollControlled: true,
               backgroundColor: Colors.transparent,
-              builder: (context) => SalesQuickSheet(editRecord: record),
+              builder: (context) => SalesEditSheet(editRecord: record),
             );
           },
           icon: Icon(
@@ -733,7 +733,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                           context: context,
                           palette: palette,
                           isWide: true,
-                          builder: (context) => SalesQuickSheet(
+                          builder: (context) => SalesEditSheet(
                             editRecord: draft,
                             isNewFromEstimate: true,
                           ),

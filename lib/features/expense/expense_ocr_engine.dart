@@ -87,11 +87,11 @@ abstract class ReceiptOcrEngine {
 }
 
 /// 🤖 Gemini 2.5 Flash 統一OCRエンジン（Windows / iOS / Android / macOS 共通）
-class GeminiReceiptOcrEngine implements ReceiptOcrEngine {
+class ExpenseOcrEngine implements ReceiptOcrEngine {
   final String apiKey;
   final http.Client _client;
 
-  GeminiReceiptOcrEngine({required this.apiKey, http.Client? client})
+  ExpenseOcrEngine({required this.apiKey, http.Client? client})
     : _client = client ?? http.Client();
 
   /// ファイル名からGemini API用のMIMEタイプを判定

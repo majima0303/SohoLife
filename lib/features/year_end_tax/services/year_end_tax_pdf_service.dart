@@ -5,12 +5,12 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
-import '../payroll/payroll_model.dart';
-import '../settings/settings_provider.dart';
-import 'year_end_tax_model.dart';
+import '../../payroll/payroll_model.dart';
+import '../../settings/settings_provider.dart';
+import '../year_end_tax_model.dart';
 
 /// 📑 年末調整 帳票PDF生成器（給与所得の源泉徴収票 ＋ 源泉徴収簿）
-class YearEndTaxPdfGenerator {
+class YearEndTaxPdfService {
   static final NumberFormat _yenFmt = NumberFormat('#,###');
 
   static Future<pw.ThemeData> _loadJapaneseTheme() async {

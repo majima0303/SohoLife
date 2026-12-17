@@ -23,7 +23,7 @@ import '../settings/settings_provider.dart';
 import 'attendance_edit_sheet.dart';
 import 'attendance_model.dart';
 import 'attendance_provider.dart';
-import 'batch_schedule_dialog.dart';
+import 'attendance_batch_schedule_dialog.dart';
 
 /// 📅 勤怠明細 ＆ 月次集計詳細画面 UI (1カラム / 2ペイン ＋ メンバー切替対応)
 class AttendanceDetailPage extends ConsumerStatefulWidget {
@@ -252,8 +252,9 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
               onPressed: () {
                 showDialog(
                   context: context,
-                  builder: (_) =>
-                      BatchScheduleDialog(targetMonth: _selectedMonth),
+                  builder: (_) => AttendanceBatchScheduleDialog(
+                    targetMonth: _selectedMonth,
+                  ),
                 );
               },
             ),
@@ -799,7 +800,7 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                 context: context,
                 isScrollControlled: true,
                 backgroundColor: Colors.transparent,
-                builder: (context) => AttendanceBottomSheet(
+                builder: (context) => AttendanceEditSheet(
                   dateKey: dateKey,
                   targetUserId: targetUserId,
                 ),
@@ -900,7 +901,7 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                     context: context,
                     isScrollControlled: true,
                     backgroundColor: Colors.transparent,
-                    builder: (context) => AttendanceBottomSheet(
+                    builder: (context) => AttendanceEditSheet(
                       dateKey: dateKey,
                       targetUserId: targetUserId,
                     ),

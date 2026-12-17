@@ -13,7 +13,7 @@ import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import 'expense_model.dart';
 import 'expense_provider.dart';
-import 'gemini_receipt_ocr_engine.dart';
+import 'expense_ocr_engine.dart';
 
 /// 📎 一括取り込み対象ファイルモデル
 class ImportedReceiptFile {
@@ -39,13 +39,13 @@ class ImportedReceiptFile {
 }
 
 /// 🤖 直列バックグラウンドOCR解析キュー ＆ リトライ管理 Notifier
-class ReceiptOcrQueueNotifier extends StateNotifier<bool> {
+class ExpenseOcrQueueNotifier extends StateNotifier<bool> {
   final Ref _ref;
   final Queue<String> _queue = Queue<String>();
   bool _isProcessing = false;
 
   /// state = true の間はバックグラウンドOCR処理中
-  ReceiptOcrQueueNotifier(this._ref) : super(false);
+  ExpenseOcrQueueNotifier(this._ref) : super(false);
 
   /// 1. 複数ファイル一括仮登録 ＆ OCRキュー投入
   /// - バイナリは ReceiptStorageRepository へ分離保存
@@ -283,7 +283,7 @@ class ReceiptOcrQueueNotifier extends StateNotifier<bool> {
       return;
     }
 
-    final engine = GeminiReceiptOcrEngine(apiKey: apiKey);
+    final engine = ExpenseOcrEngine(apiKey: apiKey);
     final result = await engine.analyzeReceipt(
       bytes: fileBytes,
       fileName: fileName,
@@ -336,6 +336,6 @@ class ReceiptOcrQueueNotifier extends StateNotifier<bool> {
 
 /// バックグラウンドOCRキュー Riverpod プロバイダ（state: 解析中フラグ）
 final receiptOcrQueueProvider =
-    StateNotifierProvider<ReceiptOcrQueueNotifier, bool>((ref) {
-      return ReceiptOcrQueueNotifier(ref);
+    StateNotifierProvider<ExpenseOcrQueueNotifier, bool>((ref) {
+      return ExpenseOcrQueueNotifier(ref);
     });

@@ -4,7 +4,7 @@ import 'package:soho_life/features/payroll/payroll_calculator.dart';
 import 'package:soho_life/features/payroll/payroll_model.dart';
 // import 'package:soho_life/features/sales/sales_calculator.dart';
 import 'package:soho_life/features/sales/sales_model.dart';
-import 'package:soho_life/features/tax_payment/tax_payment_calculator_service.dart';
+import 'package:soho_life/features/tax_payment/tax_payment_calculator.dart';
 import 'package:soho_life/features/tax_payment/tax_payment_model.dart';
 import 'package:soho_life/features/year_end_tax/year_end_tax_calculator.dart';
 import 'package:soho_life/features/year_end_tax/year_end_tax_model.dart';
@@ -266,7 +266,7 @@ void main() {
   });
 
   group('TaxCalculationService 法人・個人税額試算 ＆ 納付スケジュールテスト', () {
-    const taxService = TaxCalculationService();
+    const taxService = TaxPaymentCalculator();
 
     test('法人モード：年800万円境界2段階税率による法人税・地方法人税・住民税・事業税が正しく試算されること', () {
       final settings = TaxPaymentSettings(); // 800万以下15.0% / 800万超23.2% / 住民税割7.0% / 均等割70,000円

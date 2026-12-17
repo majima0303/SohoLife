@@ -9,8 +9,8 @@ import '../year_end_tax/year_end_tax_model.dart';
 import 'tax_payment_model.dart';
 
 /// 🏛️ 納税スケジュール生成・2段階税率仮算出・前年中間判定エンジン (`TaxCalculationService`)
-class TaxCalculationService {
-  const TaxCalculationService();
+class TaxPaymentCalculator {
+  const TaxPaymentCalculator();
 
   /// 1人法人モード：年800万円境界2段階税率による法人税・地方法人税仮算出（100円未満切捨）
   double calcCorporateTax({

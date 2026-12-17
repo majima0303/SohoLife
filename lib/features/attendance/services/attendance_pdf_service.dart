@@ -13,10 +13,10 @@ import '../attendance_model.dart';
 ///
 /// 勤怠明細（AttendanceRecord）と案件別工数配分（TaskAllocation）、
 /// 共通設定（AppSettings）の事業者情報・自社印影から完全オフラインでA4 PDFを生成します。
-class AttendancePdfGenerator {
+class AttendancePdfService {
   final ReceiptStorageRepository _receiptStorage;
 
-  AttendancePdfGenerator(this._receiptStorage);
+  AttendancePdfService(this._receiptStorage);
 
   static pw.Font? _cachedRegularFont;
   static pw.Font? _cachedBoldFont;

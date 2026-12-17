@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/features/sales/sales_quick_sheet.dart (1/2)
-// ==========================================
 import 'dart:ui';
 
 import 'package:flutter/cupertino.dart';
@@ -23,12 +20,12 @@ import 'sales_provider.dart';
 import 'widgets/sales_audit_history_section.dart';
 
 /// 💰 見積・売上登録クイックシート (SalesQuickSheet)
-class SalesQuickSheet extends ConsumerStatefulWidget {
+class SalesEditSheet extends ConsumerStatefulWidget {
   final SalesRecord? editRecord;
   final bool initialIsEstimate;
   final bool isNewFromEstimate;
 
-  const SalesQuickSheet({
+  const SalesEditSheet({
     super.key,
     this.editRecord,
     this.initialIsEstimate = true,
@@ -36,10 +33,10 @@ class SalesQuickSheet extends ConsumerStatefulWidget {
   });
 
   @override
-  ConsumerState<SalesQuickSheet> createState() => _SalesQuickSheetState();
+  ConsumerState<SalesEditSheet> createState() => _SalesQuickSheetState();
 }
 
-class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
+class _SalesQuickSheetState extends ConsumerState<SalesEditSheet> {
   final _formKey = GlobalKey<FormState>();
 
   /// シートを閉じずに連続複製・切替を行うための現在アクティブレコード状態
@@ -556,9 +553,6 @@ class _SalesQuickSheetState extends ConsumerState<SalesQuickSheet> {
     }
   }
 
-  // ==========================================
-  // FILE: lib/features/sales/sales_quick_sheet.dart (2/2)
-  // ==========================================
   @override
   Widget build(BuildContext context) {
     final appSettings = ref.watch(settingsProvider);

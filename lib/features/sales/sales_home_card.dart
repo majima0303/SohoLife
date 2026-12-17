@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/features/sales/sales_card.dart (1/3)
-// ==========================================
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -80,9 +77,6 @@ class SalesHomeCard extends ConsumerWidget {
           MaterialPageRoute(builder: (context) => const SalesDetailPage()),
         );
       },
-      // ==========================================
-      // FILE: lib/features/sales/sales_card.dart (2/3)
-      // ==========================================
       accordionContent: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -132,7 +126,7 @@ class SalesHomeCard extends ConsumerWidget {
                       context: context,
                       isScrollControlled: true,
                       backgroundColor: Colors.transparent,
-                      builder: (context) => SalesQuickSheet(editRecord: record),
+                      builder: (context) => SalesEditSheet(editRecord: record),
                     );
                   },
                   child: Container(
@@ -185,9 +179,6 @@ class SalesHomeCard extends ConsumerWidget {
             ),
         ],
       ),
-      // ==========================================
-      // FILE: lib/features/sales/sales_card.dart (3/3)
-      // ==========================================
       alwaysActions: [
         Expanded(
           child: ElevatedButton.icon(
@@ -205,7 +196,7 @@ class SalesHomeCard extends ConsumerWidget {
                 context: context,
                 isScrollControlled: true,
                 backgroundColor: Colors.transparent,
-                builder: (context) => const SalesQuickSheet(),
+                builder: (context) => const SalesEditSheet(),
               );
             },
             icon: const Icon(Icons.add_rounded, size: 18),

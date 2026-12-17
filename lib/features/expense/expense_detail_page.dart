@@ -25,9 +25,9 @@ import '../settings/tenant_member_model.dart';
 import 'expense_edit_sheet.dart';
 import 'expense_model.dart';
 import 'expense_provider.dart';
-import 'receipt_batch_import_sheet.dart';
-import 'receipt_ocr_queue_notifier.dart';
-import 'receipt_preview_box.dart';
+import 'expense_batch_import_sheet.dart';
+import 'expense_ocr_queue_notifier.dart';
+import 'expense_receipt_preview_box.dart';
 
 /// 🧾 経費明細 ＆ 証憑管理一覧画面（1カラム / 2ペイン自動切替）
 class ExpenseDetailPage extends ConsumerStatefulWidget {
@@ -247,7 +247,7 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                   isScrollControlled: true,
                   backgroundColor: Colors.transparent,
                   builder: (BuildContext modalCtx) =>
-                      const ReceiptBatchImportSheet(),
+                      const ExpenseBatchImportSheet(),
                 );
               },
             ),
@@ -259,7 +259,7 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                   context: context,
                   isScrollControlled: true,
                   backgroundColor: Colors.transparent,
-                  builder: (BuildContext modalCtx) => const ExpenseQuickSheet(),
+                  builder: (BuildContext modalCtx) => const ExpenseEditSheet(),
                 );
               },
             ),
@@ -839,7 +839,7 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
             isScrollControlled: true,
             backgroundColor: Colors.transparent,
             builder: (BuildContext modalCtx) =>
-                ExpenseQuickSheet(initialRecord: item),
+                ExpenseEditSheet(initialRecord: item),
           );
         }
       },
@@ -971,7 +971,7 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                       isScrollControlled: true,
                       backgroundColor: Colors.transparent,
                       builder: (BuildContext modalCtx) =>
-                          ExpenseQuickSheet(initialRecord: record),
+                          ExpenseEditSheet(initialRecord: record),
                     );
                   },
                   icon: const Icon(Icons.edit_rounded, size: 15),
@@ -1139,7 +1139,7 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
             ),
           ],
           const SizedBox(height: 14),
-          ReceiptStoragePreviewBox(
+          ExpenseReceiptPreviewBox(
             record: record,
             palette: palette,
             height: 280,

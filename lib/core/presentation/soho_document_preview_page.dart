@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/core/widgets/soho_document_preview_page.dart (1/2)
-// ==========================================
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -95,9 +92,6 @@ class SohoDocumentPreviewPage extends ConsumerWidget {
           ),
         ],
       ),
-      // ==========================================
-      // FILE: lib/core/widgets/soho_document_preview_page.dart (2/2)
-      // ==========================================
       body: PdfPreview(
         build: (_) => buildPdf(),
         pdfFileName: fileName,

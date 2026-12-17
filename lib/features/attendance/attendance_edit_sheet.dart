@@ -34,17 +34,17 @@ class _SelectableTaskItem {
 }
 
 /// 📱 打刻・予実詳細調整モーダルボトムシート (AttendanceBottomSheet - マルチユーザー対応)
-class AttendanceBottomSheet extends ConsumerStatefulWidget {
+class AttendanceEditSheet extends ConsumerStatefulWidget {
   final String? dateKey;
   final String? targetUserId;
-  const AttendanceBottomSheet({super.key, this.dateKey, this.targetUserId});
+  const AttendanceEditSheet({super.key, this.dateKey, this.targetUserId});
 
   @override
-  ConsumerState<AttendanceBottomSheet> createState() =>
+  ConsumerState<AttendanceEditSheet> createState() =>
       _AttendanceBottomSheetState();
 }
 
-class _AttendanceBottomSheetState extends ConsumerState<AttendanceBottomSheet> {
+class _AttendanceBottomSheetState extends ConsumerState<AttendanceEditSheet> {
   late String _targetDateKey;
   AttendanceDayType _dayType = AttendanceDayType.work;
   double _expectedHours = 8.0;

@@ -12,19 +12,19 @@ import '../../core/theme/app_typography.dart';
 import '../../core/vault/local_device_settings_storage.dart';
 import '../settings/settings_provider.dart';
 import 'expense_model.dart';
-import 'receipt_ocr_queue_notifier.dart';
+import 'expense_ocr_queue_notifier.dart';
 
 /// 📸 証憑一括アップロード ＆ カメラ連続撮影モーダル (`ReceiptBatchImportSheet`)
-class ReceiptBatchImportSheet extends ConsumerStatefulWidget {
-  const ReceiptBatchImportSheet({super.key});
+class ExpenseBatchImportSheet extends ConsumerStatefulWidget {
+  const ExpenseBatchImportSheet({super.key});
 
   @override
-  ConsumerState<ReceiptBatchImportSheet> createState() =>
+  ConsumerState<ExpenseBatchImportSheet> createState() =>
       _ReceiptBatchImportSheetState();
 }
 
 class _ReceiptBatchImportSheetState
-    extends ConsumerState<ReceiptBatchImportSheet> {
+    extends ConsumerState<ExpenseBatchImportSheet> {
   final ImagePicker _imagePicker = ImagePicker();
   final List<ImportedReceiptFile> _pendingFiles = [];
   bool _isSubmitting = false;

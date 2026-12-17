@@ -27,7 +27,7 @@ import '../settings/settings_provider.dart';
 import 'year_end_tax_calculator.dart';
 import 'year_end_tax_edit_sheet.dart';
 import 'year_end_tax_model.dart';
-import 'year_end_tax_pdf_generator.dart';
+import 'services/year_end_tax_pdf_service.dart';
 import 'year_end_tax_provider.dart';
 
 /// 🧾 年末調整・源泉徴収票 詳細・計算根拠・法定帳票プレビュー画面 (`YearEndTaxDetailPage`)
@@ -95,7 +95,7 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
     YearEndTaxRecord record,
     AppSettings appSettings,
   ) async {
-    final pdfBytes = await YearEndTaxPdfGenerator.generateWithholdingSlipPdf(
+    final pdfBytes = await YearEndTaxPdfService.generateWithholdingSlipPdf(
       record: record,
       settings: appSettings,
     );
@@ -117,7 +117,7 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
     List<PayrollRecord> yearlyPayrolls,
     AppSettings appSettings,
   ) async {
-    final pdfBytes = await YearEndTaxPdfGenerator.generateWithholdingLedgerPdf(
+    final pdfBytes = await YearEndTaxPdfService.generateWithholdingLedgerPdf(
       record: record,
       yearlyPayrolls: yearlyPayrolls,
       settings: appSettings,

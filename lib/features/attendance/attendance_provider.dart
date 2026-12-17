@@ -7,7 +7,7 @@ import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import 'attendance_model.dart';
 import 'attendance_repository.dart';
-import 'services/attendance_pdf_generator.dart';
+import 'services/attendance_pdf_service.dart';
 
 /// 📅 勤怠データ状態管理 Notifier (`spec_core-v5.md` 過年度ロック ＆ マルチユーザー対応)
 class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
@@ -403,6 +403,6 @@ final attendanceSettingsProvider =
     });
 
 /// 月次勤務表・作業報告書 PDF 生成プロバイダ
-final attendancePdfGeneratorProvider = Provider<AttendancePdfGenerator>((ref) {
-  return AttendancePdfGenerator(ref.watch(receiptStorageRepositoryProvider));
+final attendancePdfGeneratorProvider = Provider<AttendancePdfService>((ref) {
+  return AttendancePdfService(ref.watch(receiptStorageRepositoryProvider));
 });

@@ -25,21 +25,21 @@ import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import 'expense_model.dart';
 import 'expense_provider.dart';
-import 'gemini_receipt_ocr_engine.dart';
-import 'receipt_ocr_queue_notifier.dart';
-import 'receipt_preview_box.dart';
+import 'expense_ocr_engine.dart';
+import 'expense_ocr_queue_notifier.dart';
+import 'expense_receipt_preview_box.dart';
 
 /// 📸 経費登録・編集クイックシート (ExpenseQuickSheet - spec_expense-v8.md 準拠)
-class ExpenseQuickSheet extends ConsumerStatefulWidget {
+class ExpenseEditSheet extends ConsumerStatefulWidget {
   final ExpenseRecord? initialRecord;
 
-  const ExpenseQuickSheet({super.key, this.initialRecord});
+  const ExpenseEditSheet({super.key, this.initialRecord});
 
   @override
-  ConsumerState<ExpenseQuickSheet> createState() => ExpenseQuickSheetState();
+  ConsumerState<ExpenseEditSheet> createState() => ExpenseQuickSheetState();
 }
 
-class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
+class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
   late DateTime selectedDate;
   late TextEditingController titleController;
   late TextEditingController vendorController;
@@ -166,7 +166,7 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
         return;
       }
 
-      final engine = GeminiReceiptOcrEngine(apiKey: apiKey);
+      final engine = ExpenseOcrEngine(apiKey: apiKey);
       final result = await engine.analyzeReceipt(
         bytes: fileBytes,
         fileName: fileName,
@@ -618,7 +618,7 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseQuickSheet> {
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            ReceiptStoragePreviewBox(
+                            ExpenseReceiptPreviewBox(
                               record: previewRecord,
                               palette: palette,
                               height: 180,

@@ -5,16 +5,16 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
-import '../../core/vault/receipt_storage_repository.dart';
-import '../settings/settings_provider.dart';
-import 'payroll_model.dart';
+import '../../../core/vault/receipt_storage_repository.dart';
+import '../../settings/settings_provider.dart';
+import '../payroll_model.dart';
 
 /// 📄 給与支払明細書・賞与支払明細書 PDF 動的生成サービス (`PayrollPdfGenerator`)
 ///
 /// `PayrollRecord` と `AppSettings`（事業者情報・自社印影）から
 /// 完全オフラインで A4 縦 1枚完結の支払明細書 PDF を生成します。
-class PayrollPdfGenerator {
-  const PayrollPdfGenerator._();
+class PayrollPdfService {
+  const PayrollPdfService._();
 
   static pw.Font? _cachedRegularFont;
   static pw.Font? _cachedBoldFont;

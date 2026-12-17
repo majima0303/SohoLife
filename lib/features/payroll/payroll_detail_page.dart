@@ -21,7 +21,7 @@ import '../expense/expense_provider.dart';
 import '../settings/settings_provider.dart';
 import 'payroll_edit_sheet.dart';
 import 'payroll_model.dart';
-import 'payroll_pdf_generator.dart';
+import 'services/payroll_pdf_service.dart';
 import 'payroll_provider.dart';
 
 /// 👔 給与・役員報酬・賞与 閲覧・詳細画面 (`PayrollDetailPage` - spec_payroll-v7.md 準拠)
@@ -128,7 +128,7 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
     PayrollRecord record,
     AppSettings appSettings,
   ) async {
-    final pdfBytes = await PayrollPdfGenerator.generatePayslipPdf(
+    final pdfBytes = await PayrollPdfService.generatePayslipPdf(
       record: record,
       appSettings: appSettings,
     );

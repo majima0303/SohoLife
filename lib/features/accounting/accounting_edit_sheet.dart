@@ -14,16 +14,17 @@ import 'accounting_model.dart';
 import 'accounting_provider.dart';
 
 /// 📒 特例ダイレクト仕訳・振替伝票入力シート (ManualJournalSheet)
-class ManualJournalSheet extends ConsumerStatefulWidget {
+class AccountingEditSheet extends ConsumerStatefulWidget {
   final ManualJournalEntry? editEntry;
 
-  const ManualJournalSheet({super.key, this.editEntry});
+  const AccountingEditSheet({super.key, this.editEntry});
 
   @override
-  ConsumerState<ManualJournalSheet> createState() => _ManualJournalSheetState();
+  ConsumerState<AccountingEditSheet> createState() =>
+      _ManualJournalSheetState();
 }
 
-class _ManualJournalSheetState extends ConsumerState<ManualJournalSheet> {
+class _ManualJournalSheetState extends ConsumerState<AccountingEditSheet> {
   final _formKey = GlobalKey<FormState>();
 
   static const List<String> _accountOptions = [
