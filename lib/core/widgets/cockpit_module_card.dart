@@ -379,14 +379,14 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
                             ),
                           ],
 
-                          // ② チーム進捗画面へボタン（チーム運用時）
+                          // ② チーム進捗画面へボタン（チーム運用時：上段テキスト／下段右寄せボタン）
                           if (widget.onTeamProgressTap != null) ...[
                             Container(
                               width: double.infinity,
                               margin: const EdgeInsets.only(bottom: 12),
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 7,
+                                horizontal: 12,
+                                vertical: 9,
                               ),
                               decoration: BoxDecoration(
                                 color: palette.primaryContainer.withValues(
@@ -399,55 +399,67 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
                                   ),
                                 ),
                               ),
-                              child: Row(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Icon(
-                                    Icons.groups_outlined,
-                                    size: 16,
-                                    color: palette.primary,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: Text(
-                                      widget.teamProgressSummary ?? 'チーム管理・承認',
-                                      style: typo.caption.copyWith(
-                                        color: palette.textPrimary,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ),
-                                  InkWell(
-                                    onTap: () {
-                                      HapticFeedback.lightImpact();
-                                      widget.onTeamProgressTap!();
-                                    },
-                                    borderRadius: BorderRadius.circular(6),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 4,
-                                      ),
-                                      decoration: BoxDecoration(
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        Icons.groups_outlined,
+                                        size: 16,
                                         color: palette.primary,
-                                        borderRadius: BorderRadius.circular(6),
                                       ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Text(
-                                            'チーム進捗画面へ',
-                                            style: typo.caption.copyWith(
-                                              color: palette.onPrimary,
-                                              fontWeight: FontWeight.w700,
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: Text(
+                                          widget.teamProgressSummary ??
+                                              'チーム管理・承認',
+                                          style: typo.caption.copyWith(
+                                            color: palette.textPrimary,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Align(
+                                    alignment: Alignment.centerRight,
+                                    child: InkWell(
+                                      onTap: () {
+                                        HapticFeedback.lightImpact();
+                                        widget.onTeamProgressTap!();
+                                      },
+                                      borderRadius: BorderRadius.circular(6),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: palette.primary,
+                                          borderRadius: BorderRadius.circular(
+                                            6,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              'チーム進捗画面へ',
+                                              style: typo.caption.copyWith(
+                                                color: palette.onPrimary,
+                                                fontWeight: FontWeight.w700,
+                                              ),
                                             ),
-                                          ),
-                                          const SizedBox(width: 2),
-                                          Icon(
-                                            Icons.chevron_right_rounded,
-                                            size: 14,
-                                            color: palette.onPrimary,
-                                          ),
-                                        ],
+                                            const SizedBox(width: 2),
+                                            Icon(
+                                              Icons.chevron_right_rounded,
+                                              size: 14,
+                                              color: palette.onPrimary,
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),

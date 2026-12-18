@@ -1,3 +1,6 @@
+// ==========================================
+// FILE: lib/features/attendance/attendance_detail_page.dart (1/9)
+// ==========================================
 import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
@@ -10,22 +13,25 @@ import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
-import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/responsive_helper.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/widgets/soho_common_widgets.dart' show SohoLockBanner;
 import '../../core/widgets/soho_glass_app_bar.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
 import '../../core/widgets/soho_target_user_selector_pill.dart';
+import '../../core/widgets/soho_view_mode_toggle.dart';
 import '../settings/settings_provider.dart';
+import 'attendance_batch_schedule_dialog.dart';
 import 'attendance_edit_sheet.dart';
 import 'attendance_model.dart';
 import 'attendance_provider.dart';
-import 'attendance_batch_schedule_dialog.dart';
 
-/// 📅 勤怠明細 ＆ 月次集計詳細画面 UI (1カラム / 2ペイン ＋ メンバー切替対応)
+/// 📅 勤怠明細 ＆ 月次集計詳細画面 UI (個人 / チーム集計モード分離対応)
 class AttendanceDetailPage extends ConsumerStatefulWidget {
-  const AttendanceDetailPage({super.key});
+  final bool initialTeamMode;
+
+  const AttendanceDetailPage({super.key, this.initialTeamMode = false});
 
   @override
   ConsumerState<AttendanceDetailPage> createState() =>
@@ -35,6 +41,8 @@ class AttendanceDetailPage extends ConsumerStatefulWidget {
 class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
   late DateTime _selectedMonth;
   String? _selectedDateKey;
+  late bool _isTeamViewMode;
+  String? _teamSelectedUserId; // null = 全員
 
   @override
   void initState() {
@@ -42,6 +50,8 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     final now = DateTime.now();
     _selectedMonth = DateTime(now.year, now.month, 1);
     _selectedDateKey = DateFormat('yyyy-MM-dd').format(now);
+    _isTeamViewMode = widget.initialTeamMode;
+    _teamSelectedUserId = null;
   }
 
   void _previousMonth() {
@@ -68,17 +78,18 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
 
   AttendanceRecord? _findRecordForDate({
     required Map<String, AttendanceRecord> rawAttendanceMap,
-    required String? effectiveTargetUserId,
-    required String fallbackUserId,
+    required String targetUserId,
     required String dateKey,
   }) {
-    final targetId = effectiveTargetUserId ?? fallbackUserId;
     return rawAttendanceMap[AttendanceNotifier.composeRecordKey(
-      targetId,
+      targetUserId,
       dateKey,
     )];
   }
 
+  // ==========================================
+  // FILE: lib/features/attendance/attendance_detail_page.dart (2/9)
+  // ==========================================
   @override
   Widget build(BuildContext context) {
     final rawAttendanceMap = ref.watch(attendanceProvider);
@@ -95,28 +106,24 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
 
     final isClosedYear = ref.watchIsDateClosed(DateTime(year, month, 15));
 
-    final currentActorUserId = appSettings.activeMemberId.isNotEmpty
-        ? appSettings.activeMemberId
-        : appSettings.userId;
-    final rawTargetUserId = ref.watch(rawTargetUserIdProvider);
-    final isAllSelected =
-        appSettings.canSwitchTargetUser && rawTargetUserId == 'ALL';
-    final filterUserId = isAllSelected
-        ? null
-        : (appSettings.canSwitchTargetUser &&
-                  rawTargetUserId != null &&
-                  rawTargetUserId.isNotEmpty
-              ? rawTargetUserId
-              : currentActorUserId);
+    final myUserId = appSettings.userId;
+    final canSwitchTeam =
+        appSettings.canSwitchTargetUser &&
+        appSettings.activeMembers.length >= 2;
+    final isTeamMode = canSwitchTeam && _isTeamViewMode;
+    final activeIds = appSettings.activeMembers.map((m) => m.userId).toSet();
 
-    final filteredMonthRecords = rawAttendanceMap.values
-        .where(
-          (r) =>
-              !r.isDeleted &&
-              r.dateKey.startsWith(monthPrefix) &&
-              (filterUserId == null || r.userId == filterUserId),
-        )
-        .toList();
+    // 個人モード：常に自分のみ / チーム集計モード：全員(null)または選択メンバー
+    final String? filterUserId = isTeamMode ? _teamSelectedUserId : myUserId;
+    final bool isAllTeamOverview = isTeamMode && filterUserId == null;
+
+    final filteredMonthRecords = rawAttendanceMap.values.where((r) {
+      if (r.isDeleted || !r.dateKey.startsWith(monthPrefix)) return false;
+      if (filterUserId != null) {
+        return r.userId == filterUserId;
+      }
+      return activeIds.contains(r.userId);
+    }).toList();
 
     double totalExpectedHours = 0.0;
     double totalActualNetHours = 0.0;
@@ -157,16 +164,24 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
         : 0.0;
 
     final effectiveDateKey =
-        (_selectedDateKey != null && _selectedDateKey!.startsWith(monthPrefix))
+        (!isAllTeamOverview &&
+            _selectedDateKey != null &&
+            _selectedDateKey!.startsWith(monthPrefix))
         ? _selectedDateKey
         : null;
+
+    final targetUserIdForDetail = filterUserId ?? myUserId;
 
     final masterPane = _buildMasterPane(
       context: context,
       palette: palette,
       typo: typo,
+      appSettings: appSettings,
       rawAttendanceMap: rawAttendanceMap,
-      effectiveTargetUserId: filterUserId,
+      canSwitchTeam: canSwitchTeam,
+      isTeamMode: isTeamMode,
+      isAllTeamOverview: isAllTeamOverview,
+      effectiveTargetUserId: targetUserIdForDetail,
       settings: settings,
       year: year,
       month: month,
@@ -185,8 +200,7 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     final selectedRecord = effectiveDateKey != null
         ? _findRecordForDate(
             rawAttendanceMap: rawAttendanceMap,
-            effectiveTargetUserId: filterUserId,
-            fallbackUserId: currentActorUserId,
+            targetUserId: targetUserIdForDetail,
             dateKey: effectiveDateKey,
           )
         : null;
@@ -200,35 +214,38 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
       record: selectedRecord,
       settings: settings,
       isClosedYear: isClosedYear,
-      targetUserId: filterUserId ?? currentActorUserId,
+      isAllTeamOverview: isAllTeamOverview,
+      targetUserId: targetUserIdForDetail,
     );
 
     final filteredAttendanceMap = <String, AttendanceRecord>{
-      for (final r in filteredMonthRecords) r.dateKey: r,
+      for (final r in filteredMonthRecords)
+        if (!isAllTeamOverview || r.userId == myUserId) r.dateKey: r,
     };
 
     return Scaffold(
       backgroundColor: palette.background,
       appBar: SohoGlassAppBar(
         moduleType: ModuleType.attendance,
-        title: '勤怠詳細',
+        title: isTeamMode ? '勤怠詳細（チーム集計）' : '勤怠詳細',
         actions: [
-          IconButton(
-            icon: Icon(
-              Icons.picture_as_pdf_rounded,
-              color: palette.primary,
-              size: 22,
+          if (!isAllTeamOverview)
+            IconButton(
+              icon: Icon(
+                Icons.picture_as_pdf_rounded,
+                color: palette.primary,
+                size: 22,
+              ),
+              tooltip: '月次勤務表・作業報告書PDF',
+              onPressed: () => _showPdfReportDialog(
+                context: context,
+                palette: palette,
+                typo: typo,
+                attendanceMap: filteredAttendanceMap,
+                settings: settings,
+              ),
             ),
-            tooltip: '月次勤務表・作業報告書PDF',
-            onPressed: () => _showPdfReportDialog(
-              context: context,
-              palette: palette,
-              typo: typo,
-              attendanceMap: filteredAttendanceMap,
-              settings: settings,
-            ),
-          ),
-          if (!isClosedYear)
+          if (!isClosedYear && !isAllTeamOverview)
             IconButton(
               icon: Icon(
                 Icons.flash_on_rounded,
@@ -257,12 +274,19 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/attendance/attendance_detail_page.dart (3/9)
+  // ==========================================
   Widget _buildMasterPane({
     required BuildContext context,
     required AppThemePalette palette,
     required SohoTypography typo,
+    required AppSettings appSettings,
     required Map<String, AttendanceRecord> rawAttendanceMap,
-    required String? effectiveTargetUserId,
+    required bool canSwitchTeam,
+    required bool isTeamMode,
+    required bool isAllTeamOverview,
+    required String effectiveTargetUserId,
     required AttendanceSettings settings,
     required int year,
     required int month,
@@ -277,16 +301,27 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     required bool isTwoPane,
     required String? selectedDateKey,
   }) {
-    final appSettings = ref.watch(settingsProvider);
-    final currentActorUserId = appSettings.activeMemberId.isNotEmpty
-        ? appSettings.activeMemberId
-        : appSettings.userId;
     final todayKey = DateFormat('yyyy-MM-dd').format(DateTime.now());
     final monthPrefix = '$year-${month.toString().padLeft(2, '0')}-';
 
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       children: [
+        if (canSwitchTeam) ...[
+          SohoViewModeToggle(
+            palette: palette,
+            isTeamMode: isTeamMode,
+            onChanged: (val) {
+              setState(() {
+                _isTeamViewMode = val;
+                if (!val) {
+                  _teamSelectedUserId = null;
+                }
+              });
+            },
+          ),
+          const SizedBox(height: 10),
+        ],
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
@@ -343,17 +378,16 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
             ],
           ),
         ),
-        if (appSettings.canSwitchTargetUser) ...[
+        if (isTeamMode) ...[
           const SizedBox(height: 8),
           SohoTargetUserSelectorPill(
             key: ValueKey(
-              'att_target${appSettings.activeMemberId}${appSettings.activeMembers.length}',
+              'att_team_target_${_teamSelectedUserId}_${appSettings.activeMembers.length}',
             ),
             palette: palette,
             includeAllOption: true,
             allOptionLabel: '全員',
-            selectedUserId:
-                ref.watch(rawTargetUserIdProvider) ?? currentActorUserId,
+            selectedUserId: _teamSelectedUserId,
             memberStatusBuilder: (member) {
               final forgotCount = rawAttendanceMap.values
                   .where(
@@ -374,9 +408,12 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
               return MemberSelectorStatusInfo(dotColor: palette.success);
             },
             onSelected: (String? newUserId) {
-              ref.read(rawTargetUserIdProvider.notifier).state =
-                  newUserId ?? 'ALL';
-              setState(() => _selectedDateKey = null);
+              setState(() {
+                _teamSelectedUserId = newUserId;
+                if (newUserId == null) {
+                  _selectedDateKey = null;
+                }
+              });
             },
           ),
         ],
@@ -387,6 +424,9 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
             message: '会計モジュールで年度末繰越が確定済みの過年度のため、勤怠の編集・一括予定セット・削除はロックされています。',
           ),
         ],
+        // ==========================================
+        // FILE: lib/features/attendance/attendance_detail_page.dart (4/9)
+        // ==========================================
         const SizedBox(height: 14),
         Container(
           padding: const EdgeInsets.all(14),
@@ -398,13 +438,14 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // --- 3/7 の月次サマリーヘッダー部分（Row） ---
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Flexible(
                     child: Text(
-                      '月次サマリー (出勤切上・退勤切捨試算)',
+                      isAllTeamOverview
+                          ? 'チーム全体 月次サマリー (全員合算)'
+                          : '月次サマリー (出勤切上・退勤切捨試算)',
                       overflow: TextOverflow.ellipsis,
                       style: typo.caption.copyWith(
                         color: palette.textSecondary,
@@ -424,7 +465,6 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                   ),
                 ],
               ),
-
               const SizedBox(height: 10),
               Row(
                 children: [
@@ -466,7 +506,7 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                   Expanded(
                     child: _buildKpiTile(
                       palette: palette,
-                      label: '出勤日数',
+                      label: isAllTeamOverview ? '延べ出勤日数' : '出勤日数',
                       value: '$totalWorkDays 日',
                       isPrimary: false,
                     ),
@@ -495,71 +535,213 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
           ),
         ),
         const SizedBox(height: 16),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.calendar_month_rounded,
-                  size: 16,
-                  color: palette.primary,
+        // ==========================================
+        // FILE: lib/features/attendance/attendance_detail_page.dart (5/9)
+        // ==========================================
+        if (isAllTeamOverview) ...[
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.groups_outlined, size: 16, color: palette.primary),
+                  const SizedBox(width: 6),
+                  Text(
+                    'メンバー別 月次勤怠サマリー',
+                    style: typo.bodyMedium.copyWith(
+                      fontWeight: FontWeight.bold,
+                      fontFamily: 'Monospace',
+                    ),
+                  ),
+                ],
+              ),
+              Text(
+                '${appSettings.activeMembers.length}名',
+                style: typo.bodySmall.copyWith(
+                  color: palette.textSecondary,
+                  fontFamily: 'Monospace',
                 ),
-                const SizedBox(width: 6),
-                Text(
-                  '日別勤怠明細一覧',
-                  style: typo.bodyMedium.copyWith(
-                    fontWeight: FontWeight.bold,
-                    fontFamily: 'Monospace',
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ...appSettings.activeMembers.map((member) {
+            final memberRecs = rawAttendanceMap.values
+                .where(
+                  (r) =>
+                      !r.isDeleted &&
+                      r.userId == member.userId &&
+                      r.dateKey.startsWith(monthPrefix),
+                )
+                .toList();
+            double mExp = 0.0;
+            double mAct = 0.0;
+            int mDays = 0;
+            int mForgot = 0;
+            for (final r in memberRecs) {
+              mExp += r.expectedHours;
+              final net = r.calculateNetWorkHours(
+                roundingUnit: settings.roundingUnit,
+              );
+              if (net > 0) {
+                mAct += net;
+                mDays++;
+              }
+              if (r.isClockedIn && r.dateKey != todayKey) {
+                mForgot++;
+              }
+            }
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Material(
+                color: palette.card,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(
+                    color: mForgot > 0
+                        ? palette.critical.withValues(alpha: 0.7)
+                        : palette.border,
+                    width: mForgot > 0 ? 1.4 : 1.0,
                   ),
                 ),
-              ],
-            ),
-            Text(
-              '全 $daysInMonth 日間',
-              style: typo.bodySmall.copyWith(
-                color: palette.textSecondary,
-                fontFamily: 'Monospace',
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 6,
+                  ),
+                  leading: CircleAvatar(
+                    radius: 18,
+                    backgroundColor: palette.primaryContainer,
+                    child: Text(
+                      member.displayName.isNotEmpty
+                          ? member.displayName.substring(0, 1)
+                          : '?',
+                      style: typo.bodyMedium.copyWith(
+                        color: palette.primary,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  title: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          member.displayName,
+                          overflow: TextOverflow.ellipsis,
+                          style: typo.bodyMedium.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+
+                      if (mForgot > 0)
+                        SohoStatusBadge(
+                          label: '退勤未打刻 $mForgot件',
+                          color: palette.critical,
+                        )
+                      else
+                        SohoStatusBadge(
+                          label: '出勤 $mDays日',
+                          color: palette.success,
+                        ),
+                    ],
+                  ),
+                  subtitle: Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      '予定: ${mExp.toStringAsFixed(1)}h / 実績: ${mAct.toStringAsFixed(1)}h',
+                      style: typo.caption.copyWith(
+                        color: palette.textSecondary,
+                        fontFamily: 'Monospace',
+                      ),
+                    ),
+                  ),
+                  trailing: Icon(
+                    Icons.chevron_right_rounded,
+                    color: palette.textSecondary,
+                  ),
+                  onTap: () {
+                    setState(() {
+                      _teamSelectedUserId = member.userId;
+                      _selectedDateKey = DateFormat('yyyy-MM-dd')
+                          .format(_selectedMonth);
+                    });
+                  },
+                ),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        ...List.generate(daysInMonth, (index) {
-          final day = index + 1;
-          final dateObj = DateTime(year, month, day);
-          final dateKey =
-              '$year-${month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
+            );
+          }),
+        ] else ...[
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.calendar_month_rounded,
+                    size: 16,
+                    color: palette.primary,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '日別勤怠明細一覧',
+                    style: typo.bodyMedium.copyWith(
+                      fontWeight: FontWeight.bold,
+                      fontFamily: 'Monospace',
+                    ),
+                  ),
+                ],
+              ),
+              Text(
+                '全 $daysInMonth 日間',
+                style: typo.bodySmall.copyWith(
+                  color: palette.textSecondary,
+                  fontFamily: 'Monospace',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ...List.generate(daysInMonth, (index) {
+            final day = index + 1;
+            final dateObj = DateTime(year, month, day);
+            final dateKey =
+                '$year-${month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
 
-          final record = _findRecordForDate(
-            rawAttendanceMap: rawAttendanceMap,
-            effectiveTargetUserId: effectiveTargetUserId,
-            fallbackUserId: currentActorUserId,
-            dateKey: dateKey,
-          );
-          if (record != null && record.isDeleted) {
-            return const SizedBox.shrink();
-          }
+            final record = _findRecordForDate(
+              rawAttendanceMap: rawAttendanceMap,
+              targetUserId: effectiveTargetUserId,
+              dateKey: dateKey,
+            );
+            if (record != null && record.isDeleted) {
+              return const SizedBox.shrink();
+            }
 
-          return _buildDailyAttendanceTile(
-            context: context,
-            palette: palette,
-            typo: typo,
-            settings: settings,
-            dateObj: dateObj,
-            dateKey: dateKey,
-            record: record,
-            isTwoPane: isTwoPane,
-            isSelected: isTwoPane && selectedDateKey == dateKey,
-            targetUserId: effectiveTargetUserId ?? currentActorUserId,
-          );
-        }),
+            return _buildDailyAttendanceTile(
+              context: context,
+              palette: palette,
+              typo: typo,
+              settings: settings,
+              dateObj: dateObj,
+              dateKey: dateKey,
+              record: record,
+              isTwoPane: isTwoPane,
+              isSelected: isTwoPane && selectedDateKey == dateKey,
+              targetUserId: effectiveTargetUserId,
+            );
+          }),
+        ],
         const SizedBox(height: 40),
       ],
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/attendance/attendance_detail_page.dart (6/9)
+  // ==========================================
   Widget _buildDailyAttendanceTile({
     required BuildContext context,
     required AppThemePalette palette,
@@ -632,7 +814,6 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
                     ? palette.info
                     : palette.textPrimary));
 
-    // --- 4/7 の _buildDailyAttendanceTile の return 部分 ---
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
@@ -804,6 +985,9 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/attendance/attendance_detail_page.dart (7/9)
+  // ==========================================
   Widget _buildDetailPane({
     required BuildContext context,
     required AppThemePalette palette,
@@ -813,8 +997,17 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     required AttendanceRecord? record,
     required AttendanceSettings settings,
     required bool isClosedYear,
+    required bool isAllTeamOverview,
     required String targetUserId,
   }) {
+    if (isAllTeamOverview) {
+      return Center(
+        child: Text(
+          '左の一覧からメンバーを選択すると日別勤怠明細を確認できます',
+          style: typo.bodyMedium.copyWith(color: palette.textSecondary),
+        ),
+      );
+    }
     if (dateKey == null) {
       return Center(
         child: Text(
@@ -910,6 +1103,9 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
               ),
             ],
           ),
+          // ==========================================
+          // FILE: lib/features/attendance/attendance_detail_page.dart (8/9)
+          // ==========================================
           const SizedBox(height: 16),
           Container(
             padding: const EdgeInsets.all(16),
@@ -1092,6 +1288,9 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/attendance/attendance_detail_page.dart (9/9)
+  // ==========================================
   Widget _buildDetailRow(
     AppThemePalette palette,
     SohoTypography typo,

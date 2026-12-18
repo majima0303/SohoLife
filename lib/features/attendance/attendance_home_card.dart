@@ -1,3 +1,6 @@
+// ==========================================
+// FILE: lib/features/attendance/attendance_home_card.dart (1/3)
+// ==========================================
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -26,14 +29,12 @@ class AttendanceHomeCard extends ConsumerWidget {
       context,
     );
 
-    // 現在操作中ユーザーID（マルチユーザー複合キー用）
-    final activeUserId = appSettings.activeMemberId.isNotEmpty
-        ? appSettings.activeMemberId
-        : appSettings.userId;
+    // 自分自身のユーザーID（ホームカードの個人サマリー・打刻は常にログイン本人基準）
+    final myUserId = appSettings.userId;
 
     final todayKey = AttendanceNotifier.todayKey();
     final todayCompositeKey = AttendanceNotifier.composeRecordKey(
-      activeUserId,
+      myUserId,
       todayKey,
     );
     final todayRecord = attendanceMap[todayCompositeKey];
@@ -43,7 +44,14 @@ class AttendanceHomeCard extends ConsumerWidget {
     final isWorking = hasClockIn && !hasClockOut;
     final isCompleted = hasClockIn && hasClockOut;
 
-    final hasWarning = notifier.hasOvernightClockOutWarning();
+    // ③ 個人向けアラート（自分の前日以前の退勤打刻漏れ）
+    final hasPersonalWarning = attendanceMap.values.any(
+      (r) =>
+          !r.isDeleted &&
+          r.userId == myUserId &&
+          r.isClockedIn &&
+          r.dateKey != todayKey,
+    );
 
     final netHours =
         todayRecord?.calculateNetWorkHours(
@@ -71,7 +79,7 @@ class AttendanceHomeCard extends ConsumerWidget {
       final d = monday.add(Duration(days: i));
       final dateKey = DateFormat('yyyy-MM-dd').format(d);
       final compositeKey = AttendanceNotifier.composeRecordKey(
-        activeUserId,
+        myUserId,
         dateKey,
       );
       final rec = attendanceMap[compositeKey];
@@ -84,12 +92,46 @@ class AttendanceHomeCard extends ConsumerWidget {
     }
     final weekDiff = weekActual - weekExpected;
 
+    // ①・② 管理者・担当者向けチーム集計（2名以上運用時）
+    final isMultiTeam =
+        appSettings.canSwitchTargetUser &&
+        appSettings.activeMembers.length >= 2;
+    final activeIds = appSettings.activeMembers.map((m) => m.userId).toSet();
+    final monthPrefix = '${now.year}-${now.month.toString().padLeft(2, '0')}-';
+
+    int teamForgotClockOutCount = 0;
+    double teamMonthActualHours = 0.0;
+    final Set<String> teamWorkingTodayUsers = {};
+
+    if (isMultiTeam) {
+      for (final rec in attendanceMap.values) {
+        if (rec.isDeleted || !activeIds.contains(rec.userId)) continue;
+        if (rec.isClockedIn && rec.dateKey != todayKey) {
+          teamForgotClockOutCount++;
+        }
+        if (rec.dateKey == todayKey && rec.clockIn != null) {
+          teamWorkingTodayUsers.add(rec.userId);
+        }
+        if (rec.dateKey.startsWith(monthPrefix)) {
+          teamMonthActualHours += rec.calculateNetWorkHours(
+            roundingUnit: settings.roundingUnit,
+          );
+        }
+      }
+    }
+
+    final String? managerAlertMsg = (isMultiTeam && teamForgotClockOutCount > 0)
+        ? 'チーム内で前日以前の退勤打刻漏れが $teamForgotClockOutCount件あります。'
+        : null;
+
     final diffAccent = weekDiff >= 0 ? palette.success : palette.warning;
     final badgeBgAlpha = palette.isLight ? 0.14 : 0.22;
-
+    // ==========================================
+    // FILE: lib/features/attendance/attendance_home_card.dart (2/3)
+    // ==========================================
     return CockpitModuleCard(
       title: '勤怠管理',
-      summaryLabel: '本日の稼働',
+      summaryLabel: isMultiTeam ? '本日の稼働（自分）' : '本日の稼働',
       mainSummary: '${netHours.toStringAsFixed(1)}h',
       icon: Container(
         padding: const EdgeInsets.all(6),
@@ -103,11 +145,31 @@ class AttendanceHomeCard extends ConsumerWidget {
           size: 18,
         ),
       ),
-      hasPendingTask: hasWarning,
-      isCriticalAlert: hasWarning,
-      pendingTaskMessage: hasWarning
+      // ① 管理者・担当者向けアラート
+      managerAlertMessage: managerAlertMsg,
+      isManagerCriticalAlert: teamForgotClockOutCount > 0,
+      // ② チーム進捗画面へ
+      teamProgressSummary: isMultiTeam
+          ? '本日出勤 ${teamWorkingTodayUsers.length}/${appSettings.activeMembers.length}名・今月累計 ${teamMonthActualHours.toStringAsFixed(1)}h'
+          : null,
+      onTeamProgressTap: isMultiTeam
+          ? () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) =>
+                      const AttendanceDetailPage(initialTeamMode: true),
+                ),
+              );
+            }
+          : null,
+      // ③ 個人向けアラート
+      hasPendingTask: hasPersonalWarning,
+      isCriticalAlert: hasPersonalWarning,
+      pendingTaskMessage: hasPersonalWarning
           ? '前日以前の退勤打刻漏れが検知されています。打刻内容をご確認ください。'
           : null,
+      // ④ 詳細画面へ（個人モード）
       onDetailTap: () {
         Navigator.push(
           context,
@@ -240,7 +302,9 @@ class AttendanceHomeCard extends ConsumerWidget {
                 borderRadius: BorderRadius.circular(10),
               ),
             ),
-            onPressed: !hasClockIn ? () => notifier.clockIn() : null,
+            onPressed: !hasClockIn
+                ? () => notifier.clockIn(targetUserId: myUserId)
+                : null,
             icon: const Icon(Icons.play_arrow_rounded, size: 18),
             label: Text(
               hasClockIn ? '出勤済み' : '出勤打刻',
@@ -264,7 +328,9 @@ class AttendanceHomeCard extends ConsumerWidget {
                 borderRadius: BorderRadius.circular(10),
               ),
             ),
-            onPressed: isWorking ? () => notifier.clockOut() : null,
+            onPressed: isWorking
+                ? () => notifier.clockOut(targetUserId: myUserId)
+                : null,
             icon: const Icon(Icons.stop_rounded, size: 18),
             label: Text(
               isCompleted ? '退勤完了' : '退勤打刻',
@@ -279,7 +345,7 @@ class AttendanceHomeCard extends ConsumerWidget {
         const SizedBox(width: 8),
         IconButton(
           icon: Icon(Icons.tune_rounded, color: palette.primary),
-          tooltip: '予実・工数調整シートを開く',
+          tooltip: '自分の予実・工数調整シートを開く',
           style: IconButton.styleFrom(
             backgroundColor: palette.card,
             shape: RoundedRectangleBorder(
@@ -292,7 +358,7 @@ class AttendanceHomeCard extends ConsumerWidget {
               context: context,
               isScrollControlled: true,
               backgroundColor: Colors.transparent,
-              builder: (context) => const AttendanceEditSheet(),
+              builder: (context) => AttendanceEditSheet(targetUserId: myUserId),
             );
           },
         ),
@@ -300,6 +366,9 @@ class AttendanceHomeCard extends ConsumerWidget {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/attendance/attendance_home_card.dart (3/3)
+  // ==========================================
   Widget _buildTimeStatTile({
     required AppThemePalette palette,
     required SohoTypography typo,

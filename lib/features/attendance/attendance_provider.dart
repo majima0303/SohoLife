@@ -1,3 +1,6 @@
+// ==========================================
+// FILE: lib/features/attendance/attendance_provider.dart (1/4)
+// ==========================================
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
@@ -107,6 +110,9 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
     }
   }
 
+  // ==========================================
+  // FILE: lib/features/attendance/attendance_provider.dart (2/4)
+  // ==========================================
   /// 指定月の平日予定・休日（土日祝）を一括適用 (BatchScheduleDialog用)
   Future<void> batchApplySchedule({
     required DateTime targetMonth,
@@ -169,12 +175,12 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
     state = updatedMap;
   }
 
-  /// 出勤処理（現在操作中ユーザーに紐づけて保存）
-  Future<void> clockIn({DateTime? customTime}) async {
+  /// 出勤処理（指定ユーザーまたは操作中ユーザーに紐づけて保存）
+  Future<void> clockIn({DateTime? customTime, String? targetUserId}) async {
     final now = customTime ?? DateTime.now();
     if (_ref.isDateClosed(now)) return;
 
-    final uid = _currentUserId;
+    final uid = targetUserId ?? _currentUserId;
     final key = todayKey();
     final compositeKey = composeRecordKey(uid, key);
     final existing =
@@ -191,12 +197,12 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
     await _repository.saveRecord(updated);
   }
 
-  /// 退勤処理（現在操作中ユーザーに紐づけて保存）
-  Future<void> clockOut({DateTime? customTime}) async {
+  /// 退勤処理（指定ユーザーまたは操作中ユーザーに紐づけて保存）
+  Future<void> clockOut({DateTime? customTime, String? targetUserId}) async {
     final now = customTime ?? DateTime.now();
     if (_ref.isDateClosed(now)) return;
 
-    final uid = _currentUserId;
+    final uid = targetUserId ?? _currentUserId;
     final key = todayKey();
     final compositeKey = composeRecordKey(uid, key);
     final existing =
@@ -224,6 +230,9 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
     await _repository.saveRecord(updated);
   }
 
+  // ==========================================
+  // FILE: lib/features/attendance/attendance_provider.dart (3/4)
+  // ==========================================
   /// 勤怠レコードの直接更新・保存
   Future<void> updateRecord(AttendanceRecord record) async {
     final targetDate = DateTime.tryParse(record.dateKey) ?? DateTime.now();
@@ -318,6 +327,9 @@ class AttendanceSettingsNotifier extends StateNotifier<AttendanceSettings> {
     }
   }
 
+  // ==========================================
+  // FILE: lib/features/attendance/attendance_provider.dart (4/4)
+  // ==========================================
   /// 勤怠設定の更新・保存
   Future<void> updateSettings(AttendanceSettings settings) async {
     state = settings;
