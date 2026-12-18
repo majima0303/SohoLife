@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/features/home/widgets/pending_tasks_accordion.dart (1/3)
-// ==========================================
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -98,9 +95,6 @@ class _PendingTasksAccordionState extends ConsumerState<PendingTasksAccordion> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // ==========================================
-            // FILE: lib/features/home/widgets/pending_tasks_accordion.dart (2/3)
-            // ==========================================
             // ヘッダー行（タップでアコーディオン開閉）
             InkWell(
               onTap: _toggleExpand,
@@ -208,9 +202,6 @@ class _PendingTasksAccordionState extends ConsumerState<PendingTasksAccordion> {
     return Column(children: rows);
   }
 
-  // ==========================================
-  // FILE: lib/features/home/widgets/pending_tasks_accordion.dart (3/3)
-  // ==========================================
   Widget _buildTaskRow(
     BuildContext context,
     SohoTypography typo,

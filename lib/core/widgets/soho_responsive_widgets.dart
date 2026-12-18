@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/core/widgets/soho_responsive_widgets.dart (1/5)
-// ==========================================
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -138,9 +135,6 @@ class SohoMasterDetailLayout extends ConsumerWidget {
   }
 }
 
-// ==========================================
-// FILE: lib/core/widgets/soho_responsive_widgets.dart (2/5)
-// ==========================================
 /// 📱💻 適応型モーダルシート / ダイアログ起動ヘルパー
 Future<T?> showSohoAdaptiveSheet<T>({
   required BuildContext context,
@@ -352,9 +346,6 @@ class SohoTagBadge extends ConsumerWidget {
   }
 }
 
-// ==========================================
-// FILE: lib/core/widgets/soho_responsive_widgets.dart (3/5)
-// ==========================================
 /// 📋 描画幅連動・適応型明細カードタイル（420pt未満＝3行 / 420pt以上＝2行・既存引数完全互換）
 class SohoAdaptiveRecordTile extends ConsumerWidget {
   final AppThemePalette palette;
@@ -665,9 +656,6 @@ class SohoAdaptiveRecordTile extends ConsumerWidget {
   }
 }
 
-// ==========================================
-// FILE: lib/core/widgets/soho_responsive_widgets.dart (4/5)
-// ==========================================
 /// 🧭 右詳細ペイン共通・3段ヘッダー（既存引数完全互換）
 class SohoDetailPaneHeader extends ConsumerWidget {
   final AppThemePalette palette;

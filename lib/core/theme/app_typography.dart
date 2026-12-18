@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/core/theme/app_typography.dart (1/2)
-// ==========================================
 import 'package:flutter/material.dart';
 
 import 'app_colors.dart';
@@ -114,9 +111,7 @@ class SohoTypography {
     fontWeight: FontWeight.w500,
     height: 1.35,
   );
-  // ==========================================
-  // FILE: lib/core/theme/app_typography.dart (2/2)
-  // ==========================================
+
   /// 管理コード・サマリー上部ルビ（最小11.5pt保証・従来の9〜10pt廃止）
   TextStyle get caption => TextStyle(
     color: palette.textSecondary,

@@ -88,9 +88,6 @@ class TaxPaymentHomeCard extends ConsumerWidget {
         );
       },
 
-      // ==========================================
-      // FILE: lib/features/tax_payment/tax_payment_card.dart (2/2)
-      // ==========================================
       accordionContent: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

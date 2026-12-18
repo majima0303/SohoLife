@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/core/utils/responsive_helper.dart (1/1)
-// ==========================================
 import 'package:flutter/material.dart';
 
 /// 📐 SOHO LIFE レスポンシブ・ブレイクポイント定数 ＆ 役割ベース判定ヘルパー

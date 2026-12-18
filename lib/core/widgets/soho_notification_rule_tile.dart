@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/core/widgets/soho_notification_rule_tile.dart (1/2)
-// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -126,9 +123,6 @@ class SohoNotificationRuleTile extends ConsumerWidget {
                         : null,
                   ),
 
-                  // ==========================================
-                  // FILE: lib/core/widgets/soho_notification_rule_tile.dart (2/2)
-                  // ==========================================
                   Text(
                     '${rule.daysBefore}営業日前',
                     style: typo.bodySmall.copyWith(

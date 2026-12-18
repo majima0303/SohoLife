@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/core/widgets/cockpit_module_card.dart (1/3)
-// ==========================================
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -119,9 +116,6 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // ==========================================
-            // FILE: lib/core/widgets/cockpit_module_card.dart (2/3)
-            // ==========================================
             // ==========================================
             // 1. ヘッダーエリア (タップで滑らかに開閉)
             // ==========================================
@@ -253,9 +247,6 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
               ),
             ),
 
-            // ==========================================
-            // FILE: lib/core/widgets/cockpit_module_card.dart (3/3)
-            // ==========================================
             // ==========================================
             // 2. アコーディオン展開エリア (AnimatedSize)
             // ==========================================

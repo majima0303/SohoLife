@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/features/settings/theme_catalog_preview_page.dart (1/4)
-// ==========================================
 import 'dart:math' as math;
 import 'dart:ui';
 
@@ -137,9 +134,6 @@ class _ThemeCatalogPreviewPageState
               ),
             ],
           ),
-          // ==========================================
-          // FILE: lib/features/settings/theme_catalog_preview_page.dart (2/4)
-          // ==========================================
           const SizedBox(height: 10),
           Text(
             'カラーテーマ (${SohoColorTheme.values.length}種・自動列挙)',
@@ -334,9 +328,6 @@ class _ThemeCatalogPreviewPageState
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/settings/theme_catalog_preview_page.dart (3/4)
-  // ==========================================
   /// ③ ボタン・フォーム部品バリエーション
   Widget _buildButtonsAndControlsSection(
     AppThemePalette palette,
@@ -544,9 +535,6 @@ class _ThemeCatalogPreviewPageState
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/settings/theme_catalog_preview_page.dart (4/4)
-  // ==========================================
   Widget _badge(
     AppThemePalette palette,
     SohoTypography typo,

@@ -1,0 +1,4772 @@
+
+================================================================================
+FILE: lib\features\year_end_tax\services\year_end_tax_pdf_service.dart
+================================================================================
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:intl/intl.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+
+import '../../payroll/payroll_model.dart';
+import '../../settings/settings_provider.dart';
+import '../year_end_tax_model.dart';
+
+/// 📑 年末調整 帳票PDF生成器（給与所得の源泉徴収票 ＋ 源泉徴収簿）
+class YearEndTaxPdfService {
+  static final NumberFormat _yenFmt = NumberFormat('#,###');
+
+  static Future<pw.ThemeData> _loadJapaneseTheme() async {
+    final regularData = await rootBundle.load(
+      'assets/fonts/NotoSansJP-Regular.ttf',
+    );
+    final boldData = await rootBundle.load('assets/fonts/NotoSansJP-Bold.ttf');
+    final regularFont = pw.Font.ttf(regularData);
+    final boldFont = pw.Font.ttf(boldData);
+    return pw.ThemeData.withFont(base: regularFont, bold: boldFont);
+  }
+
+  static String _fmtYen(double value) => '${_yenFmt.format(value.round())} 円';
+
+  /// ① 給与所得の源泉徴収票（A4・受給者交付用レイアウト）PDF生成
+  static Future<Uint8List> generateWithholdingSlipPdf({
+    required YearEndTaxRecord record,
+    required AppSettings settings,
+    Uint8List? sealImageBytes,
+  }) async {
+    final theme = await _loadJapaneseTheme();
+    final pdf = pw.Document(theme: theme);
+    final recipientName = record.employeeName.isNotEmpty
+        ? record.employeeName
+        : settings.employeeName;
+
+    pdf.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(28),
+        build: (context) {
+          return pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: [
+              pw.Container(
+                padding: const pw.EdgeInsets.symmetric(
+                  vertical: 10,
+                  horizontal: 12,
+                ),
+                decoration: pw.BoxDecoration(
+                  color: PdfColor.fromInt(0xFF102A43),
+                  borderRadius: pw.BorderRadius.circular(4),
+                ),
+                child: pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    pw.Text(
+                      '${record.yearKey}年分　給与所得の源泉徴収票',
+                      style: pw.TextStyle(
+                        color: PdfColors.white,
+                        fontSize: 15,
+                        fontWeight: pw.FontWeight.bold,
+                      ),
+                    ),
+                    pw.Text(
+                      '管理番号: ${record.displayCode}',
+                      style: const pw.TextStyle(
+                        color: PdfColors.white,
+                        fontSize: 9,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              pw.SizedBox(height: 12),
+              _buildBoxRow([
+                _cell(
+                  '支払いを受ける者（氏名）',
+                  '$recipientName 殿',
+                  flex: 3,
+                  isBoldValue: true,
+                ),
+                _cell('種別', '給与・賞与', flex: 1),
+              ]),
+              pw.SizedBox(height: 8),
+              _buildBoxRow([
+                _cell(
+                  '支払金額',
+                  _fmtYen(record.combinedGrossIncome),
+                  isBoldValue: true,
+                ),
+                _cell(
+                  '給与所得控除後の金額',
+                  _fmtYen(record.afterEmploymentIncomeDeduction),
+                  isBoldValue: true,
+                ),
+                _cell(
+                  '所得控除の額の合計額',
+                  _fmtYen(record.totalIncomeDeductions),
+                  isBoldValue: true,
+                ),
+                _cell(
+                  '源泉徴収税額',
+                  _fmtYen(record.calculatedAnnualTax),
+                  isBoldValue: true,
+                ),
+              ]),
+              pw.SizedBox(height: 8),
+              _buildBoxRow([
+                _cell('基礎控除の額', _fmtYen(record.basicDeduction)),
+                _cell('配偶者（特別）控除の額', _fmtYen(record.spouseDeduction)),
+                _cell('扶養・特定親族控除の額', _fmtYen(record.dependentDeduction)),
+                _cell(
+                  '本人・障害者等人的控除',
+                  _fmtYen(record.personalAttributeDeduction),
+                ),
+              ]),
+              pw.SizedBox(height: 8),
+              _buildBoxRow([
+                _cell(
+                  '社会保険料等の金額',
+                  _fmtYen(record.socialInsuranceTotalDeduction),
+                ),
+                _cell('生命保険料の控除額', _fmtYen(record.lifeInsuranceDeduction)),
+                _cell(
+                  '地震保険料の控除額',
+                  _fmtYen(record.earthquakeInsuranceDeduction),
+                ),
+                _cell('住宅借入金等特別控除の額', _fmtYen(record.housingLoanTaxCredit)),
+              ]),
+              pw.SizedBox(height: 8),
+              _buildBoxRow([
+                _cell(
+                  '控除対象配偶者の有無等',
+                  record.hasSpouse
+                      ? '有（${record.isElderlySpouse ? "老人" : "一般"} / 所得 ${_fmtYen(record.spouseEstimatedIncome)}）'
+                      : '無',
+                  flex: 2,
+                ),
+                _cell(
+                  '控除対象扶養親族の数',
+                  '特定 ${record.specificDependentsCount}人 / 老人 ${record.cohabitingElderlyDependentsCount + record.otherElderlyDependentsCount}人 / 一般 ${record.generalDependentsCount}人 / 16歳未満 ${record.under16DependentsCount}人',
+                  flex: 3,
+                ),
+              ]),
+              pw.SizedBox(height: 8),
+              _buildBoxRow([
+                _cell(
+                  '摘要・前職分記載欄',
+                  record.previousJobGrossIncome > 0
+                      ? '前職分合算（支払者: ${record.previousJobPayerName ?? "前職事業所"} / 支払額 ${_fmtYen(record.previousJobGrossIncome)} / 社保 ${_fmtYen(record.previousJobSocialInsurance)} / 源泉税 ${_fmtYen(record.previousJobWithheldTax)}）'
+                      : (record.memo?.isNotEmpty == true
+                            ? record.memo!
+                            : '年末調整済'),
+                ),
+              ]),
+              pw.SizedBox(height: 14),
+              _buildPayerFooter(
+                settings,
+                recipientName: recipientName,
+                sealImageBytes: sealImageBytes,
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    return pdf.save();
+  }
+
+  /// ② 給与所得・退職所得に対する源泉徴収簿（A4レポート）PDF生成
+  static Future<Uint8List> generateWithholdingLedgerPdf({
+    required YearEndTaxRecord record,
+    required List<PayrollRecord> yearlyPayrolls,
+    required AppSettings settings,
+    Uint8List? sealImageBytes,
+  }) async {
+    final theme = await _loadJapaneseTheme();
+    final pdf = pw.Document(theme: theme);
+    final recipientName = record.employeeName.isNotEmpty
+        ? record.employeeName
+        : settings.employeeName;
+
+    final sortedPayrolls = [...yearlyPayrolls]
+      ..sort((a, b) => a.scheduledPayDate.compareTo(b.scheduledPayDate));
+
+    pdf.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(24),
+        build: (context) {
+          return pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: [
+              pw.Container(
+                padding: const pw.EdgeInsets.symmetric(
+                  vertical: 8,
+                  horizontal: 12,
+                ),
+                color: PdfColor.fromInt(0xFF102A43),
+                child: pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    pw.Text(
+                      '${record.yearKey}年分　給与所得・退職所得に対する源泉徴収簿',
+                      style: pw.TextStyle(
+                        color: PdfColors.white,
+                        fontSize: 13,
+                        fontWeight: pw.FontWeight.bold,
+                      ),
+                    ),
+                    pw.Text(
+                      '受給者: $recipientName / 税制基準: ${record.appliedTaxRuleVersion}',
+                      style: const pw.TextStyle(
+                        color: PdfColors.white,
+                        fontSize: 8.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              pw.SizedBox(height: 8),
+              pw.Text(
+                '【1. 月別給与・賞与・社会保険料・源泉徴収税額 集計表】',
+                style: pw.TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: pw.FontWeight.bold,
+                ),
+              ),
+              pw.SizedBox(height: 4),
+              pw.TableHelper.fromTextArray(
+                headerStyle: pw.TextStyle(
+                  fontSize: 8,
+                  fontWeight: pw.FontWeight.bold,
+                ),
+                cellStyle: const pw.TextStyle(fontSize: 8),
+                headerDecoration: const pw.BoxDecoration(
+                  color: PdfColors.grey200,
+                ),
+                headers: [
+                  '支給月',
+                  '総支給額',
+                  '社会保険料計',
+                  '社保控除後額',
+                  '源泉徴収税額',
+                  '年調過不足反映',
+                ],
+                data: [
+                  ...sortedPayrolls.map(
+                    (p) => [
+                      '${p.scheduledPayDate.month}月',
+                      _fmtYen(p.grossPay),
+                      _fmtYen(p.totalSocialInsurance),
+                      _fmtYen(p.grossPay - p.totalSocialInsurance),
+                      _fmtYen(p.incomeTax),
+                      _fmtYen(p.yearEndTaxAdjustment),
+                    ],
+                  ),
+                  if (record.previousJobGrossIncome > 0)
+                    [
+                      '前職合算',
+                      _fmtYen(record.previousJobGrossIncome),
+                      _fmtYen(record.previousJobSocialInsurance),
+                      '-',
+                      _fmtYen(record.previousJobWithheldTax),
+                      '-',
+                    ],
+                  [
+                    '年間合計',
+                    _fmtYen(record.combinedGrossIncome),
+                    _fmtYen(
+                      record.totalSocialInsurance +
+                          record.previousJobSocialInsurance,
+                    ),
+                    '-',
+                    _fmtYen(record.combinedWithheldTax),
+                    _fmtYen(record.adjustmentAmount),
+                  ],
+                ],
+              ),
+              pw.SizedBox(height: 10),
+              pw.Text(
+                '【2. 年末調整 所得控除・年税額・過不足精算明細】',
+                style: pw.TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: pw.FontWeight.bold,
+                ),
+              ),
+              pw.SizedBox(height: 4),
+              _buildBoxRow([
+                _cell(
+                  '給与所得控除後の金額',
+                  _fmtYen(record.afterEmploymentIncomeDeduction),
+                ),
+                _cell('所得控除額の合計', _fmtYen(record.totalIncomeDeductions)),
+                _cell('課税給与所得金額', _fmtYen(record.taxableIncome)),
+              ]),
+              pw.SizedBox(height: 4),
+              _buildBoxRow([
+                _cell('基礎控除', _fmtYen(record.basicDeduction)),
+                _cell(
+                  '社会保険料等控除(iDeCo含)',
+                  _fmtYen(record.socialInsuranceTotalDeduction),
+                ),
+                _cell(
+                  '生命・地震保険料控除',
+                  _fmtYen(
+                    record.lifeInsuranceDeduction +
+                        record.earthquakeInsuranceDeduction,
+                  ),
+                ),
+              ]),
+              pw.SizedBox(height: 4),
+              _buildBoxRow([
+                _cell(
+                  '配偶者・扶養・特定親族控除',
+                  _fmtYen(record.spouseDeduction + record.dependentDeduction),
+                ),
+                _cell(
+                  '障害者・ひとり親等控除',
+                  _fmtYen(record.personalAttributeDeduction),
+                ),
+                _cell('住宅借入金等特別控除', _fmtYen(record.housingLoanTaxCredit)),
+              ]),
+              pw.SizedBox(height: 4),
+              _buildBoxRow([
+                _cell(
+                  '年調年税額（復興税込）',
+                  _fmtYen(record.calculatedAnnualTax),
+                  isBoldValue: true,
+                ),
+                _cell('既源泉徴収税額合計', _fmtYen(record.combinedWithheldTax)),
+                _cell(
+                  record.adjustmentAmount >= 0 ? '差引超過額（還付）' : '差引不足額（追加徴収）',
+                  '${record.adjustmentAmount >= 0 ? "+" : ""}${_fmtYen(record.adjustmentAmount)}',
+                  isBoldValue: true,
+                ),
+              ]),
+              pw.SizedBox(height: 10),
+              _buildPayerFooter(
+                settings,
+                recipientName: recipientName,
+                sealImageBytes: sealImageBytes,
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    return pdf.save();
+  }
+
+  static pw.Widget _buildBoxRow(List<pw.Widget> children) {
+    return pw.Row(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: children,
+    );
+  }
+
+  static pw.Widget _cell(
+    String label,
+    String value, {
+    int flex = 1,
+    bool isBoldValue = false,
+  }) {
+    return pw.Expanded(
+      flex: flex,
+      child: pw.Container(
+        padding: const pw.EdgeInsets.all(6),
+        decoration: pw.BoxDecoration(
+          border: pw.Border.all(color: PdfColors.grey500, width: 0.6),
+        ),
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Text(
+              label,
+              style: const pw.TextStyle(
+                fontSize: 7.5,
+                color: PdfColors.grey700,
+              ),
+            ),
+            pw.SizedBox(height: 3),
+            pw.Text(
+              value,
+              style: pw.TextStyle(
+                fontSize: 9.5,
+                fontWeight: isBoldValue
+                    ? pw.FontWeight.bold
+                    : pw.FontWeight.normal,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static pw.Widget _buildPayerFooter(
+    AppSettings settings, {
+    required String recipientName,
+    Uint8List? sealImageBytes,
+  }) {
+    final hasSeal = sealImageBytes != null && sealImageBytes.isNotEmpty;
+    return pw.Container(
+      padding: const pw.EdgeInsets.all(8),
+      decoration: pw.BoxDecoration(
+        border: pw.Border.all(color: PdfColors.grey600, width: 0.7),
+      ),
+      child: pw.Row(
+        crossAxisAlignment: pw.CrossAxisAlignment.center,
+        children: [
+          pw.Expanded(
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text(
+                  '給与支払者（徴収義務者）',
+                  style: const pw.TextStyle(
+                    fontSize: 8,
+                    color: PdfColors.grey700,
+                  ),
+                ),
+                pw.SizedBox(height: 3),
+                pw.Text(
+                  '住所・所在地: ${settings.postalCode.isNotEmpty ? "〒${settings.postalCode} " : ""}${settings.address}',
+                  style: const pw.TextStyle(fontSize: 8.5),
+                ),
+                if (settings.phoneNumber.isNotEmpty)
+                  pw.Text(
+                    '電話番号: ${settings.phoneNumber}',
+                    style: const pw.TextStyle(fontSize: 8.5),
+                  ),
+                pw.Text(
+                  '名称・氏名: ${settings.companyName}　受給者: ${settings.employeeName}',
+                  style: pw.TextStyle(
+                    fontSize: 9,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (hasSeal) ...[
+            pw.SizedBox(width: 12),
+            pw.Container(
+              width: 44,
+              height: 44,
+              alignment: pw.Alignment.center,
+              child: pw.Image(
+                pw.MemoryImage(sealImageBytes),
+                fit: pw.BoxFit.contain,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+
+================================================================================
+FILE: lib\features\year_end_tax\year_end_tax_calculator.dart
+================================================================================
+import 'dart:math' as math;
+
+import '../../core/services/notification_service.dart';
+import '../../core/utils/business_day_helper.dart';
+import '../../core/utils/tax_rounding_helper.dart';
+import 'year_end_tax_model.dart';
+
+/// 📑 年度別税制パラメータテーブル (令和7年・8年税制改正対応)
+class TaxRuleTableByYear {
+  final String version;
+  final int year;
+  final double minEmploymentIncomeDeduction;
+  final double baseBasicDeduction;
+  final double spouseIncomeThreshold;
+  final double specialRelativeIncomeMin;
+  final double specialRelativeIncomeMax;
+
+  const TaxRuleTableByYear({
+    required this.version,
+    required this.year,
+    required this.minEmploymentIncomeDeduction,
+    required this.baseBasicDeduction,
+    required this.spouseIncomeThreshold,
+    required this.specialRelativeIncomeMin,
+    required this.specialRelativeIncomeMax,
+  });
+
+  static TaxRuleTableByYear forYear(int year) {
+    if (year >= 2025) {
+      // 令和7年(2025年)・令和8年(2026年)税制改正基準
+      return TaxRuleTableByYear(
+        version: '$year.1',
+        year: year,
+        minEmploymentIncomeDeduction: 650000.0,
+        baseBasicDeduction: 580000.0,
+        spouseIncomeThreshold: 580000.0,
+        specialRelativeIncomeMin: 580000.0,
+        specialRelativeIncomeMax: 1230000.0,
+      );
+    }
+    // 令和6年(2024年)以前基準
+    return TaxRuleTableByYear(
+      version: '$year.1',
+      year: year,
+      minEmploymentIncomeDeduction: 550000.0,
+      baseBasicDeduction: 480000.0,
+      spouseIncomeThreshold: 480000.0,
+      specialRelativeIncomeMin: 480000.0,
+      specialRelativeIncomeMax: 480000.0,
+    );
+  }
+}
+
+/// 📑 年末調整 税額計算エンジン
+class YearEndTaxCalculator {
+  /// レコード全体を最新税制テーブルで再計算した新しいインスタンスを返す
+  static YearEndTaxRecord calculate(YearEndTaxRecord record) {
+    final year = int.tryParse(record.yearKey) ?? DateTime.now().year;
+    final rule = TaxRuleTableByYear.forYear(year);
+
+    // 1. 合算給与収入と給与所得控除後の給与等の金額
+    final gross = record.combinedGrossIncome;
+    final empDeduction = _calcEmploymentIncomeDeduction(gross, rule);
+    var afterEmp = math.max(0.0, gross - empDeduction);
+
+    // 所得金額調整控除（給与収入850万円超かつ23歳未満扶養親族または特別障害者該当）
+    final hasUnder23OrSpecialDisabled =
+        record.under16DependentsCount > 0 ||
+        record.specificDependentsCount > 0 ||
+        record.specialRelativeCount > 0 ||
+        record.selfDisability == DisabilityCategory.special ||
+        record.selfDisability == DisabilityCategory.cohabitingSpecial ||
+        record.spouseDisability == DisabilityCategory.special ||
+        record.spouseDisability == DisabilityCategory.cohabitingSpecial ||
+        record.specialDisabledDependentsCount > 0 ||
+        record.cohabitingSpecialDisabledDependentsCount > 0;
+    if (gross > 8500000 && hasUnder23OrSpecialDisabled) {
+      final adjustment = math.min(gross, 10000000.0) - 8500000.0;
+      afterEmp = math.max(0.0, afterEmp - (adjustment * 0.10).ceilToDouble());
+    }
+
+    // 合計所得金額見積額
+    final totalEstimatedIncome = afterEmp + record.otherIncomeEstimate;
+
+    // 2. 社会保険料等控除合計（本社 + 前職 + 給与外 + iDeCo）
+    final socialTotal =
+        record.totalSocialInsurance +
+        record.previousJobSocialInsurance +
+        record.otherSocialInsurancePaid +
+        record.idecoPaid;
+
+    // 3. 生命保険料控除（新・旧区分合算・全体上限12万円）
+    final lifeDeduction = _calcLifeInsuranceDeduction(
+      newGeneral: record.generalLifeInsurancePaid,
+      oldGeneral: record.oldGeneralLifeInsurancePaid,
+      medicalCare: record.medicalCareInsurancePaid,
+      newPension: record.pensionInsurancePaid,
+      oldPension: record.oldPensionInsurancePaid,
+    );
+
+    // 4. 地震保険料控除（地震 + 旧長期損害・全体上限5万円）
+    final earthquakeDeduction = _calcEarthquakeInsuranceDeduction(
+      earthquake: record.earthquakeInsurancePaid,
+      oldLongTerm: record.oldLongTermDamageInsurancePaid,
+    );
+
+    // 5. 基礎控除（令和7年〜8年改正：合計所得金額に応じた段階控除対応）
+    final basicDeduction = _calcBasicDeduction(totalEstimatedIncome, rule);
+
+    // 6. 配偶者控除 / 配偶者特別控除
+    final spouseDeduction = _calcSpouseDeduction(
+      hasSpouse: record.hasSpouse,
+      spouseIncome: record.spouseEstimatedIncome,
+      isElderly: record.isElderlySpouse,
+      taxpayerIncome: totalEstimatedIncome,
+      rule: rule,
+    );
+
+    // 7. 扶養控除・特定親族特別控除
+    final dependentDeduction = _calcDependentDeduction(record, rule);
+
+    // 8. 本人人的控除・障害者控除（本人・配偶者・扶養親族の障害者含む）
+    final personalDeduction = _calcPersonalAndDisabilityDeduction(record);
+    // 9. 課税給与所得金額（1,000円未満切捨）
+    final totalDeductions =
+        basicDeduction +
+        socialTotal +
+        lifeDeduction +
+        earthquakeDeduction +
+        spouseDeduction +
+        dependentDeduction +
+        personalDeduction;
+
+    final taxableIncome = TaxRoundingHelper.floorToUnit(
+      math.max(0.0, afterEmp - totalDeductions),
+      1000,
+    );
+
+    // 10. 算出所得税額 − 住宅借入金等特別控除
+    final rawIncomeTax = _calcIncomeTaxByBracket(taxableIncome);
+    final appliedHousingCredit = math.min(
+      rawIncomeTax,
+      math.max(0.0, record.housingLoanDeductionLimit),
+    );
+    final afterHousingTax = math.max(0.0, rawIncomeTax - appliedHousingCredit);
+
+    // 11. 年調年税額（復興特別所得税 102.1% 乗算・100円未満切捨）
+    final annualTax = TaxRoundingHelper.floorToUnit(
+      afterHousingTax * 1.021,
+      100,
+    );
+
+    // 12. 源泉徴収過不足額 (+還付 / -徴収)
+    final adjustment = record.combinedWithheldTax - annualTax;
+
+    return record.copyWith(
+      appliedTaxRuleVersion: rule.version,
+      afterEmploymentIncomeDeduction: afterEmp,
+      basicDeduction: basicDeduction,
+      socialInsuranceTotalDeduction: socialTotal,
+      lifeInsuranceDeduction: lifeDeduction,
+      earthquakeInsuranceDeduction: earthquakeDeduction,
+      spouseDeduction: spouseDeduction,
+      dependentDeduction: dependentDeduction,
+      personalAttributeDeduction: personalDeduction,
+      housingLoanTaxCredit: appliedHousingCredit,
+      taxableIncome: taxableIncome,
+      calculatedAnnualTax: annualTax,
+      adjustmentAmount: adjustment,
+    );
+  }
+
+  static double _calcEmploymentIncomeDeduction(
+    double gross,
+    TaxRuleTableByYear rule,
+  ) {
+    if (gross <= 0) return 0.0;
+    if (gross <= 1900000)
+      return math.min(gross, rule.minEmploymentIncomeDeduction);
+    if (gross <= 3600000) {
+      return TaxRoundingHelper.floorToUnit(gross / 4000, 1) * 4000 * 0.30 +
+          80000;
+    }
+    if (gross <= 6600000) {
+      return TaxRoundingHelper.floorToUnit(gross / 4000, 1) * 4000 * 0.20 +
+          440000;
+    }
+    if (gross <= 8500000) return gross * 0.10 + 1100000;
+    return 1950000.0;
+  }
+
+  static double _calcBasicDeduction(
+    double totalIncome,
+    TaxRuleTableByYear rule,
+  ) {
+    // 2,500万円超は全年度共通で 0円
+    if (totalIncome > 25000000) return 0.0;
+    // 2,350万円超〜2,500万円以下は全年度共通の逓減テーブル
+    if (totalIncome > 24500000) return 160000.0;
+    if (totalIncome > 24000000) return 320000.0;
+    if (totalIncome > 23500000) return 480000.0;
+
+    // 2,350万円以下の年度別テーブル
+    if (rule.year <= 2024) {
+      return 480000.0;
+    } else if (rule.year == 2025) {
+      if (totalIncome <= 1320000) return 950000.0;
+      if (totalIncome <= 3360000) return 880000.0;
+      if (totalIncome <= 4890000) return 680000.0;
+      if (totalIncome <= 6550000) return 630000.0;
+      return 580000.0;
+    } else if (rule.year == 2026 || rule.year == 2027) {
+      if (totalIncome <= 4890000) return 1040000.0;
+      if (totalIncome <= 6550000) return 670000.0;
+      return 620000.0;
+    } else {
+      if (totalIncome <= 1320000) return 990000.0;
+      return 620000.0;
+    }
+  }
+
+  static double _calcLifeInsuranceDeduction({
+    required double newGeneral,
+    required double oldGeneral,
+    required double medicalCare,
+    required double newPension,
+    required double oldPension,
+  }) {
+    double calcNew(double paid) {
+      if (paid <= 0) return 0.0;
+      if (paid <= 20000) return paid;
+      if (paid <= 40000) return (paid * 0.5 + 10000).ceilToDouble();
+      if (paid <= 80000) return (paid * 0.25 + 20000).ceilToDouble();
+      return 40000.0;
+    }
+
+    double calcOld(double paid) {
+      if (paid <= 0) return 0.0;
+      if (paid <= 25000) return paid;
+      if (paid <= 50000) return (paid * 0.5 + 12500).ceilToDouble();
+      if (paid <= 100000) return (paid * 0.25 + 25000).ceilToDouble();
+      return 50000.0;
+    }
+
+    double combineNewOld(double newPaid, double oldPaid) {
+      final n = calcNew(newPaid);
+      final o = calcOld(oldPaid);
+      if (newPaid > 0 && oldPaid > 0) {
+        return math.max(o, math.min(40000.0, n + o));
+      }
+      return n + o;
+    }
+
+    final genDed = combineNewOld(newGeneral, oldGeneral);
+    final medDed = calcNew(medicalCare);
+    final penDed = combineNewOld(newPension, oldPension);
+
+    return math.min(120000.0, genDed + medDed + penDed);
+  }
+
+  static double _calcEarthquakeInsuranceDeduction({
+    required double earthquake,
+    required double oldLongTerm,
+  }) {
+    final eqDed = math.min(50000.0, math.max(0.0, earthquake));
+    double oldDed = 0.0;
+    if (oldLongTerm > 0) {
+      oldDed = oldLongTerm <= 10000
+          ? oldLongTerm
+          : math.min(15000.0, (oldLongTerm * 0.5 + 5000).ceilToDouble());
+    }
+    return math.min(50000.0, eqDed + oldDed);
+  }
+
+  static double _calcSpouseDeduction({
+    required bool hasSpouse,
+    required double spouseIncome,
+    required bool isElderly,
+    required double taxpayerIncome,
+    required TaxRuleTableByYear rule,
+  }) {
+    if (!hasSpouse || taxpayerIncome > 10000000) return 0.0;
+    double baseAmount = 0.0;
+    if (spouseIncome <= rule.spouseIncomeThreshold) {
+      baseAmount = isElderly ? 480000.0 : 380000.0;
+    } else if (spouseIncome <= rule.spouseIncomeThreshold + 470000) {
+      baseAmount = 380000.0;
+    } else if (spouseIncome <= rule.spouseIncomeThreshold + 520000) {
+      baseAmount = 360000.0;
+    } else if (spouseIncome <= rule.spouseIncomeThreshold + 570000) {
+      baseAmount = 310000.0;
+    } else if (spouseIncome <= rule.spouseIncomeThreshold + 620000) {
+      baseAmount = 260000.0;
+    } else if (spouseIncome <= rule.spouseIncomeThreshold + 670000) {
+      baseAmount = 210000.0;
+    } else if (spouseIncome <= rule.spouseIncomeThreshold + 720000) {
+      baseAmount = 160000.0;
+    } else if (spouseIncome <= rule.spouseIncomeThreshold + 770000) {
+      baseAmount = 110000.0;
+    } else if (spouseIncome <= rule.spouseIncomeThreshold + 820000) {
+      baseAmount = 60000.0;
+    } else if (spouseIncome <= rule.spouseIncomeThreshold + 850000) {
+      baseAmount = 30000.0;
+    }
+    if (baseAmount <= 0) return 0.0;
+    if (taxpayerIncome <= 9000000) return baseAmount;
+    if (taxpayerIncome <= 9500000) return (baseAmount * 2 / 3).ceilToDouble();
+    return (baseAmount * 1 / 3).ceilToDouble();
+  }
+
+  static double _calcDependentDeduction(
+    YearEndTaxRecord record,
+    TaxRuleTableByYear rule,
+  ) {
+    double total = 0.0;
+    total += record.generalDependentsCount * 380000.0;
+    total += record.specificDependentsCount * 630000.0;
+    total += record.cohabitingElderlyDependentsCount * 580000.0;
+    total += record.otherElderlyDependentsCount * 480000.0;
+
+    // 特定親族特別控除（令和7年〜：19〜22歳で合計所得が58万超〜123万円以下）
+    if (record.specialRelativeCount > 0 && rule.year >= 2025) {
+      final avgIncome =
+          record.specialRelativeTotalIncome / record.specialRelativeCount;
+      double perPerson = 0.0;
+      if (avgIncome <= 850000) {
+        perPerson = 630000.0;
+      } else if (avgIncome <= 900000) {
+        perPerson = 610000.0;
+      } else if (avgIncome <= 950000) {
+        perPerson = 510000.0;
+      } else if (avgIncome <= 1000000) {
+        perPerson = 410000.0;
+      } else if (avgIncome <= 1050000) {
+        perPerson = 310000.0;
+      } else if (avgIncome <= 1100000) {
+        perPerson = 210000.0;
+      } else if (avgIncome <= 1150000) {
+        perPerson = 110000.0;
+      } else if (avgIncome <= 1200000) {
+        perPerson = 60000.0;
+      } else if (avgIncome <= 1230000) {
+        perPerson = 30000.0;
+      }
+      total += perPerson * record.specialRelativeCount;
+    }
+    return total;
+  }
+
+  static double _calcPersonalAndDisabilityDeduction(YearEndTaxRecord record) {
+    double total = record.selfDisability.deductionAmount;
+    if (record.hasSpouse) total += record.spouseDisability.deductionAmount;
+    total += record.generalDisabledDependentsCount * 270000.0;
+    total += record.specialDisabledDependentsCount * 400000.0;
+    total += record.cohabitingSpecialDisabledDependentsCount * 750000.0;
+    if (record.isSingleParent) {
+      total += 350000.0;
+    } else if (record.isWidow) {
+      total += 270000.0;
+    }
+    if (record.isWorkingStudent) total += 270000.0;
+    return total;
+  }
+
+  static double _calcIncomeTaxByBracket(double taxable) {
+    if (taxable <= 0) return 0.0;
+    if (taxable <= 1949000) return taxable * 0.05;
+    if (taxable <= 3299000) return taxable * 0.10 - 97500;
+    if (taxable <= 6949000) return taxable * 0.20 - 427500;
+    if (taxable <= 8999000) return taxable * 0.23 - 636000;
+    if (taxable <= 17999000) return taxable * 0.33 - 1536000;
+    if (taxable <= 39999000) return taxable * 0.40 - 2796000;
+    return taxable * 0.45 - 4796000;
+  }
+}
+
+/// 📑 年末調整 OSローカル通知ハンドラ (Notification ID: 4001 / 4002)
+class YearEndTaxNotificationHandler {
+  static const int reminderNotificationId = 4001;
+  static const int approvalRequestNotificationId = 4002;
+
+  static Future<void> syncNotifications({
+    required NotificationService notificationService,
+    required YearEndTaxRecord record,
+    required DateTime decemberPayDate,
+    int remindDaysBefore = 7,
+  }) async {
+    final cutoffDate = BusinessDayHelper.subtractBusinessDays(
+      decemberPayDate,
+      5,
+    );
+    if (record.isCompleted) {
+      await notificationService.cancelNotification(reminderNotificationId);
+      await notificationService.cancelNotification(
+        approvalRequestNotificationId,
+      );
+      return;
+    }
+
+    if (record.workflowStatus == YearEndTaxStatus.pendingApproval) {
+      await notificationService.cancelNotification(reminderNotificationId);
+      await notificationService.scheduleNotification(
+        id: approvalRequestNotificationId,
+        title: '【年末調整：承認待ち】',
+        body: '年末調整の控除入力が完了しました。添付された控除証明書を確認し、承認・給与反映を実行してください。',
+        scheduledDate: DateTime.now().add(const Duration(seconds: 5)),
+      );
+    } else {
+      await notificationService.cancelNotification(
+        approvalRequestNotificationId,
+      );
+      final targetDay = BusinessDayHelper.subtractBusinessDays(
+        cutoffDate,
+        remindDaysBefore,
+      );
+      final scheduledAt = DateTime(
+        targetDay.year,
+        targetDay.month,
+        targetDay.day,
+        8,
+        0,
+      );
+      await notificationService.scheduleNotification(
+        id: reminderNotificationId,
+        title: '【年末調整のお知らせ】',
+        body: '控除証明書を準備し、年末調整の入力・提出を行ってください（12月給与へ反映するには支払日の5営業日前が最終締め切りです）。',
+        scheduledDate: scheduledAt,
+      );
+    }
+  }
+}
+
+
+================================================================================
+FILE: lib\features\year_end_tax\year_end_tax_detail_page.dart
+================================================================================
+// ==========================================
+// FILE: lib/features/year_end_tax/year_end_tax_detail_page.dart (1/6)
+// ==========================================
+import 'dart:typed_data';
+
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+
+import '../../core/constants/module_type.dart';
+import '../../core/presentation/soho_document_preview_page.dart';
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
+import '../../core/utils/soho_domain_guard.dart';
+import '../../core/utils/business_day_helper.dart';
+import '../../core/utils/currency_formatter.dart';
+import '../../core/utils/responsive_helper.dart';
+import '../../core/vault/receipt_storage_repository.dart';
+import '../../core/widgets/soho_common_widgets.dart' hide SohoStatusBadge;
+import '../../core/widgets/soho_glass_app_bar.dart';
+import '../../core/widgets/soho_responsive_widgets.dart';
+import '../../core/widgets/soho_target_user_selector_pill.dart';
+import '../accounting/accounting_provider.dart';
+import '../payroll/payroll_model.dart';
+import '../payroll/payroll_provider.dart';
+import '../settings/settings_provider.dart';
+import 'year_end_tax_calculator.dart';
+import 'year_end_tax_edit_sheet.dart';
+import 'year_end_tax_model.dart';
+import 'services/year_end_tax_pdf_service.dart';
+import 'year_end_tax_provider.dart';
+
+/// 🧾 年末調整・源泉徴収票 詳細・計算根拠・法定帳票プレビュー画面 (`YearEndTaxDetailPage`)
+class YearEndTaxDetailPage extends ConsumerStatefulWidget {
+  const YearEndTaxDetailPage({super.key});
+
+  @override
+  ConsumerState<YearEndTaxDetailPage> createState() =>
+      _YearEndTaxDetailPageState();
+}
+
+class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(yearEndTaxProvider.notifier).syncCurrentYearWithPayroll();
+    });
+  }
+
+  String _resolveUserDisplayName(AppSettings settings, String userId) {
+    for (final m in settings.members) {
+      if (m.userId == userId) {
+        if (m.employeeName.trim().isNotEmpty) return m.employeeName;
+        if (m.displayName.trim().isNotEmpty) return m.displayName;
+      }
+    }
+    if (userId == settings.userId && settings.employeeName.trim().isNotEmpty) {
+      return settings.employeeName;
+    }
+    return '管理者';
+  }
+
+  String _resolveUserRoleLabel(AppSettings settings, String userId) {
+    for (final m in settings.members) {
+      if (m.userId == userId) {
+        return m.role.label;
+      }
+    }
+    if (userId == settings.userId) {
+      return settings.userRole.label;
+    }
+    return '管理者';
+  }
+
+  Widget _buildStatusBadge(YearEndTaxStatus status, AppThemePalette palette) {
+    switch (status) {
+      case YearEndTaxStatus.draft:
+        return SohoStatusBadge(
+          label: status.label,
+          color: palette.textSecondary,
+        );
+      case YearEndTaxStatus.pendingApproval:
+        return SohoStatusBadge(label: status.label, color: palette.primary);
+      case YearEndTaxStatus.rejected:
+        return SohoStatusBadge(label: status.label, color: palette.critical);
+      case YearEndTaxStatus.completed:
+        return SohoStatusBadge(label: status.label, color: palette.success);
+    }
+  }
+
+  Future<void> _openWithholdingSlipPdf(
+    BuildContext context,
+    YearEndTaxRecord record,
+    AppSettings appSettings,
+  ) async {
+    final pdfBytes = await YearEndTaxPdfService.generateWithholdingSlipPdf(
+      record: record,
+      settings: appSettings,
+    );
+    if (!context.mounted) return;
+    await Navigator.of(context).push(
+      CupertinoPageRoute<void>(
+        builder: (_) => SohoDocumentPreviewPage(
+          title: '${record.yearKey}年分 給与所得の源泉徴収票',
+          fileName: 'withholding_slip_${record.yearKey}.pdf',
+          buildPdf: () async => pdfBytes,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openWithholdingLedgerPdf(
+    BuildContext context,
+    YearEndTaxRecord record,
+    List<PayrollRecord> yearlyPayrolls,
+    AppSettings appSettings,
+  ) async {
+    final pdfBytes = await YearEndTaxPdfService.generateWithholdingLedgerPdf(
+      record: record,
+      yearlyPayrolls: yearlyPayrolls,
+      settings: appSettings,
+    );
+    if (!context.mounted) return;
+    await Navigator.of(context).push(
+      CupertinoPageRoute<void>(
+        builder: (_) => SohoDocumentPreviewPage(
+          title: '${record.yearKey}年分 給与所得・退職所得に対する源泉徴収簿',
+          fileName: 'withholding_ledger_${record.yearKey}.pdf',
+          buildPdf: () async => pdfBytes,
+        ),
+      ),
+    );
+  }
+
+  // ==========================================
+  // FILE: lib/features/year_end_tax/year_end_tax_detail_page.dart (2/6)
+  // ==========================================
+  @override
+  Widget build(BuildContext context) {
+    final yetState = ref.watch(yearEndTaxProvider);
+    final notifier = ref.read(yearEndTaxProvider.notifier);
+    final payrollState = ref.watch(payrollProvider);
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
+      context,
+    );
+    final accSettings = ref.watch(accountingSettingsProvider);
+
+    final bool canEditRole = ref.watchCanManageRecords;
+    final int selectedYear = yetState.selectedYear;
+    final String selectedYearKey = selectedYear.toString();
+    final String activeUserId = canEditRole
+        ? yetState.selectedUserId
+        : appSettings.userId;
+
+    final List<String> allUserIds = <String>[appSettings.userId];
+    if (canEditRole) {
+      for (final m in appSettings.members) {
+        if (m.isActive && !allUserIds.contains(m.userId)) {
+          allUserIds.add(m.userId);
+        }
+      }
+      for (final r in yetState.records) {
+        if (!r.isDeleted &&
+            r.yearKey == selectedYearKey &&
+            !allUserIds.contains(r.userId)) {
+          allUserIds.add(r.userId);
+        }
+      }
+    }
+
+    YearEndTaxRecord buildFallbackRecord(String uid) {
+      final userPayrolls = payrollState.records
+          .where(
+            (p) =>
+                !p.isDeleted &&
+                p.userId == uid &&
+                (p.monthKey.startsWith('$selectedYear-') ||
+                    p.scheduledPayDate.year == selectedYear),
+          )
+          .toList();
+      final grossSum = userPayrolls.fold<double>(0.0, (s, p) => s + p.grossPay);
+      final socialSum = userPayrolls.fold<double>(
+        0.0,
+        (s, p) => s + p.totalSocialInsurance,
+      );
+      final taxSum = userPayrolls.fold<double>(0.0, (s, p) => s + p.incomeTax);
+      return YearEndTaxCalculator.calculate(
+        YearEndTaxRecord(
+          tenantId: appSettings.tenantId,
+          yearKey: selectedYearKey,
+          userId: uid,
+          employeeName: _resolveUserDisplayName(appSettings, uid),
+          totalGrossIncome: grossSum,
+          totalSocialInsurance: socialSum,
+          totalWithheldTax: taxSum,
+        ),
+      );
+    }
+
+    final List<YearEndTaxRecord> yearRecords = allUserIds.map((uid) {
+      for (final r in yetState.records) {
+        if (!r.isDeleted && r.yearKey == selectedYearKey && r.userId == uid) {
+          return r;
+        }
+      }
+      return buildFallbackRecord(uid);
+    }).toList();
+
+    YearEndTaxRecord selectedRecord = yearRecords.first;
+    for (final r in yearRecords) {
+      if (r.userId == activeUserId) {
+        selectedRecord = r;
+        break;
+      }
+    }
+
+    final List<int> closedFiscalYears = List<int>.from(
+      accSettings.closedFiscalYears,
+    );
+    final bool isClosedYear = ref.watchIsFiscalYearClosed(selectedYear);
+
+    final List<PayrollRecord> targetYearPayrolls =
+        payrollState.records
+            .where(
+              (p) =>
+                  !p.isDeleted &&
+                  p.userId == selectedRecord.userId &&
+                  (p.monthKey.startsWith('$selectedYear-') ||
+                      p.scheduledPayDate.year == selectedYear),
+            )
+            .toList()
+          ..sort((a, b) => a.scheduledPayDate.compareTo(b.scheduledPayDate));
+
+    final double totalAnnualPaymentAll = yearRecords.fold<double>(
+      0.0,
+      (sum, r) => sum + r.combinedGrossIncome,
+    );
+    final double totalAnnualWithholdingAll = yearRecords.fold<double>(
+      0.0,
+      (sum, r) => sum + r.combinedWithheldTax,
+    );
+    final double totalAdjustmentDiffAll = yearRecords.fold<double>(
+      0.0,
+      (sum, r) => sum + r.adjustmentAmount,
+    );
+    final int completedCount = yearRecords
+        .where((r) => r.workflowStatus == YearEndTaxStatus.completed)
+        .length;
+
+    return Scaffold(
+      backgroundColor: palette.background,
+      appBar: SohoGlassAppBar(
+        moduleType: ModuleType.yearEndTax,
+        title: '年末調整・源泉徴収票',
+        actions: [
+          TextButton.icon(
+            onPressed: () => _openWithholdingLedgerPdf(
+              context,
+              selectedRecord,
+              targetYearPayrolls,
+              appSettings,
+            ),
+            icon: Icon(
+              Icons.description_outlined,
+              size: 16,
+              color: palette.primary,
+            ),
+            label: Text(
+              '源泉徴収簿PDF',
+              style: typo.bodySmall.copyWith(
+                color: palette.primary,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: SohoMasterDetailLayout(
+        palette: palette,
+        masterWidth: 420,
+        maxDetailWidth: 780,
+        masterPane: _buildMasterPane(
+          context: context,
+          palette: palette,
+          typo: typo,
+          appSettings: appSettings,
+          notifier: notifier,
+          selectedYear: selectedYear,
+          yearRecords: yearRecords,
+          selectedRecord: selectedRecord,
+          totalAnnualPaymentAll: totalAnnualPaymentAll,
+          totalAnnualWithholdingAll: totalAnnualWithholdingAll,
+          totalAdjustmentDiffAll: totalAdjustmentDiffAll,
+          completedCount: completedCount,
+          isClosedYear: isClosedYear,
+        ),
+        detailPane: _buildDetailPane(
+          context: context,
+          palette: palette,
+          typo: typo,
+          appSettings: appSettings,
+          notifier: notifier,
+          selectedRecord: selectedRecord,
+          targetYearPayrolls: targetYearPayrolls,
+          isClosedYear: isClosedYear,
+          canEditRole: canEditRole,
+        ),
+      ),
+    );
+  }
+
+  // ==========================================
+  // FILE: lib/features/year_end_tax/year_end_tax_detail_page.dart (3/6)
+  // ==========================================
+  Widget _buildMasterPane({
+    required BuildContext context,
+    required AppThemePalette palette,
+    required SohoTypography typo,
+    required AppSettings appSettings,
+    required YearEndTaxNotifier notifier,
+    required int selectedYear,
+    required List<YearEndTaxRecord> yearRecords,
+    required YearEndTaxRecord selectedRecord,
+    required double totalAnnualPaymentAll,
+    required double totalAnnualWithholdingAll,
+    required double totalAdjustmentDiffAll,
+    required int completedCount,
+    required bool isClosedYear,
+  }) {
+    final bool isWide = ResponsiveHelper.isTwoPane(context);
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 28),
+      children: [
+        SohoGroupedCard(
+          palette: palette,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          child: Row(
+            children: [
+              IconButton(
+                icon: const Icon(Icons.chevron_left_rounded),
+                color: palette.textPrimary,
+                onPressed: () => notifier.selectYear(selectedYear - 1),
+              ),
+              Expanded(
+                child: Column(
+                  children: [
+                    Text(
+                      '$selectedYear年分（令和${selectedYear - 2018}年分）年末調整',
+                      textAlign: TextAlign.center,
+                      overflow: TextOverflow.ellipsis,
+                      style: typo.bodyMedium.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Text(
+                      '対象期間: $selectedYear/01/01 〜 $selectedYear/12/31 支給分',
+                      textAlign: TextAlign.center,
+                      overflow: TextOverflow.ellipsis,
+                      style: typo.caption.copyWith(
+                        color: palette.textSecondary,
+                        fontFamily: 'Monospace',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.chevron_right_rounded),
+                color: palette.textPrimary,
+                onPressed: () => notifier.selectYear(selectedYear + 1),
+              ),
+            ],
+          ),
+        ),
+
+        if (appSettings.canSwitchTargetUser) ...[
+          const SizedBox(height: 8),
+          SohoTargetUserSelectorPill(
+            key: ValueKey(
+              'yet_target_${appSettings.activeMemberId}_${appSettings.activeMembers.length}_$selectedYear',
+            ),
+            palette: palette,
+            includeAllOption: false,
+            selectedUserId: selectedRecord.userId,
+            memberStatusBuilder: (member) {
+              YearEndTaxRecord? rec;
+              for (final r in yearRecords) {
+                if (r.userId == member.userId) {
+                  rec = r;
+                  break;
+                }
+              }
+              if (rec == null || rec.workflowStatus == YearEndTaxStatus.draft) {
+                return MemberSelectorStatusInfo(
+                  dotColor: palette.textSecondary,
+                  statusLabel: '入力中',
+                );
+              }
+              if (rec.workflowStatus == YearEndTaxStatus.pendingApproval) {
+                return MemberSelectorStatusInfo(
+                  dotColor: palette.primary,
+                  statusLabel: '承認待ち',
+                );
+              }
+              if (rec.workflowStatus == YearEndTaxStatus.rejected) {
+                return MemberSelectorStatusInfo(
+                  dotColor: palette.critical,
+                  statusLabel: '差戻し',
+                );
+              }
+              return MemberSelectorStatusInfo(
+                dotColor: palette.success,
+                statusLabel: '完了',
+              );
+            },
+            onSelected: (String? newUserId) {
+              if (newUserId != null) {
+                notifier.selectUser(newUserId);
+              }
+            },
+          ),
+        ],
+        if (isClosedYear) ...[
+          const SizedBox(height: 8),
+          SohoLockBanner(
+            palette: palette,
+            message: '会計年度繰越済みの確定年度のため、年調データ・還付/徴収確定の編集はできません。',
+          ),
+        ],
+        const SizedBox(height: 10),
+        SohoGroupedCard(
+          palette: palette,
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: _buildKpiTile(
+                      palette: palette,
+                      label: '受給者 支払金額計',
+                      valueText: CurrencyFormatter.format(
+                        totalAnnualPaymentAll,
+                      ),
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _buildKpiTile(
+                      palette: palette,
+                      label: '年調完了人数',
+                      valueText: '$completedCount / ${yearRecords.length}名',
+                      color: completedCount == yearRecords.length
+                          ? palette.success
+                          : palette.primary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: _buildKpiTile(
+                      palette: palette,
+                      label: '年調前 源泉徴収累計',
+                      valueText: CurrencyFormatter.format(
+                        totalAnnualWithholdingAll,
+                      ),
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _buildKpiTile(
+                      palette: palette,
+                      label: '還付・追加徴収純額',
+                      valueText:
+                          '${totalAdjustmentDiffAll > 0 ? '+' : ''}${CurrencyFormatter.format(totalAdjustmentDiffAll)}',
+                      color: totalAdjustmentDiffAll >= 0
+                          ? palette.success
+                          : palette.critical,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        SohoSectionHeader(
+          palette: palette,
+          title: '受給者別 年末調整ステータス (${yearRecords.length}名)',
+        ),
+        ...yearRecords.map((rec) {
+          final isSelected = isWide && (rec.userId == selectedRecord.userId);
+          final userName = _resolveUserDisplayName(appSettings, rec.userId);
+          final roleLabel = _resolveUserRoleLabel(appSettings, rec.userId);
+          final diff = rec.adjustmentAmount;
+
+          String diffLabel = '過不足なし (±¥0)';
+          if (diff > 0) {
+            diffLabel = '還付額 +${CurrencyFormatter.format(diff)}';
+          } else if (diff < 0) {
+            diffLabel = '追加徴収 ${CurrencyFormatter.format(diff)}';
+          }
+
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: SohoAdaptiveRecordTile(
+              palette: palette,
+              dateLabel: '$userName ($roleLabel)',
+              displayCode: rec.displayCode,
+              statusBadge: _buildStatusBadge(rec.workflowStatus, palette),
+              title:
+                  '支払金額 ${CurrencyFormatter.format(rec.combinedGrossIncome)}',
+              amountText: CurrencyFormatter.format(rec.calculatedAnnualTax),
+              subtitle:
+                  '控除計 ${CurrencyFormatter.format(rec.totalIncomeDeductions)} ｜ $diffLabel',
+              isSelected: isSelected,
+              warningMessage:
+                  rec.workflowStatus == YearEndTaxStatus.rejected &&
+                      (rec.rejectionReason ?? '').isNotEmpty
+                  ? '差戻し理由: ${rec.rejectionReason}'
+                  : null,
+              onTap: () async {
+                notifier.selectUser(rec.userId);
+                if (!isWide) {
+                  await showSohoAdaptiveSheet<void>(
+                    context: context,
+                    palette: palette,
+                    isWide: true,
+                    builder: (_) => YearEndTaxEditSheet(record: rec),
+                  );
+                }
+              },
+            ),
+          );
+        }),
+      ],
+    );
+  }
+
+  Widget _buildKpiTile({
+    required AppThemePalette palette,
+    required String label,
+    required String valueText,
+    required Color color,
+  }) {
+    return SohoSummaryMetricCard(
+      palette: palette,
+      label: label,
+      value: valueText,
+      valueColor: color,
+    );
+  }
+
+  // ==========================================
+  // FILE: lib/features/year_end_tax/year_end_tax_detail_page.dart (4/6)
+  // ==========================================
+  Widget _buildDetailPane({
+    required BuildContext context,
+    required AppThemePalette palette,
+    required SohoTypography typo,
+    required AppSettings appSettings,
+    required YearEndTaxNotifier notifier,
+    required YearEndTaxRecord selectedRecord,
+    required List<PayrollRecord> targetYearPayrolls,
+    required bool isClosedYear,
+    required bool canEditRole,
+  }) {
+    final userName = _resolveUserDisplayName(
+      appSettings,
+      selectedRecord.userId,
+    );
+    final roleLabel = _resolveUserRoleLabel(appSettings, selectedRecord.userId);
+
+    final bool isCompleted = selectedRecord.isCompleted;
+    final canEdit =
+        !isClosedYear &&
+        !isCompleted &&
+        ref.watchCanEditUserRecord(selectedRecord.userId);
+
+    final double diff = selectedRecord.adjustmentAmount;
+
+    final Color diffColor = diff > 0
+        ? palette.success
+        : (diff < 0 ? palette.critical : palette.textPrimary);
+    final String diffTitle = diff > 0
+        ? '年末調整 還付金額（従業員・役員へ返還）'
+        : (diff < 0 ? '年末調整 追加徴収税額（給与から控除）' : '年末調整 過不足税額（差引ゼロ）');
+
+    final double salaryDeductionAmount =
+        selectedRecord.combinedGrossIncome -
+        selectedRecord.afterEmploymentIncomeDeduction;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (isClosedYear)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: SohoLockBanner(
+                palette: palette,
+                message: '確定済みの会計年度のため、年末調整の編集・確定解除はできません。',
+              ),
+            ),
+          if (selectedRecord.workflowStatus == YearEndTaxStatus.rejected &&
+              (selectedRecord.rejectionReason ?? '').isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: SohoGroupedCard(
+                palette: palette,
+                borderColor: palette.critical,
+                borderWidth: 1.2,
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.error_outline_rounded,
+                      color: palette.critical,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '差し戻し理由: ${selectedRecord.rejectionReason}',
+                        style: typo.bodySmall.copyWith(
+                          color: palette.critical,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          SohoDetailPaneHeader(
+            palette: palette,
+            badges: [
+              _buildStatusBadge(selectedRecord.workflowStatus, palette),
+              if (selectedRecord.alreadyReflectedAmount != 0)
+                SohoTagBadge(
+                  label: selectedRecord.targetMonth.label,
+                  color: palette.success,
+                ),
+            ],
+            title: '${selectedRecord.yearKey}年分 年末調整計算書（$userName）',
+            subtitle:
+                '受給者区分: $roleLabel  ｜  対象期間: ${selectedRecord.yearKey}/01/01 〜 ${selectedRecord.yearKey}/12/31 支給分',
+            displayCode: selectedRecord.displayCode,
+            actions: [
+              if (canEdit)
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: palette.primary,
+                    foregroundColor: palette.onPrimary,
+                    minimumSize: const Size(0, 38),
+                  ),
+                  icon: const Icon(Icons.edit_rounded, size: 16),
+                  label: Text(
+                    '控除入力・年調計算',
+                    style: typo.bodySmall.copyWith(
+                      color: palette.onPrimary,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  onPressed: () async {
+                    await showSohoAdaptiveSheet<void>(
+                      context: context,
+                      palette: palette,
+                      isWide: true,
+                      builder: (_) =>
+                          YearEndTaxEditSheet(record: selectedRecord),
+                    );
+                  },
+                ),
+              if (canEditRole &&
+                  !isClosedYear &&
+                  !isCompleted &&
+                  selectedRecord.workflowStatus ==
+                      YearEndTaxStatus.pendingApproval) ...[
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: palette.success,
+                    foregroundColor: palette.onPrimary,
+                    minimumSize: const Size(0, 38),
+                  ),
+                  icon: const Icon(
+                    Icons.check_circle_outline_rounded,
+                    size: 16,
+                  ),
+                  label: Text(
+                    '承認・給与反映',
+                    style: typo.bodySmall.copyWith(
+                      color: palette.onPrimary,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  onPressed: () async {
+                    await notifier.approveAndReflectToPayroll(selectedRecord);
+                  },
+                ),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: palette.critical,
+                    side: BorderSide(color: palette.critical),
+                    minimumSize: const Size(0, 38),
+                  ),
+                  icon: const Icon(Icons.undo_rounded, size: 16),
+                  label: Text(
+                    '差し戻し',
+                    style: typo.bodySmall.copyWith(
+                      color: palette.critical,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  onPressed: () => _showRejectDialog(
+                    context,
+                    palette,
+                    typo,
+                    notifier,
+                    selectedRecord,
+                  ),
+                ),
+              ],
+              if (canEditRole && !isClosedYear && isCompleted)
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: palette.critical,
+                    side: BorderSide(color: palette.critical),
+                    minimumSize: const Size(0, 38),
+                  ),
+                  icon: const Icon(Icons.lock_open_rounded, size: 16),
+                  label: Text(
+                    'ロック解除・再年調',
+                    style: typo.bodySmall.copyWith(
+                      color: palette.critical,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  onPressed: () async {
+                    final err = await notifier.unlockForReAdjustment(
+                      selectedRecord,
+                    );
+                    if (err != null && context.mounted) {
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(SnackBar(content: Text(err)));
+                    }
+                  },
+                ),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 38)),
+                icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
+                label: Text('源泉徴収票 PDF', style: typo.bodySmall),
+                onPressed: () => _openWithholdingSlipPdf(
+                  context,
+                  selectedRecord,
+                  appSettings,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          SohoGroupedCard(
+            palette: palette,
+            borderColor: diffColor,
+            borderWidth: 1.4,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SohoKeyValueRow(
+                  palette: palette,
+                  label: diffTitle,
+                  amount: diff.abs(),
+                  isEmphasized: true,
+                  showPlusSign: diff != 0,
+                  valueColor: diffColor,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '計算式: 年間源泉徴収済税額 (${CurrencyFormatter.format(selectedRecord.combinedWithheldTax)}) − 年調年税額 (${CurrencyFormatter.format(selectedRecord.calculatedAnnualTax)})',
+                  style: typo.caption.copyWith(
+                    color: palette.textSecondary,
+                    fontFamily: 'Monospace',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SohoSectionHeader(
+                      palette: palette,
+                      title: '① 収入・給与所得金額の計算',
+                    ),
+                    SohoGroupedCard(
+                      palette: palette,
+                      child: Column(
+                        children: [
+                          SohoKeyValueRow(
+                            palette: palette,
+                            label: '自社 課税支給総額',
+                            amount: selectedRecord.totalGrossIncome,
+                          ),
+                          SohoKeyValueRow(
+                            palette: palette,
+                            label: '前職分 支払金額合算',
+                            amount: selectedRecord.previousJobGrossIncome,
+                          ),
+                          SohoKeyValueRow(
+                            palette: palette,
+                            label: '給与所得控除額等（国税庁速算表）',
+                            amount: -salaryDeductionAmount,
+                            showPlusSign: true,
+                          ),
+                          Divider(color: palette.border, height: 14),
+                          SohoKeyValueRow(
+                            palette: palette,
+                            label: '給与所得控除後の金額',
+                            amount:
+                                selectedRecord.afterEmploymentIncomeDeduction,
+                            isEmphasized: true,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SohoSectionHeader(
+                      palette: palette,
+                      title: '③ 課税所得・年調年税額の算定',
+                    ),
+                    SohoGroupedCard(
+                      palette: palette,
+                      child: Column(
+                        children: [
+                          SohoKeyValueRow(
+                            palette: palette,
+                            label: '課税給与所得金額（千円未満切捨）',
+                            amount: selectedRecord.taxableIncome,
+                          ),
+                          SohoKeyValueRow(
+                            palette: palette,
+                            label: '住宅借入金等特別控除（税額控除）',
+                            amount: -selectedRecord.housingLoanTaxCredit,
+                            showPlusSign: true,
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  '適用税制ルール',
+                                  style: typo.bodySmall.copyWith(
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                                Text(
+                                  selectedRecord.appliedTaxRuleVersion,
+                                  style: typo.bodySmall.copyWith(
+                                    fontFamily: 'Monospace',
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+
+                          Divider(color: palette.border, height: 14),
+                          SohoKeyValueRow(
+                            palette: palette,
+                            label: '年調年税額（復興税込・百円未満切捨）',
+                            amount: selectedRecord.calculatedAnnualTax,
+                            isEmphasized: true,
+                            valueColor: palette.primary,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          // ==========================================
+          // FILE: lib/features/year_end_tax/year_end_tax_detail_page.dart (5/6)
+          // ==========================================
+          const SizedBox(height: 14),
+          SohoSectionHeader(
+            palette: palette,
+            title: '② 所得控除の内訳明細（基礎控除・配偶者・扶養・保険料）',
+          ),
+          SohoGroupedCard(
+            palette: palette,
+            child: Column(
+              children: [
+                SohoKeyValueRow(
+                  palette: palette,
+                  label: '社会保険料等の金額（給与天引き＋国民年金/国保＋iDeCo）',
+                  amount: selectedRecord.socialInsuranceTotalDeduction,
+                ),
+                SohoKeyValueRow(
+                  palette: palette,
+                  label: '生命保険料控除額（新旧合算上限12万円）',
+                  amount: selectedRecord.lifeInsuranceDeduction,
+                ),
+                SohoKeyValueRow(
+                  palette: palette,
+                  label: '地震保険料控除額（上限5万円）',
+                  amount: selectedRecord.earthquakeInsuranceDeduction,
+                ),
+                SohoKeyValueRow(
+                  palette: palette,
+                  label: '基礎控除額（合計所得金額判定）',
+                  amount: selectedRecord.basicDeduction,
+                ),
+                SohoKeyValueRow(
+                  palette: palette,
+                  label: '配偶者（特別）控除額',
+                  amount: selectedRecord.spouseDeduction,
+                ),
+                SohoKeyValueRow(
+                  palette: palette,
+                  label: '扶養控除・特定親族特別控除額',
+                  amount: selectedRecord.dependentDeduction,
+                ),
+                SohoKeyValueRow(
+                  palette: palette,
+                  label: '本人・障害者・ひとり親・寡婦・勤労学生控除',
+                  amount: selectedRecord.personalAttributeDeduction,
+                ),
+                Divider(color: palette.border, height: 14),
+                SohoKeyValueRow(
+                  palette: palette,
+                  label: '所得控除の額の合計額',
+                  amount: selectedRecord.totalIncomeDeductions,
+                  isEmphasized: true,
+                ),
+              ],
+            ),
+          ),
+          if (selectedRecord.certificateImageIds.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            SohoSectionHeader(
+              palette: palette,
+              icon: Icons.attach_file_rounded,
+              title:
+                  '添付された控除証明書・源泉徴収票 (${selectedRecord.certificateImageIds.length}件)',
+            ),
+
+            SohoGroupedCard(
+              palette: palette,
+              child: Column(
+                children: selectedRecord.certificateImageIds
+                    .asMap()
+                    .entries
+                    .map((entry) {
+                      final idx = entry.key;
+                      return ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          Icons.description_outlined,
+                          color: palette.primary,
+                        ),
+                        title: Text(
+                          '添付証明書 #${idx + 1}（タップで拡大確認）',
+                          style: typo.bodySmall,
+                        ),
+                        trailing: Icon(
+                          Icons.visibility_outlined,
+                          color: palette.primary,
+                          size: 18,
+                        ),
+                        onTap: () => showCertificatePreviewDialog(
+                          context: context,
+                          palette: palette,
+                          tenantId: appSettings.tenantId,
+                          imageIds: selectedRecord.certificateImageIds,
+                          initialIndex: idx,
+                        ),
+                      );
+                    })
+                    .toList(),
+              ),
+            ),
+          ],
+          const SizedBox(height: 14),
+          SohoSectionHeader(
+            palette: palette,
+            icon: Icons.calendar_month_rounded,
+            title:
+                '${selectedRecord.yearKey}年中 支給給与明細の集計根拠 (${targetYearPayrolls.length}ヶ月分)',
+            trailing: canEdit
+                ? GestureDetector(
+                    onTap: () async {
+                      await notifier.syncCurrentYearWithPayroll(
+                        isUserTriggered: true,
+                      );
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('最新の給与台帳（1〜12月支給分）から集計値を再同期しました'),
+                        ),
+                      );
+                    },
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.refresh_rounded,
+                          size: 13,
+                          color: palette.primary,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          '給与台帳から再集計',
+                          style: typo.caption.copyWith(
+                            color: palette.primary,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : null,
+          ),
+
+          SohoGroupedCard(
+            palette: palette,
+            child: targetYearPayrolls.isEmpty
+                ? Text(
+                    '対象年（${selectedRecord.yearKey}年1月〜12月支給日）の給与明細がまだ登録されていません。',
+                    style: typo.bodySmall.copyWith(
+                      color: palette.textSecondary,
+                    ),
+                  )
+                : Column(
+                    children: [
+                      ...targetYearPayrolls.map((p) {
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                flex: 3,
+                                child: Text(
+                                  '${p.monthKey.replaceAll('-', '年')}月分 (支給 ${DateFormat('MM/dd').format(p.scheduledPayDate)})',
+                                  style: typo.bodySmall,
+                                ),
+                              ),
+                              Expanded(
+                                flex: 2,
+                                child: Text(
+                                  '支給 ${CurrencyFormatter.format(p.grossPay)}',
+                                  textAlign: TextAlign.right,
+                                  style: typo.caption.copyWith(
+                                    fontFamily: 'Monospace',
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                flex: 2,
+                                child: Text(
+                                  '社保 ${CurrencyFormatter.format(p.totalSocialInsurance)}',
+                                  textAlign: TextAlign.right,
+                                  style: typo.caption.copyWith(
+                                    fontFamily: 'Monospace',
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                flex: 2,
+                                child: Text(
+                                  '源泉 ${CurrencyFormatter.format(p.incomeTax)}',
+                                  textAlign: TextAlign.right,
+                                  style: typo.caption.copyWith(
+                                    fontFamily: 'Monospace',
+                                    color: palette.primary,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                      Divider(color: palette.border, height: 14),
+                      SohoKeyValueRow(
+                        palette: palette,
+                        label: '給与台帳 源泉所得税 合計',
+                        amount: targetYearPayrolls.fold(
+                          0.0,
+                          (sum, p) => sum + p.incomeTax,
+                        ),
+                        isEmphasized: true,
+                      ),
+                    ],
+                  ),
+          ),
+          if ((selectedRecord.memo ?? '').trim().isNotEmpty) ...[
+            const SizedBox(height: 14),
+            SohoSectionHeader(palette: palette, title: '備考・特記事項（源泉徴収票摘要欄）'),
+            SohoGroupedCard(
+              palette: palette,
+              child: Text(selectedRecord.memo!, style: typo.bodyMedium),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // ==========================================
+  // FILE: lib/features/year_end_tax/year_end_tax_detail_page.dart (6/6)
+  // ==========================================
+  Future<void> _showRejectDialog(
+    BuildContext context,
+    AppThemePalette palette,
+    SohoTypography typo,
+    YearEndTaxNotifier notifier,
+    YearEndTaxRecord record,
+  ) async {
+    final reasonCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: palette.card,
+        title: Text('年末調整の差し戻し', style: typo.titleMedium),
+        content: TextField(
+          controller: reasonCtrl,
+          style: typo.bodyMedium,
+          maxLines: 3,
+          decoration: InputDecoration(
+            labelText: '差し戻し理由',
+            labelStyle: typo.bodySmall.copyWith(color: palette.textSecondary),
+            hintText: '例: 生命保険料控除証明書の添付が不足しています',
+            border: const OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, false),
+            child: Text(
+              'キャンセル',
+              style: typo.bodySmall.copyWith(color: palette.textSecondary),
+            ),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: palette.critical,
+              foregroundColor: palette.onPrimary,
+            ),
+            onPressed: () => Navigator.pop(dialogCtx, true),
+            child: Text(
+              '差し戻す',
+              style: typo.bodySmall.copyWith(
+                color: palette.onPrimary,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && reasonCtrl.text.trim().isNotEmpty) {
+      await notifier.rejectRecord(record, reasonCtrl.text.trim());
+    }
+    reasonCtrl.dispose();
+  }
+}
+
+/// 📎 控除証明書・源泉徴収票 拡大プレビューダイアログ（`YearEndTaxEditSheet` からも共通利用）
+Future<void> showCertificatePreviewDialog({
+  required BuildContext context,
+  required AppThemePalette palette,
+  required String tenantId,
+  required List<String> imageIds,
+  int initialIndex = 0,
+}) async {
+  if (imageIds.isEmpty) return;
+  int currentIndex = initialIndex.clamp(0, imageIds.length - 1);
+
+  await showDialog<void>(
+    context: context,
+    builder: (dialogCtx) {
+      return StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final currentBlobId = imageIds[currentIndex];
+          return Consumer(
+            builder: (consumerCtx, ref, _) {
+              final appSettings = ref.watch(settingsProvider);
+              final typo = SohoTypography(
+                palette: palette,
+                scale: appSettings.fontScale,
+              );
+              final storage = ref.read(receiptStorageRepositoryProvider);
+
+              return Dialog(
+                backgroundColor: palette.card,
+                insetPadding: const EdgeInsets.all(20),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: 680,
+                    maxHeight: 760,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '添付証明書プレビュー (${currentIndex + 1} / ${imageIds.length})',
+                                style: typo.titleMedium,
+                              ),
+                            ),
+                            if (imageIds.length > 1) ...[
+                              IconButton(
+                                icon: const Icon(Icons.chevron_left_rounded),
+                                onPressed: currentIndex > 0
+                                    ? () => setDialogState(() => currentIndex--)
+                                    : null,
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.chevron_right_rounded),
+                                onPressed: currentIndex < imageIds.length - 1
+                                    ? () => setDialogState(() => currentIndex++)
+                                    : null,
+                              ),
+                            ],
+                            IconButton(
+                              icon: const Icon(Icons.close_rounded),
+                              onPressed: () => Navigator.pop(dialogCtx),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Divider(height: 1, color: palette.border),
+                      Expanded(
+                        child: FutureBuilder<Uint8List?>(
+                          future: storage.loadBinary(
+                            tenantId: tenantId,
+                            blobId: currentBlobId,
+                          ),
+                          builder: (context, snapshot) {
+                            if (snapshot.connectionState ==
+                                ConnectionState.waiting) {
+                              return const Center(
+                                child: CircularProgressIndicator(),
+                              );
+                            }
+                            final bytes = snapshot.data;
+                            if (bytes == null || bytes.isEmpty) {
+                              return Center(
+                                child: Text(
+                                  '画像データを読み込めませんでした',
+                                  style: typo.bodyMedium.copyWith(
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                              );
+                            }
+                            return InteractiveViewer(
+                              minScale: 0.5,
+                              maxScale: 4.0,
+                              child: Center(
+                                child: Image.memory(bytes, fit: BoxFit.contain),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      );
+    },
+  );
+}
+
+
+================================================================================
+FILE: lib\features\year_end_tax\year_end_tax_edit_sheet.dart
+================================================================================
+// ==========================================
+// FILE: lib/features/year_end_tax/year_end_tax_edit_sheet.dart (1/3)
+// ==========================================
+
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
+import '../../core/utils/soho_domain_guard.dart';
+import '../../core/utils/currency_formatter.dart';
+import '../../core/utils/record_helper.dart';
+import '../../core/vault/receipt_storage_repository.dart';
+import '../../core/widgets/soho_common_widgets.dart'
+    show SohoSheetHeader, sohoInputDecoration;
+import '../../core/widgets/soho_confirm_delete_dialog.dart';
+import '../../core/widgets/soho_responsive_widgets.dart';
+import '../settings/settings_provider.dart';
+import 'year_end_tax_detail_page.dart';
+import 'year_end_tax_model.dart';
+import 'year_end_tax_provider.dart';
+
+class YearEndTaxEditSheet extends ConsumerStatefulWidget {
+  final YearEndTaxRecord record;
+
+  const YearEndTaxEditSheet({super.key, required this.record});
+
+  @override
+  ConsumerState<YearEndTaxEditSheet> createState() =>
+      _YearEndTaxEditSheetState();
+}
+
+class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
+  final _picker = ImagePicker();
+
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _prevGrossCtrl;
+  late final TextEditingController _prevSocialCtrl;
+  late final TextEditingController _prevTaxCtrl;
+  late final TextEditingController _prevPayerCtrl;
+
+  late final TextEditingController _lifeGeneralNewCtrl;
+  late final TextEditingController _lifeGeneralOldCtrl;
+  late final TextEditingController _lifeMedicalCtrl;
+  late final TextEditingController _lifePensionNewCtrl;
+  late final TextEditingController _lifePensionOldCtrl;
+  late final TextEditingController _earthquakeCtrl;
+  late final TextEditingController _oldLongTermCtrl;
+  late final TextEditingController _idecoCtrl;
+  late final TextEditingController _otherSocialCtrl;
+
+  late final TextEditingController _spouseIncomeCtrl;
+  late final TextEditingController _specialRelIncomeCtrl;
+  late final TextEditingController _housingBalanceCtrl;
+  late final TextEditingController _housingLimitCtrl;
+  late final TextEditingController _housingCreditCtrl;
+
+  late bool _hasSpouse;
+  late bool _isElderlySpouse;
+  late DisabilityCategory _spouseDisability;
+  late int _generalDepCount;
+  late int _specificDepCount;
+  late int _cohabitingElderlyDepCount;
+  late int _otherElderlyDepCount;
+  late int _under16DepCount;
+  late int _specialRelCount;
+
+  late DisabilityCategory _selfDisability;
+  late bool _isSingleParent;
+  late bool _isWidow;
+  late bool _isWorkingStudent;
+  late int _generalDisabledDepCount;
+  late int _specialDisabledDepCount;
+  late int _cohabitingSpecialDisabledDepCount;
+
+  late HousingLoanCategory _housingLoanCategory;
+  late List<String> _imageIds;
+
+  @override
+  void initState() {
+    super.initState();
+    final r = widget.record;
+    _nameCtrl = TextEditingController(text: r.employeeName);
+    _prevGrossCtrl = TextEditingController(
+      text: r.previousJobGrossIncome.round().toString(),
+    );
+    _prevSocialCtrl = TextEditingController(
+      text: r.previousJobSocialInsurance.round().toString(),
+    );
+    _prevTaxCtrl = TextEditingController(
+      text: r.previousJobWithheldTax.round().toString(),
+    );
+    _prevPayerCtrl = TextEditingController(text: r.previousJobPayerName ?? '');
+
+    _lifeGeneralNewCtrl = TextEditingController(
+      text: r.generalLifeInsurancePaid.round().toString(),
+    );
+    _lifeGeneralOldCtrl = TextEditingController(
+      text: r.oldGeneralLifeInsurancePaid.round().toString(),
+    );
+    _lifeMedicalCtrl = TextEditingController(
+      text: r.medicalCareInsurancePaid.round().toString(),
+    );
+    _lifePensionNewCtrl = TextEditingController(
+      text: r.pensionInsurancePaid.round().toString(),
+    );
+    _lifePensionOldCtrl = TextEditingController(
+      text: r.oldPensionInsurancePaid.round().toString(),
+    );
+    _earthquakeCtrl = TextEditingController(
+      text: r.earthquakeInsurancePaid.round().toString(),
+    );
+    _oldLongTermCtrl = TextEditingController(
+      text: r.oldLongTermDamageInsurancePaid.round().toString(),
+    );
+    _idecoCtrl = TextEditingController(text: r.idecoPaid.round().toString());
+    _otherSocialCtrl = TextEditingController(
+      text: r.otherSocialInsurancePaid.round().toString(),
+    );
+
+    _spouseIncomeCtrl = TextEditingController(
+      text: r.spouseEstimatedIncome.round().toString(),
+    );
+    _specialRelIncomeCtrl = TextEditingController(
+      text: r.specialRelativeTotalIncome.round().toString(),
+    );
+    _housingBalanceCtrl = TextEditingController(
+      text: r.housingLoanYearEndBalance.round().toString(),
+    );
+    _housingLimitCtrl = TextEditingController(
+      text: r.housingLoanDeductionLimit.round().toString(),
+    );
+    _housingCreditCtrl = TextEditingController(
+      text: r.housingLoanTaxCredit.round().toString(),
+    );
+
+    _hasSpouse = r.hasSpouse;
+    _isElderlySpouse = r.isElderlySpouse;
+    _spouseDisability = r.spouseDisability;
+    _generalDepCount = r.generalDependentsCount;
+    _specificDepCount = r.specificDependentsCount;
+    _cohabitingElderlyDepCount = r.cohabitingElderlyDependentsCount;
+    _otherElderlyDepCount = r.otherElderlyDependentsCount;
+    _under16DepCount = r.under16DependentsCount;
+    _specialRelCount = r.specialRelativeCount;
+
+    _selfDisability = r.selfDisability;
+    _isSingleParent = r.isSingleParent;
+    _isWidow = r.isWidow;
+    _isWorkingStudent = r.isWorkingStudent;
+    _generalDisabledDepCount = r.generalDisabledDependentsCount;
+    _specialDisabledDepCount = r.specialDisabledDependentsCount;
+    _cohabitingSpecialDisabledDepCount =
+        r.cohabitingSpecialDisabledDependentsCount;
+
+    _housingLoanCategory = r.housingLoanCategory;
+    _imageIds = [...r.certificateImageIds];
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _prevGrossCtrl.dispose();
+    _prevSocialCtrl.dispose();
+    _prevTaxCtrl.dispose();
+    _prevPayerCtrl.dispose();
+    _lifeGeneralNewCtrl.dispose();
+    _lifeGeneralOldCtrl.dispose();
+    _lifeMedicalCtrl.dispose();
+    _lifePensionNewCtrl.dispose();
+    _lifePensionOldCtrl.dispose();
+    _earthquakeCtrl.dispose();
+    _oldLongTermCtrl.dispose();
+    _idecoCtrl.dispose();
+    _otherSocialCtrl.dispose();
+    _spouseIncomeCtrl.dispose();
+    _specialRelIncomeCtrl.dispose();
+    _housingBalanceCtrl.dispose();
+    _housingLimitCtrl.dispose();
+    _housingCreditCtrl.dispose();
+    super.dispose();
+  }
+
+  YearEndTaxRecord _buildEditedRecord() {
+    return widget.record.copyWith(
+      employeeName: _nameCtrl.text.trim(),
+      previousJobGrossIncome: CurrencyFormatter.parse(_prevGrossCtrl.text),
+      previousJobSocialInsurance: CurrencyFormatter.parse(_prevSocialCtrl.text),
+      previousJobWithheldTax: CurrencyFormatter.parse(_prevTaxCtrl.text),
+      previousJobPayerName: _prevPayerCtrl.text.trim().isEmpty
+          ? null
+          : _prevPayerCtrl.text.trim(),
+      generalLifeInsurancePaid: CurrencyFormatter.parse(
+        _lifeGeneralNewCtrl.text,
+      ),
+      oldGeneralLifeInsurancePaid: CurrencyFormatter.parse(
+        _lifeGeneralOldCtrl.text,
+      ),
+      medicalCareInsurancePaid: CurrencyFormatter.parse(_lifeMedicalCtrl.text),
+      pensionInsurancePaid: CurrencyFormatter.parse(_lifePensionNewCtrl.text),
+      oldPensionInsurancePaid: CurrencyFormatter.parse(
+        _lifePensionOldCtrl.text,
+      ),
+      earthquakeInsurancePaid: CurrencyFormatter.parse(_earthquakeCtrl.text),
+      oldLongTermDamageInsurancePaid: CurrencyFormatter.parse(
+        _oldLongTermCtrl.text,
+      ),
+      idecoPaid: CurrencyFormatter.parse(_idecoCtrl.text),
+      otherSocialInsurancePaid: CurrencyFormatter.parse(_otherSocialCtrl.text),
+      hasSpouse: _hasSpouse,
+      spouseEstimatedIncome: CurrencyFormatter.parse(_spouseIncomeCtrl.text),
+      isElderlySpouse: _isElderlySpouse,
+      spouseDisability: _spouseDisability,
+      generalDependentsCount: _generalDepCount,
+      specificDependentsCount: _specificDepCount,
+      cohabitingElderlyDependentsCount: _cohabitingElderlyDepCount,
+      otherElderlyDependentsCount: _otherElderlyDepCount,
+      under16DependentsCount: _under16DepCount,
+      specialRelativeCount: _specialRelCount,
+      specialRelativeTotalIncome: CurrencyFormatter.parse(
+        _specialRelIncomeCtrl.text,
+      ),
+      selfDisability: _selfDisability,
+      isSingleParent: _isSingleParent,
+      isWidow: _isWidow,
+      isWorkingStudent: _isWorkingStudent,
+      generalDisabledDependentsCount: _generalDisabledDepCount,
+      specialDisabledDependentsCount: _specialDisabledDepCount,
+      cohabitingSpecialDisabledDependentsCount:
+          _cohabitingSpecialDisabledDepCount,
+      housingLoanCategory: _housingLoanCategory,
+      housingLoanYearEndBalance: CurrencyFormatter.parse(
+        _housingBalanceCtrl.text,
+      ),
+      housingLoanDeductionLimit: CurrencyFormatter.parse(
+        _housingLimitCtrl.text,
+      ),
+      housingLoanTaxCredit: CurrencyFormatter.parse(_housingCreditCtrl.text),
+      certificateImageIds: _imageIds,
+    );
+  }
+
+  Future<void> _pickAndAttachCertificate() async {
+    final picked = await _picker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 85,
+    );
+    if (picked == null) return;
+    final bytes = await picked.readAsBytes();
+
+    final appSettings = ref.read(settingsProvider);
+    final storage = ref.read(receiptStorageRepositoryProvider);
+    final blobId = RecordHelper.generateRecordId('cert');
+    await storage.saveBinary(
+      tenantId: appSettings.tenantId,
+      blobId: blobId,
+      bytes: bytes,
+    );
+    if (!mounted) return;
+    setState(() {
+      _imageIds.add(blobId);
+    });
+  }
+
+  // ==========================================
+  // FILE: lib/features/year_end_tax/year_end_tax_edit_sheet.dart (2/3)
+  // ==========================================
+  @override
+  Widget build(BuildContext context) {
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
+      context,
+    );
+    final notifier = ref.read(yearEndTaxProvider.notifier);
+
+    return SohoGlassBottomSheet(
+      palette: palette,
+      title: '${widget.record.yearKey}年分 年末調整 控除申告入力',
+      bottomBar: Row(
+        children: [
+          Expanded(
+            child: OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: () async {
+                await notifier.saveDraft(_buildEditedRecord());
+                if (context.mounted) Navigator.pop(context);
+              },
+              child: Text('下書き保存', style: typo.bodyMedium),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            flex: 2,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: palette.primary,
+                foregroundColor: palette.onPrimary,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              icon: const Icon(Icons.send_rounded, size: 17),
+              label: Text(
+                '入力完了・提出する',
+                style: typo.bodyMedium.copyWith(
+                  color: palette.onPrimary,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              onPressed: () async {
+                await notifier.submitForApproval(_buildEditedRecord());
+                if (context.mounted) Navigator.pop(context);
+              },
+            ),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 1. 従業員氏名
+          SohoSectionHeader(palette: palette, title: '1. 受給者情報'),
+          SohoGroupedCard(
+            palette: palette,
+            child: TextField(
+              controller: _nameCtrl,
+              style: typo.bodyMedium,
+              decoration: InputDecoration(
+                labelText: '受給者氏名（源泉徴収票・源泉徴収簿印字）',
+                labelStyle: typo.bodySmall.copyWith(
+                  color: palette.textSecondary,
+                ),
+                isDense: true,
+                border: const OutlineInputBorder(),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // 2. 保険料控除（生命保険・地震保険・iDeCo）
+          SohoSectionHeader(palette: palette, title: '2. 保険料・小規模企業共済等掛金控除'),
+          SohoGroupedCard(
+            palette: palette,
+            child: Column(
+              children: [
+                _yenField(
+                  palette,
+                  typo,
+                  '一般生命保険料（新契約）支払額',
+                  _lifeGeneralNewCtrl,
+                ),
+                const SizedBox(height: 8),
+                _yenField(
+                  palette,
+                  typo,
+                  '一般生命保険料（旧契約）支払額',
+                  _lifeGeneralOldCtrl,
+                ),
+                const SizedBox(height: 8),
+                _yenField(palette, typo, '介護医療保険料 支払額', _lifeMedicalCtrl),
+                const SizedBox(height: 8),
+                _yenField(
+                  palette,
+                  typo,
+                  '個人年金保険料（新契約）支払額',
+                  _lifePensionNewCtrl,
+                ),
+                const SizedBox(height: 8),
+                _yenField(
+                  palette,
+                  typo,
+                  '個人年金保険料（旧契約）支払額',
+                  _lifePensionOldCtrl,
+                ),
+                const SizedBox(height: 8),
+                _yenField(palette, typo, '地震保険料 支払額', _earthquakeCtrl),
+                const SizedBox(height: 8),
+                _yenField(palette, typo, '旧長期損害保険料 支払額', _oldLongTermCtrl),
+                const SizedBox(height: 8),
+                _yenField(palette, typo, 'iDeCo・小規模企業共済等掛金', _idecoCtrl),
+                const SizedBox(height: 8),
+                _yenField(
+                  palette,
+                  typo,
+                  '給与天引外の国民年金・国民健康保険料',
+                  _otherSocialCtrl,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // 3. 配偶者・扶養親族・特定親族特別控除（令和7年税制改正対応）
+          SohoSectionHeader(
+            palette: palette,
+            title: '3. 配偶者・扶養親族・特定親族（19〜22歳）',
+          ),
+          SohoGroupedCard(
+            palette: palette,
+            child: Column(
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('控除対象配偶者の有無', style: typo.bodyMedium),
+                    CupertinoSwitch(
+                      value: _hasSpouse,
+                      activeTrackColor: palette.primary,
+                      onChanged: (v) => setState(() => _hasSpouse = v),
+                    ),
+                  ],
+                ),
+                if (_hasSpouse) ...[
+                  const SizedBox(height: 8),
+                  _yenField(
+                    palette,
+                    typo,
+                    '配偶者の本年中の合計所得金額見積額',
+                    _spouseIncomeCtrl,
+                  ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        '老人控除対象配偶者（70歳以上）',
+                        style: typo.bodySmall.copyWith(
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                      CupertinoSwitch(
+                        value: _isElderlySpouse,
+                        activeTrackColor: palette.primary,
+                        onChanged: (v) => setState(() => _isElderlySpouse = v),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  DropdownButtonFormField<DisabilityCategory>(
+                    key: ValueKey('spouse_dis_${_spouseDisability.code}'),
+                    initialValue: _spouseDisability,
+                    decoration: InputDecoration(
+                      labelText: '配偶者の障害者区分',
+                      labelStyle: typo.bodySmall.copyWith(
+                        color: palette.textSecondary,
+                      ),
+                      isDense: true,
+                      border: const OutlineInputBorder(),
+                    ),
+                    items: DisabilityCategory.values
+                        .map(
+                          (d) => DropdownMenuItem(
+                            value: d,
+                            child: Text(d.label, style: typo.bodySmall),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (val) {
+                      if (val != null) {
+                        setState(() => _spouseDisability = val);
+                      }
+                    },
+                  ),
+                ],
+                Divider(color: palette.border, height: 16),
+                _counterRow(
+                  palette,
+                  typo,
+                  '一般の控除対象扶養親族（16歳以上）',
+                  _generalDepCount,
+                  (v) => setState(() => _generalDepCount = v),
+                ),
+                _counterRow(
+                  palette,
+                  typo,
+                  '特定扶養親族（19〜22歳・所得58万円以下）',
+                  _specificDepCount,
+                  (v) => setState(() => _specificDepCount = v),
+                ),
+                _counterRow(
+                  palette,
+                  typo,
+                  '特定親族特別控除対象（19〜22歳・所得58万超〜123万以下）',
+                  _specialRelCount,
+                  (v) => setState(() => _specialRelCount = v),
+                ),
+                if (_specialRelCount > 0) ...[
+                  const SizedBox(height: 6),
+                  _yenField(
+                    palette,
+                    typo,
+                    '特定親族の合計所得金額（合計）',
+                    _specialRelIncomeCtrl,
+                  ),
+                  const SizedBox(height: 6),
+                ],
+                _counterRow(
+                  palette,
+                  typo,
+                  '同居老親等（70歳以上・同居）',
+                  _cohabitingElderlyDepCount,
+                  (v) => setState(() => _cohabitingElderlyDepCount = v),
+                ),
+                _counterRow(
+                  palette,
+                  typo,
+                  'その他老人扶養親族（70歳以上・別居）',
+                  _otherElderlyDepCount,
+                  (v) => setState(() => _otherElderlyDepCount = v),
+                ),
+                _counterRow(
+                  palette,
+                  typo,
+                  '16歳未満の年少扶養親族（住民税非課税枠用）',
+                  _under16DepCount,
+                  (v) => setState(() => _under16DepCount = v),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          // ==========================================
+          // FILE: lib/features/year_end_tax/year_end_tax_edit_sheet.dart (3/3)
+          // ==========================================
+          // 4. 本人の人的控除（ひとり親・寡婦・勤労学生・障害者）
+          SohoSectionHeader(palette: palette, title: '4. 本人・家族の人的控除'),
+          SohoGroupedCard(
+            palette: palette,
+            child: Column(
+              children: [
+                DropdownButtonFormField<DisabilityCategory>(
+                  key: ValueKey('self_dis_${_selfDisability.code}'),
+                  initialValue: _selfDisability,
+                  decoration: InputDecoration(
+                    labelText: '本人の障害者区分',
+                    labelStyle: typo.bodySmall.copyWith(
+                      color: palette.textSecondary,
+                    ),
+                    isDense: true,
+                    border: const OutlineInputBorder(),
+                  ),
+                  items: DisabilityCategory.values
+                      .map(
+                        (d) => DropdownMenuItem(
+                          value: d,
+                          child: Text(d.label, style: typo.bodySmall),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (val) {
+                    if (val != null) setState(() => _selfDisability = val);
+                  },
+                ),
+                const SizedBox(height: 6),
+                _switchRow(
+                  palette,
+                  typo,
+                  'ひとり親に該当',
+                  _isSingleParent,
+                  (v) => setState(() => _isSingleParent = v),
+                ),
+                _switchRow(
+                  palette,
+                  typo,
+                  '寡婦に該当',
+                  _isWidow,
+                  (v) => setState(() => _isWidow = v),
+                ),
+                _switchRow(
+                  palette,
+                  typo,
+                  '勤労学生に該当',
+                  _isWorkingStudent,
+                  (v) => setState(() => _isWorkingStudent = v),
+                ),
+                Divider(color: palette.border, height: 14),
+                _counterRow(
+                  palette,
+                  typo,
+                  '一般障害者（扶養親族）の人数',
+                  _generalDisabledDepCount,
+                  (v) => setState(() => _generalDisabledDepCount = v),
+                ),
+                _counterRow(
+                  palette,
+                  typo,
+                  '特別障害者（扶養親族）の人数',
+                  _specialDisabledDepCount,
+                  (v) => setState(() => _specialDisabledDepCount = v),
+                ),
+                _counterRow(
+                  palette,
+                  typo,
+                  '同居特別障害者（扶養親族）の人数',
+                  _cohabitingSpecialDisabledDepCount,
+                  (v) => setState(() => _cohabitingSpecialDisabledDepCount = v),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // 5. 住宅借入金等特別控除 ＆ 中途入社前職源泉徴収票合算
+          SohoSectionHeader(palette: palette, title: '5. 住宅ローン控除・前職源泉徴収票合算'),
+          SohoGroupedCard(
+            palette: palette,
+            child: Column(
+              children: [
+                DropdownButtonFormField<HousingLoanCategory>(
+                  key: ValueKey('housing_cat_${_housingLoanCategory.code}'),
+                  initialValue: _housingLoanCategory,
+                  decoration: InputDecoration(
+                    labelText: '住宅借入金等特別控除区分',
+                    labelStyle: typo.bodySmall.copyWith(
+                      color: palette.textSecondary,
+                    ),
+                    isDense: true,
+                    border: const OutlineInputBorder(),
+                  ),
+                  items: HousingLoanCategory.values
+                      .map(
+                        (c) => DropdownMenuItem(
+                          value: c,
+                          child: Text(c.label, style: typo.bodySmall),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (val) {
+                    if (val != null) {
+                      setState(() => _housingLoanCategory = val);
+                    }
+                  },
+                ),
+                const SizedBox(height: 8),
+                _yenField(palette, typo, '住宅借入金等 年末残高', _housingBalanceCtrl),
+                const SizedBox(height: 8),
+                _yenField(palette, typo, '住宅借入金等特別控除限度額', _housingLimitCtrl),
+                const SizedBox(height: 8),
+                _yenField(
+                  palette,
+                  typo,
+                  '住宅借入金等特別控除額（2年目以降証明書額）',
+                  _housingCreditCtrl,
+                ),
+                Divider(color: palette.border, height: 16),
+                TextField(
+                  controller: _prevPayerCtrl,
+                  style: typo.bodyMedium,
+                  decoration: InputDecoration(
+                    labelText: '前職の会社名・支払者名称（中途入社時）',
+                    labelStyle: typo.bodySmall.copyWith(
+                      color: palette.textSecondary,
+                    ),
+                    isDense: true,
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                _yenField(palette, typo, '前職 支払金額（税込年収）', _prevGrossCtrl),
+                const SizedBox(height: 8),
+                _yenField(palette, typo, '前職 社会保険料等の金額', _prevSocialCtrl),
+                const SizedBox(height: 8),
+                _yenField(palette, typo, '前職 源泉徴収税額', _prevTaxCtrl),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // 6. 控除証明書・前職源泉徴収票の添付
+          SohoSectionHeader(
+            palette: palette,
+            title: '6. 控除証明書・源泉徴収票の添付（${_imageIds.length}件）',
+            trailing: TextButton.icon(
+              onPressed: _pickAndAttachCertificate,
+              icon: Icon(
+                Icons.attach_file_rounded,
+                size: 16,
+                color: palette.primary,
+              ),
+              label: Text(
+                '証明書を追加',
+                style: typo.caption.copyWith(
+                  color: palette.primary,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ),
+          if (_imageIds.isNotEmpty)
+            SohoGroupedCard(
+              palette: palette,
+              child: Column(
+                children: _imageIds.asMap().entries.map((entry) {
+                  final idx = entry.key;
+                  return ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    onTap: () => showCertificatePreviewDialog(
+                      context: context,
+                      palette: palette,
+                      tenantId: appSettings.tenantId,
+                      imageIds: _imageIds,
+                      initialIndex: idx,
+                    ),
+                    leading: Icon(
+                      Icons.description_outlined,
+                      color: palette.primary,
+                    ),
+                    title: Text(
+                      '添付証明書 #${idx + 1}（タップで拡大確認）',
+                      style: typo.bodySmall,
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'プレビュー',
+                          icon: Icon(
+                            Icons.visibility_outlined,
+                            color: palette.primary,
+                            size: 18,
+                          ),
+                          onPressed: () => showCertificatePreviewDialog(
+                            context: context,
+                            palette: palette,
+                            tenantId: appSettings.tenantId,
+                            imageIds: _imageIds,
+                            initialIndex: idx,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: '削除',
+                          icon: Icon(
+                            Icons.delete_outline,
+                            color: palette.critical,
+                            size: 18,
+                          ),
+                          onPressed: () async {
+                            final ok = await SohoConfirmDeleteDialog.show(
+                              context,
+                              title: '添付証明書の削除',
+                              itemName: '添付証明書 #${idx + 1}',
+                              message: 'この控除証明書の添付を解除しますか？',
+                            );
+                            if (ok) {
+                              setState(() => _imageIds.removeAt(idx));
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+          const SizedBox(height: 20),
+        ],
+      ),
+    );
+  }
+
+  Widget _yenField(
+    AppThemePalette palette,
+    SohoTypography typo,
+    String label,
+    TextEditingController ctrl,
+  ) {
+    return TextField(
+      controller: ctrl,
+      keyboardType: TextInputType.number,
+      inputFormatters: [CurrencyFormatter.inputFormatter()],
+      textAlign: TextAlign.right,
+      onTap: () {
+        ctrl.selection = TextSelection(
+          baseOffset: 0,
+          extentOffset: ctrl.text.length,
+        );
+      },
+      style: typo.bodyMedium.copyWith(
+        fontFamily: 'Monospace',
+        fontWeight: FontWeight.bold,
+      ),
+      decoration: InputDecoration(
+        labelText: label,
+        labelStyle: typo.bodySmall.copyWith(color: palette.textSecondary),
+        suffixText: '円',
+        isDense: true,
+        border: const OutlineInputBorder(),
+      ),
+    );
+  }
+
+  Widget _switchRow(
+    AppThemePalette palette,
+    SohoTypography typo,
+    String label,
+    bool value,
+    ValueChanged<bool> onChanged,
+  ) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(label, style: typo.bodySmall),
+        CupertinoSwitch(
+          value: value,
+          activeTrackColor: palette.primary,
+          onChanged: onChanged,
+        ),
+      ],
+    );
+  }
+
+  Widget _counterRow(
+    AppThemePalette palette,
+    SohoTypography typo,
+    String label,
+    int value,
+    ValueChanged<int> onChanged,
+  ) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Expanded(child: Text(label, style: typo.bodySmall)),
+        Row(
+          children: [
+            IconButton(
+              icon: const Icon(Icons.remove_circle_outline, size: 19),
+              onPressed: value > 0 ? () => onChanged(value - 1) : null,
+            ),
+            Text(
+              '$value人',
+              style: typo.bodyMedium.copyWith(
+                fontWeight: FontWeight.bold,
+                fontFamily: 'Monospace',
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.add_circle_outline, size: 19),
+              onPressed: () => onChanged(value + 1),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+
+================================================================================
+FILE: lib\features\year_end_tax\year_end_tax_home_card.dart
+================================================================================
+// ==========================================
+// FILE: lib/features/year_end_tax/year_end_tax_card.dart (1/3)
+// ==========================================
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
+import '../../core/utils/business_day_helper.dart';
+import '../../core/utils/currency_formatter.dart';
+import '../../core/widgets/cockpit_module_card.dart';
+import '../../core/widgets/soho_responsive_widgets.dart';
+import '../payroll/payroll_provider.dart';
+import '../settings/settings_provider.dart';
+import 'year_end_tax_detail_page.dart';
+import 'year_end_tax_edit_sheet.dart';
+import 'year_end_tax_model.dart';
+import 'year_end_tax_provider.dart';
+
+/// 📑 年末調整 コックピットホームカード (`YearEndTaxHomeCard`)
+class YearEndTaxHomeCard extends ConsumerWidget {
+  const YearEndTaxHomeCard({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
+      context,
+    );
+    if (appSettings.businessMode != BusinessMode.corporate) {
+      return const SizedBox.shrink();
+    }
+    final state = ref.watch(yearEndTaxProvider);
+    final payrollState = ref.watch(payrollProvider);
+
+    final year = state.selectedYear;
+    final myUserId = appSettings.userId;
+    final record = state.records
+        .where(
+          (r) =>
+              !r.isDeleted &&
+              r.yearKey == year.toString() &&
+              r.userId == myUserId,
+        )
+        .firstOrNull;
+
+    final decPayroll = payrollState.findRecord(myUserId, '$year-12');
+
+    final decPayDate =
+        decPayroll?.scheduledPayDate ??
+        BusinessDayHelper.adjustBackward(DateTime(year, 12, 25));
+    final cutoffDate = BusinessDayHelper.subtractBusinessDays(decPayDate, 5);
+    final daysRemaining = cutoffDate.difference(DateTime.now()).inDays;
+
+    final status = record?.workflowStatus ?? YearEndTaxStatus.draft;
+    final isCompleted = status == YearEndTaxStatus.completed;
+    final adj = record?.adjustmentAmount ?? 0.0;
+    final isRefund = adj >= 0;
+    final formattedAdj =
+        '${isRefund ? "+" : ""}${CurrencyFormatter.format(adj)}';
+
+    final canApprove = appSettings.canApproveAndManagePayroll;
+    final pendingApprovalCount = canApprove
+        ? state.records
+              .where(
+                (r) =>
+                    !r.isDeleted &&
+                    r.yearKey == year.toString() &&
+                    r.userId != myUserId &&
+                    r.workflowStatus == YearEndTaxStatus.pendingApproval,
+              )
+              .length
+        : 0;
+
+    final hasPendingTask =
+        (!isCompleted && daysRemaining <= 14) || pendingApprovalCount > 0;
+    final bgAlpha = palette.isLight ? 0.14 : 0.22;
+
+    // ==========================================
+    // FILE: lib/features/year_end_tax/year_end_tax_card.dart (2/3)
+    // ==========================================
+    return CockpitModuleCard(
+      title: '年末調整',
+      summaryLabel: '$year年分 年末調整',
+      mainSummary: formattedAdj,
+      icon: Container(
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          color: isCompleted
+              ? palette.success.withValues(alpha: bgAlpha)
+              : palette.primaryContainer,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Icon(
+          Icons.fact_check_outlined,
+          color: isCompleted ? palette.success : palette.primary,
+          size: 18,
+        ),
+      ),
+      hasPendingTask: hasPendingTask,
+      isCriticalAlert: !isCompleted && daysRemaining < 0,
+      pendingTaskMessage: hasPendingTask
+          ? (pendingApprovalCount > 0
+                ? '従業員の年末調整（$pendingApprovalCount件）が承認待ちです。'
+                : (daysRemaining >= 0
+                      ? '12月給与還流の最終締切（${cutoffDate.month}/${cutoffDate.day}）まであと $daysRemaining日です。'
+                      : '12月給与の締切を超過しました（承認時は翌年1月給与の源泉徴収還付へ反映されます）。'))
+          : null,
+      onDetailTap: () {
+        Navigator.push(
+          context,
+          CupertinoPageRoute(builder: (_) => const YearEndTaxDetailPage()),
+        );
+      },
+      accordionContent: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(
+                  isCompleted
+                      ? '反映先: ${record?.targetMonth.label ?? ""}'
+                      : '12月給与還流締切: ${cutoffDate.month}/${cutoffDate.day}（5営業日前）',
+                  style: typo.bodySmall.copyWith(
+                    color: palette.textPrimary,
+                    fontWeight: FontWeight.bold,
+                    fontFamily: 'Monospace',
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              _buildStatusBadge(status, palette, typo),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: palette.background.withValues(alpha: 0.5),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: palette.border),
+            ),
+            child: Column(
+              children: [
+                SohoKeyValueRow(
+                  palette: palette,
+                  label: '年間支払総額（本社＋前職）',
+                  amount: record?.combinedGrossIncome ?? 0,
+                ),
+                SohoKeyValueRow(
+                  palette: palette,
+                  label: '所得控除額の合計',
+                  amount: record?.totalIncomeDeductions ?? 0,
+                ),
+                SohoKeyValueRow(
+                  palette: palette,
+                  label: '年調年税額（復興税込）',
+                  amount: record?.calculatedAnnualTax ?? 0,
+                ),
+                SohoKeyValueRow(
+                  palette: palette,
+                  label: '既源泉徴収税額合計',
+                  amount: record?.combinedWithheldTax ?? 0,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+
+      // ==========================================
+      // FILE: lib/features/year_end_tax/year_end_tax_card.dart (3/3)
+      // ==========================================
+      alwaysActions: [
+        Expanded(
+          child: ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: palette.primary,
+              foregroundColor: palette.onPrimary,
+              elevation: 2,
+              padding: const EdgeInsets.symmetric(vertical: 11),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            onPressed: () {
+              if (!isCompleted && record != null) {
+                showSohoAdaptiveSheet<void>(
+                  context: context,
+                  palette: palette,
+                  isWide: true,
+                  builder: (_) => YearEndTaxEditSheet(record: record),
+                );
+              } else {
+                Navigator.push(
+                  context,
+                  CupertinoPageRoute(
+                    builder: (_) => const YearEndTaxDetailPage(),
+                  ),
+                );
+              }
+            },
+            icon: Icon(
+              isCompleted
+                  ? Icons.picture_as_pdf_rounded
+                  : Icons.edit_note_rounded,
+              size: 19,
+            ),
+            label: Text(
+              isCompleted ? '源泉徴収票・源泉徴収簿を確認' : '控除申告・証明書を入力',
+              style: typo.bodyMedium.copyWith(
+                color: palette.onPrimary,
+                fontFamily: 'Monospace',
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStatusBadge(
+    YearEndTaxStatus status,
+    AppThemePalette palette,
+    SohoTypography typo,
+  ) {
+    final Color color;
+    switch (status) {
+      case YearEndTaxStatus.completed:
+        color = palette.success;
+      case YearEndTaxStatus.pendingApproval:
+        color = palette.warning;
+      case YearEndTaxStatus.rejected:
+        color = palette.critical;
+      case YearEndTaxStatus.draft:
+        color = palette.textSecondary;
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: palette.isLight ? 0.14 : 0.22),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withValues(alpha: 0.45), width: 0.8),
+      ),
+      child: Text(
+        status.label,
+        style: typo.caption.copyWith(color: color, fontWeight: FontWeight.bold),
+      ),
+    );
+  }
+}
+
+
+================================================================================
+FILE: lib\features\year_end_tax\year_end_tax_model.dart
+================================================================================
+import '../../core/models/base_record.dart';
+import '../../core/utils/record_helper.dart';
+
+/// 📑 年末調整ワークフローステータス
+enum YearEndTaxStatus {
+  draft('draft', '入力中'),
+  pendingApproval('pendingApproval', '入力完了・承認待ち'),
+  rejected('rejected', '差し戻し'),
+  completed('completed', '完了');
+
+  const YearEndTaxStatus(this.code, this.label);
+  final String code;
+  final String label;
+
+  static YearEndTaxStatus fromCode(String? code) {
+    return YearEndTaxStatus.values.firstWhere(
+      (e) => e.code == code,
+      orElse: () => YearEndTaxStatus.draft,
+    );
+  }
+}
+
+/// 📑 年末調整還流先区分
+enum TaxAdjustmentTargetMonth {
+  decemberPayroll('decemberPayroll', '12月給与の源泉徴収還付へ反映'),
+  nextJanuaryPayroll('nextJanuaryPayroll', '翌年1月給与の源泉徴収還付へ反映（締切後・再年調）');
+
+  const TaxAdjustmentTargetMonth(this.code, this.label);
+  final String code;
+  final String label;
+
+  static TaxAdjustmentTargetMonth fromCode(String? code) {
+    return TaxAdjustmentTargetMonth.values.firstWhere(
+      (e) => e.code == code,
+      orElse: () => TaxAdjustmentTargetMonth.decemberPayroll,
+    );
+  }
+}
+
+/// 📑 障害者控除区分（本人・配偶者・扶養親族共通）
+enum DisabilityCategory {
+  none('none', '該当なし', 0.0),
+  general('general', '一般障害者', 270000.0),
+  special('special', '特別障害者', 400000.0),
+  cohabitingSpecial('cohabitingSpecial', '同居特別障害者', 750000.0);
+
+  const DisabilityCategory(this.code, this.label, this.deductionAmount);
+  final String code;
+  final String label;
+  final double deductionAmount;
+
+  static DisabilityCategory fromCode(String? code) {
+    return DisabilityCategory.values.firstWhere(
+      (e) => e.code == code,
+      orElse: () => DisabilityCategory.none,
+    );
+  }
+}
+
+/// 📑 住宅借入金等特別控除区分
+enum HousingLoanCategory {
+  general('general', '一般住宅（住）'),
+  certified('certified', '認定長期優良・低炭素住宅（認）'),
+  zehOrEnergySaving('zehOrEnergySaving', 'ZEH水準・省エネ基準適合住宅'),
+  renovation('renovation', '特定増改築等（増）');
+
+  const HousingLoanCategory(this.code, this.label);
+  final String code;
+  final String label;
+
+  static HousingLoanCategory fromCode(String? code) {
+    return HousingLoanCategory.values.firstWhere(
+      (e) => e.code == code,
+      orElse: () => HousingLoanCategory.general,
+    );
+  }
+}
+
+/// 📑 年末調整明細モデル (YearEndTaxRecord - BaseRecord V3 準拠・源泉徴収簿全項目対応)
+class YearEndTaxRecord implements BaseRecord {
+  @override
+  final String id;
+  @override
+  final String displayCode;
+  @override
+  final String tenantId;
+  @override
+  final String userId;
+  @override
+  final ApprovalStatus status;
+  @override
+  final String createdBy;
+  @override
+  final String updatedBy;
+  @override
+  final DateTime createdAt;
+  @override
+  final DateTime updatedAt;
+  @override
+  final int version;
+  @override
+  final bool isDeleted;
+
+  final String employeeName;
+  final String yearKey;
+  final YearEndTaxStatus workflowStatus;
+  final String? rejectionReason;
+
+  // 給与実績集計（本社分 + 前職分）
+  final double totalGrossIncome;
+  final double totalSocialInsurance;
+  final double totalWithheldTax;
+  final double previousJobGrossIncome;
+  final double previousJobSocialInsurance;
+  final double previousJobWithheldTax;
+  final String? previousJobPayerName;
+  final DateTime? previousJobRetirementDate;
+
+  // ① 本人属性（人的控除）・配偶者・扶養親族・特定親族区分
+  final double otherIncomeEstimate;
+  final DisabilityCategory selfDisability;
+  final bool isSingleParent;
+  final bool isWidow;
+  final bool isWorkingStudent;
+
+  final bool hasSpouse;
+  final double spouseEstimatedIncome;
+  final bool isElderlySpouse;
+  final DisabilityCategory spouseDisability;
+
+  final int generalDependentsCount;
+  final int specificDependentsCount;
+  final int cohabitingElderlyDependentsCount;
+  final int otherElderlyDependentsCount;
+  final int under16DependentsCount;
+  final int specialRelativeCount;
+  final double specialRelativeTotalIncome;
+  final int generalDisabledDependentsCount;
+  final int specialDisabledDependentsCount;
+  final int cohabitingSpecialDisabledDependentsCount;
+
+  // ② 控除証明書画像/PDF ID & 証明書ベースの支払金額入力フィールド
+  final List<String> certificateImageIds;
+  final double otherSocialInsurancePaid;
+  final double idecoPaid;
+  final double generalLifeInsurancePaid;
+  final double oldGeneralLifeInsurancePaid;
+  final double medicalCareInsurancePaid;
+  final double pensionInsurancePaid;
+  final double oldPensionInsurancePaid;
+  final double earthquakeInsurancePaid;
+  final double oldLongTermDamageInsurancePaid;
+  final HousingLoanCategory housingLoanCategory;
+  final DateTime? housingLoanMoveInDate;
+  final double housingLoanYearEndBalance;
+  final double housingLoanDeductionLimit;
+
+  // ③ 税制パラメータテーブル＆計算式により自動確定された各種控除額
+  final String appliedTaxRuleVersion;
+  final double afterEmploymentIncomeDeduction;
+  final double basicDeduction;
+  final double socialInsuranceTotalDeduction;
+  final double lifeInsuranceDeduction;
+  final double earthquakeInsuranceDeduction;
+  final double spouseDeduction;
+  final double dependentDeduction;
+  final double personalAttributeDeduction;
+  final double housingLoanTaxCredit;
+
+  // ④ 算出税額・承認完了・給与源泉徴収還付への反映
+  final double taxableIncome;
+  final double calculatedAnnualTax;
+  final double adjustmentAmount;
+  final double alreadyReflectedAmount;
+  final TaxAdjustmentTargetMonth targetMonth;
+  final String? approvedByUserId;
+  final DateTime? approvedAt;
+  final String? memo;
+  YearEndTaxRecord({
+    String? id,
+    String? displayCode,
+    this.tenantId = 'default-tenant',
+    this.userId = 'owner',
+    this.status = ApprovalStatus.draft,
+    this.createdBy = 'owner',
+    this.updatedBy = 'owner',
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    this.version = 1,
+    this.isDeleted = false,
+    this.employeeName = '',
+    required this.yearKey,
+    this.workflowStatus = YearEndTaxStatus.draft,
+    this.rejectionReason,
+    this.totalGrossIncome = 0.0,
+    this.totalSocialInsurance = 0.0,
+    this.totalWithheldTax = 0.0,
+    this.previousJobGrossIncome = 0.0,
+    this.previousJobSocialInsurance = 0.0,
+    this.previousJobWithheldTax = 0.0,
+    this.previousJobPayerName,
+    this.previousJobRetirementDate,
+    this.otherIncomeEstimate = 0.0,
+    this.selfDisability = DisabilityCategory.none,
+    this.isSingleParent = false,
+    this.isWidow = false,
+    this.isWorkingStudent = false,
+    this.hasSpouse = false,
+    this.spouseEstimatedIncome = 0.0,
+    this.isElderlySpouse = false,
+    this.spouseDisability = DisabilityCategory.none,
+    this.generalDependentsCount = 0,
+    this.specificDependentsCount = 0,
+    this.cohabitingElderlyDependentsCount = 0,
+    this.otherElderlyDependentsCount = 0,
+    this.under16DependentsCount = 0,
+    this.specialRelativeCount = 0,
+    this.specialRelativeTotalIncome = 0.0,
+    this.generalDisabledDependentsCount = 0,
+    this.specialDisabledDependentsCount = 0,
+    this.cohabitingSpecialDisabledDependentsCount = 0,
+    List<String>? certificateImageIds,
+    this.otherSocialInsurancePaid = 0.0,
+    this.idecoPaid = 0.0,
+    this.generalLifeInsurancePaid = 0.0,
+    this.oldGeneralLifeInsurancePaid = 0.0,
+    this.medicalCareInsurancePaid = 0.0,
+    this.pensionInsurancePaid = 0.0,
+    this.oldPensionInsurancePaid = 0.0,
+    this.earthquakeInsurancePaid = 0.0,
+    this.oldLongTermDamageInsurancePaid = 0.0,
+    this.housingLoanCategory = HousingLoanCategory.general,
+    this.housingLoanMoveInDate,
+    this.housingLoanYearEndBalance = 0.0,
+    this.housingLoanDeductionLimit = 0.0,
+    this.appliedTaxRuleVersion = '2026.1',
+    this.afterEmploymentIncomeDeduction = 0.0,
+    this.basicDeduction = 0.0,
+    this.socialInsuranceTotalDeduction = 0.0,
+    this.lifeInsuranceDeduction = 0.0,
+    this.earthquakeInsuranceDeduction = 0.0,
+    this.spouseDeduction = 0.0,
+    this.dependentDeduction = 0.0,
+    this.personalAttributeDeduction = 0.0,
+    this.housingLoanTaxCredit = 0.0,
+    this.taxableIncome = 0.0,
+    this.calculatedAnnualTax = 0.0,
+    this.adjustmentAmount = 0.0,
+    this.alreadyReflectedAmount = 0.0,
+    this.targetMonth = TaxAdjustmentTargetMonth.decemberPayroll,
+    this.approvedByUserId,
+    this.approvedAt,
+    this.memo,
+  }) : id = id ?? RecordHelper.generateRecordId('YET'),
+       displayCode =
+           displayCode ??
+           RecordHelper.generateYearlyDisplayCode(
+             prefix: 'YET-',
+             year: int.tryParse(yearKey) ?? DateTime.now().year,
+           ),
+
+       createdAt = createdAt ?? DateTime.now(),
+       updatedAt = updatedAt ?? DateTime.now(),
+       certificateImageIds = certificateImageIds ?? [];
+
+  double get combinedGrossIncome => totalGrossIncome + previousJobGrossIncome;
+  double get combinedWithheldTax => totalWithheldTax + previousJobWithheldTax;
+
+  double get totalIncomeDeductions =>
+      basicDeduction +
+      socialInsuranceTotalDeduction +
+      lifeInsuranceDeduction +
+      earthquakeInsuranceDeduction +
+      spouseDeduction +
+      dependentDeduction +
+      personalAttributeDeduction;
+
+  bool get isCompleted => workflowStatus == YearEndTaxStatus.completed;
+  double get pendingReflectionDelta =>
+      adjustmentAmount - alreadyReflectedAmount;
+
+  int get calculatedTaxDependentsCount {
+    int count = 0;
+    if (hasSpouse && spouseEstimatedIncome <= 580000) {
+      count += 1;
+      if (spouseDisability != DisabilityCategory.none) count += 1;
+    }
+    count +=
+        generalDependentsCount +
+        specificDependentsCount +
+        cohabitingElderlyDependentsCount +
+        otherElderlyDependentsCount +
+        specialRelativeCount +
+        generalDisabledDependentsCount +
+        specialDisabledDependentsCount +
+        cohabitingSpecialDisabledDependentsCount;
+    if (selfDisability != DisabilityCategory.none) count += 1;
+    if (isSingleParent || isWidow || isWorkingStudent) count += 1;
+    return count;
+  }
+
+  YearEndTaxRecord copyWith({
+    String? id,
+    String? displayCode,
+    String? tenantId,
+    String? userId,
+    ApprovalStatus? status,
+    String? createdBy,
+    String? updatedBy,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    int? version,
+    bool? isDeleted,
+    String? employeeName,
+    String? yearKey,
+    YearEndTaxStatus? workflowStatus,
+    String? rejectionReason,
+    bool clearRejectionReason = false,
+    double? totalGrossIncome,
+    double? totalSocialInsurance,
+    double? totalWithheldTax,
+    double? previousJobGrossIncome,
+    double? previousJobSocialInsurance,
+    double? previousJobWithheldTax,
+    String? previousJobPayerName,
+    DateTime? previousJobRetirementDate,
+    bool clearPreviousJobRetirementDate = false,
+    double? otherIncomeEstimate,
+    DisabilityCategory? selfDisability,
+    bool? isSingleParent,
+    bool? isWidow,
+    bool? isWorkingStudent,
+    bool? hasSpouse,
+    double? spouseEstimatedIncome,
+    bool? isElderlySpouse,
+    DisabilityCategory? spouseDisability,
+    int? generalDependentsCount,
+    int? specificDependentsCount,
+    int? cohabitingElderlyDependentsCount,
+    int? otherElderlyDependentsCount,
+    int? under16DependentsCount,
+    int? specialRelativeCount,
+    double? specialRelativeTotalIncome,
+    int? generalDisabledDependentsCount,
+    int? specialDisabledDependentsCount,
+    int? cohabitingSpecialDisabledDependentsCount,
+    List<String>? certificateImageIds,
+    double? otherSocialInsurancePaid,
+    double? idecoPaid,
+    double? generalLifeInsurancePaid,
+    double? oldGeneralLifeInsurancePaid,
+    double? medicalCareInsurancePaid,
+    double? pensionInsurancePaid,
+    double? oldPensionInsurancePaid,
+    double? earthquakeInsurancePaid,
+    double? oldLongTermDamageInsurancePaid,
+    HousingLoanCategory? housingLoanCategory,
+    DateTime? housingLoanMoveInDate,
+    bool clearHousingLoanMoveInDate = false,
+    double? housingLoanYearEndBalance,
+    double? housingLoanDeductionLimit,
+    String? appliedTaxRuleVersion,
+    double? afterEmploymentIncomeDeduction,
+    double? basicDeduction,
+    double? socialInsuranceTotalDeduction,
+    double? lifeInsuranceDeduction,
+    double? earthquakeInsuranceDeduction,
+    double? spouseDeduction,
+    double? dependentDeduction,
+    double? personalAttributeDeduction,
+    double? housingLoanTaxCredit,
+    double? taxableIncome,
+    double? calculatedAnnualTax,
+    double? adjustmentAmount,
+    double? alreadyReflectedAmount,
+    TaxAdjustmentTargetMonth? targetMonth,
+    String? approvedByUserId,
+    bool clearApprovedBy = false,
+    DateTime? approvedAt,
+    bool clearApprovedAt = false,
+    String? memo,
+  }) {
+    return YearEndTaxRecord(
+      id: id ?? this.id,
+      displayCode: displayCode ?? this.displayCode,
+      tenantId: tenantId ?? this.tenantId,
+      userId: userId ?? this.userId,
+      status: status ?? this.status,
+      createdBy: createdBy ?? this.createdBy,
+      updatedBy: updatedBy ?? this.updatedBy,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      version: version ?? this.version,
+      isDeleted: isDeleted ?? this.isDeleted,
+      employeeName: employeeName ?? this.employeeName,
+      yearKey: yearKey ?? this.yearKey,
+      workflowStatus: workflowStatus ?? this.workflowStatus,
+      rejectionReason: clearRejectionReason
+          ? null
+          : (rejectionReason ?? this.rejectionReason),
+      totalGrossIncome: totalGrossIncome ?? this.totalGrossIncome,
+      totalSocialInsurance: totalSocialInsurance ?? this.totalSocialInsurance,
+      totalWithheldTax: totalWithheldTax ?? this.totalWithheldTax,
+      previousJobGrossIncome:
+          previousJobGrossIncome ?? this.previousJobGrossIncome,
+      previousJobSocialInsurance:
+          previousJobSocialInsurance ?? this.previousJobSocialInsurance,
+      previousJobWithheldTax:
+          previousJobWithheldTax ?? this.previousJobWithheldTax,
+      previousJobPayerName: previousJobPayerName ?? this.previousJobPayerName,
+      previousJobRetirementDate: clearPreviousJobRetirementDate
+          ? null
+          : (previousJobRetirementDate ?? this.previousJobRetirementDate),
+      otherIncomeEstimate: otherIncomeEstimate ?? this.otherIncomeEstimate,
+      selfDisability: selfDisability ?? this.selfDisability,
+      isSingleParent: isSingleParent ?? this.isSingleParent,
+      isWidow: isWidow ?? this.isWidow,
+      isWorkingStudent: isWorkingStudent ?? this.isWorkingStudent,
+      hasSpouse: hasSpouse ?? this.hasSpouse,
+      spouseEstimatedIncome:
+          spouseEstimatedIncome ?? this.spouseEstimatedIncome,
+      isElderlySpouse: isElderlySpouse ?? this.isElderlySpouse,
+      spouseDisability: spouseDisability ?? this.spouseDisability,
+      generalDependentsCount:
+          generalDependentsCount ?? this.generalDependentsCount,
+      specificDependentsCount:
+          specificDependentsCount ?? this.specificDependentsCount,
+      cohabitingElderlyDependentsCount:
+          cohabitingElderlyDependentsCount ??
+          this.cohabitingElderlyDependentsCount,
+      otherElderlyDependentsCount:
+          otherElderlyDependentsCount ?? this.otherElderlyDependentsCount,
+      under16DependentsCount:
+          under16DependentsCount ?? this.under16DependentsCount,
+      specialRelativeCount: specialRelativeCount ?? this.specialRelativeCount,
+      specialRelativeTotalIncome:
+          specialRelativeTotalIncome ?? this.specialRelativeTotalIncome,
+      generalDisabledDependentsCount:
+          generalDisabledDependentsCount ?? this.generalDisabledDependentsCount,
+      specialDisabledDependentsCount:
+          specialDisabledDependentsCount ?? this.specialDisabledDependentsCount,
+      cohabitingSpecialDisabledDependentsCount:
+          cohabitingSpecialDisabledDependentsCount ??
+          this.cohabitingSpecialDisabledDependentsCount,
+      certificateImageIds:
+          certificateImageIds ?? List<String>.from(this.certificateImageIds),
+      otherSocialInsurancePaid:
+          otherSocialInsurancePaid ?? this.otherSocialInsurancePaid,
+      idecoPaid: idecoPaid ?? this.idecoPaid,
+      generalLifeInsurancePaid:
+          generalLifeInsurancePaid ?? this.generalLifeInsurancePaid,
+      oldGeneralLifeInsurancePaid:
+          oldGeneralLifeInsurancePaid ?? this.oldGeneralLifeInsurancePaid,
+      medicalCareInsurancePaid:
+          medicalCareInsurancePaid ?? this.medicalCareInsurancePaid,
+      pensionInsurancePaid: pensionInsurancePaid ?? this.pensionInsurancePaid,
+      oldPensionInsurancePaid:
+          oldPensionInsurancePaid ?? this.oldPensionInsurancePaid,
+      earthquakeInsurancePaid:
+          earthquakeInsurancePaid ?? this.earthquakeInsurancePaid,
+      oldLongTermDamageInsurancePaid:
+          oldLongTermDamageInsurancePaid ?? this.oldLongTermDamageInsurancePaid,
+      housingLoanCategory: housingLoanCategory ?? this.housingLoanCategory,
+      housingLoanMoveInDate: clearHousingLoanMoveInDate
+          ? null
+          : (housingLoanMoveInDate ?? this.housingLoanMoveInDate),
+      housingLoanYearEndBalance:
+          housingLoanYearEndBalance ?? this.housingLoanYearEndBalance,
+      housingLoanDeductionLimit:
+          housingLoanDeductionLimit ?? this.housingLoanDeductionLimit,
+      appliedTaxRuleVersion:
+          appliedTaxRuleVersion ?? this.appliedTaxRuleVersion,
+      afterEmploymentIncomeDeduction:
+          afterEmploymentIncomeDeduction ?? this.afterEmploymentIncomeDeduction,
+      basicDeduction: basicDeduction ?? this.basicDeduction,
+      socialInsuranceTotalDeduction:
+          socialInsuranceTotalDeduction ?? this.socialInsuranceTotalDeduction,
+      lifeInsuranceDeduction:
+          lifeInsuranceDeduction ?? this.lifeInsuranceDeduction,
+      earthquakeInsuranceDeduction:
+          earthquakeInsuranceDeduction ?? this.earthquakeInsuranceDeduction,
+      spouseDeduction: spouseDeduction ?? this.spouseDeduction,
+      dependentDeduction: dependentDeduction ?? this.dependentDeduction,
+      personalAttributeDeduction:
+          personalAttributeDeduction ?? this.personalAttributeDeduction,
+      housingLoanTaxCredit: housingLoanTaxCredit ?? this.housingLoanTaxCredit,
+      taxableIncome: taxableIncome ?? this.taxableIncome,
+      calculatedAnnualTax: calculatedAnnualTax ?? this.calculatedAnnualTax,
+      adjustmentAmount: adjustmentAmount ?? this.adjustmentAmount,
+      alreadyReflectedAmount:
+          alreadyReflectedAmount ?? this.alreadyReflectedAmount,
+      targetMonth: targetMonth ?? this.targetMonth,
+      approvedByUserId: clearApprovedBy
+          ? null
+          : (approvedByUserId ?? this.approvedByUserId),
+      approvedAt: clearApprovedAt ? null : (approvedAt ?? this.approvedAt),
+      memo: memo ?? this.memo,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'displayCode': displayCode,
+      'tenantId': tenantId,
+      'userId': userId,
+      'status': status.code,
+      'createdBy': createdBy,
+      'updatedBy': updatedBy,
+      'createdAt': createdAt.toIso8601String(),
+      'updatedAt': updatedAt.toIso8601String(),
+      'version': version,
+      'isDeleted': isDeleted,
+      'employeeName': employeeName,
+      'yearKey': yearKey,
+      'workflowStatus': workflowStatus.code,
+      'rejectionReason': rejectionReason,
+      'totalGrossIncome': totalGrossIncome,
+      'totalSocialInsurance': totalSocialInsurance,
+      'totalWithheldTax': totalWithheldTax,
+      'previousJobGrossIncome': previousJobGrossIncome,
+      'previousJobSocialInsurance': previousJobSocialInsurance,
+      'previousJobWithheldTax': previousJobWithheldTax,
+      'previousJobPayerName': previousJobPayerName,
+      'previousJobRetirementDate': previousJobRetirementDate?.toIso8601String(),
+      'otherIncomeEstimate': otherIncomeEstimate,
+      'selfDisability': selfDisability.code,
+      'isSingleParent': isSingleParent,
+      'isWidow': isWidow,
+      'isWorkingStudent': isWorkingStudent,
+      'hasSpouse': hasSpouse,
+      'spouseEstimatedIncome': spouseEstimatedIncome,
+      'isElderlySpouse': isElderlySpouse,
+      'spouseDisability': spouseDisability.code,
+      'generalDependentsCount': generalDependentsCount,
+      'specificDependentsCount': specificDependentsCount,
+      'cohabitingElderlyDependentsCount': cohabitingElderlyDependentsCount,
+      'otherElderlyDependentsCount': otherElderlyDependentsCount,
+      'under16DependentsCount': under16DependentsCount,
+      'specialRelativeCount': specialRelativeCount,
+      'specialRelativeTotalIncome': specialRelativeTotalIncome,
+      'generalDisabledDependentsCount': generalDisabledDependentsCount,
+      'specialDisabledDependentsCount': specialDisabledDependentsCount,
+      'cohabitingSpecialDisabledDependentsCount':
+          cohabitingSpecialDisabledDependentsCount,
+      'certificateImageIds': certificateImageIds,
+      'otherSocialInsurancePaid': otherSocialInsurancePaid,
+      'idecoPaid': idecoPaid,
+      'generalLifeInsurancePaid': generalLifeInsurancePaid,
+      'oldGeneralLifeInsurancePaid': oldGeneralLifeInsurancePaid,
+      'medicalCareInsurancePaid': medicalCareInsurancePaid,
+      'pensionInsurancePaid': pensionInsurancePaid,
+      'oldPensionInsurancePaid': oldPensionInsurancePaid,
+      'earthquakeInsurancePaid': earthquakeInsurancePaid,
+      'oldLongTermDamageInsurancePaid': oldLongTermDamageInsurancePaid,
+      'housingLoanCategory': housingLoanCategory.code,
+      'housingLoanMoveInDate': housingLoanMoveInDate?.toIso8601String(),
+      'housingLoanYearEndBalance': housingLoanYearEndBalance,
+      'housingLoanDeductionLimit': housingLoanDeductionLimit,
+      'appliedTaxRuleVersion': appliedTaxRuleVersion,
+      'afterEmploymentIncomeDeduction': afterEmploymentIncomeDeduction,
+      'basicDeduction': basicDeduction,
+      'socialInsuranceTotalDeduction': socialInsuranceTotalDeduction,
+      'lifeInsuranceDeduction': lifeInsuranceDeduction,
+      'earthquakeInsuranceDeduction': earthquakeInsuranceDeduction,
+      'spouseDeduction': spouseDeduction,
+      'dependentDeduction': dependentDeduction,
+      'personalAttributeDeduction': personalAttributeDeduction,
+      'housingLoanTaxCredit': housingLoanTaxCredit,
+      'taxableIncome': taxableIncome,
+      'calculatedAnnualTax': calculatedAnnualTax,
+      'adjustmentAmount': adjustmentAmount,
+      'alreadyReflectedAmount': alreadyReflectedAmount,
+      'targetMonth': targetMonth.code,
+      'approvedByUserId': approvedByUserId,
+      'approvedAt': approvedAt?.toIso8601String(),
+      'memo': memo,
+    };
+  }
+
+  factory YearEndTaxRecord.fromJson(Map<String, dynamic> json) {
+    return YearEndTaxRecord(
+      id: json['id'] as String?,
+      displayCode: json['displayCode'] as String?,
+      tenantId: json['tenantId'] as String? ?? 'default-tenant',
+      userId: json['userId'] as String? ?? 'owner',
+      status: ApprovalStatus.fromCode(json['status'] as String?),
+      createdBy: json['createdBy'] as String? ?? 'owner',
+      updatedBy: json['updatedBy'] as String? ?? 'owner',
+      createdAt: json['createdAt'] != null
+          ? DateTime.tryParse(json['createdAt'] as String)
+          : null,
+      updatedAt: json['updatedAt'] != null
+          ? DateTime.tryParse(json['updatedAt'] as String)
+          : null,
+      version: (json['version'] as num?)?.toInt() ?? 1,
+      isDeleted: json['isDeleted'] as bool? ?? false,
+      employeeName: json['employeeName'] as String? ?? '',
+      yearKey: json['yearKey'] as String? ?? DateTime.now().year.toString(),
+      workflowStatus: YearEndTaxStatus.fromCode(
+        json['workflowStatus'] as String?,
+      ),
+      rejectionReason: json['rejectionReason'] as String?,
+      totalGrossIncome: (json['totalGrossIncome'] as num?)?.toDouble() ?? 0.0,
+      totalSocialInsurance:
+          (json['totalSocialInsurance'] as num?)?.toDouble() ?? 0.0,
+      totalWithheldTax: (json['totalWithheldTax'] as num?)?.toDouble() ?? 0.0,
+      previousJobGrossIncome:
+          (json['previousJobGrossIncome'] as num?)?.toDouble() ?? 0.0,
+      previousJobSocialInsurance:
+          (json['previousJobSocialInsurance'] as num?)?.toDouble() ?? 0.0,
+      previousJobWithheldTax:
+          (json['previousJobWithheldTax'] as num?)?.toDouble() ?? 0.0,
+      previousJobPayerName: json['previousJobPayerName'] as String?,
+      previousJobRetirementDate: json['previousJobRetirementDate'] != null
+          ? DateTime.tryParse(json['previousJobRetirementDate'] as String)
+          : null,
+      otherIncomeEstimate:
+          (json['otherIncomeEstimate'] as num?)?.toDouble() ?? 0.0,
+      selfDisability: DisabilityCategory.fromCode(
+        json['selfDisability'] as String?,
+      ),
+      isSingleParent: json['isSingleParent'] as bool? ?? false,
+      isWidow: json['isWidow'] as bool? ?? false,
+      isWorkingStudent: json['isWorkingStudent'] as bool? ?? false,
+      hasSpouse: json['hasSpouse'] as bool? ?? false,
+      spouseEstimatedIncome:
+          (json['spouseEstimatedIncome'] as num?)?.toDouble() ?? 0.0,
+      isElderlySpouse: json['isElderlySpouse'] as bool? ?? false,
+      spouseDisability: DisabilityCategory.fromCode(
+        json['spouseDisability'] as String?,
+      ),
+      generalDependentsCount:
+          (json['generalDependentsCount'] as num?)?.toInt() ?? 0,
+      specificDependentsCount:
+          (json['specificDependentsCount'] as num?)?.toInt() ?? 0,
+      cohabitingElderlyDependentsCount:
+          (json['cohabitingElderlyDependentsCount'] as num?)?.toInt() ?? 0,
+      otherElderlyDependentsCount:
+          (json['otherElderlyDependentsCount'] as num?)?.toInt() ?? 0,
+      under16DependentsCount:
+          (json['under16DependentsCount'] as num?)?.toInt() ?? 0,
+      specialRelativeCount:
+          (json['specialRelativeCount'] as num?)?.toInt() ?? 0,
+      specialRelativeTotalIncome:
+          (json['specialRelativeTotalIncome'] as num?)?.toDouble() ?? 0.0,
+      generalDisabledDependentsCount:
+          (json['generalDisabledDependentsCount'] as num?)?.toInt() ?? 0,
+      specialDisabledDependentsCount:
+          (json['specialDisabledDependentsCount'] as num?)?.toInt() ?? 0,
+      cohabitingSpecialDisabledDependentsCount:
+          (json['cohabitingSpecialDisabledDependentsCount'] as num?)?.toInt() ??
+          0,
+      certificateImageIds:
+          (json['certificateImageIds'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          [],
+      otherSocialInsurancePaid:
+          (json['otherSocialInsurancePaid'] as num?)?.toDouble() ?? 0.0,
+      idecoPaid: (json['idecoPaid'] as num?)?.toDouble() ?? 0.0,
+      generalLifeInsurancePaid:
+          (json['generalLifeInsurancePaid'] as num?)?.toDouble() ?? 0.0,
+      oldGeneralLifeInsurancePaid:
+          (json['oldGeneralLifeInsurancePaid'] as num?)?.toDouble() ?? 0.0,
+      medicalCareInsurancePaid:
+          (json['medicalCareInsurancePaid'] as num?)?.toDouble() ?? 0.0,
+      pensionInsurancePaid:
+          (json['pensionInsurancePaid'] as num?)?.toDouble() ?? 0.0,
+      oldPensionInsurancePaid:
+          (json['oldPensionInsurancePaid'] as num?)?.toDouble() ?? 0.0,
+      earthquakeInsurancePaid:
+          (json['earthquakeInsurancePaid'] as num?)?.toDouble() ?? 0.0,
+      oldLongTermDamageInsurancePaid:
+          (json['oldLongTermDamageInsurancePaid'] as num?)?.toDouble() ?? 0.0,
+      housingLoanCategory: HousingLoanCategory.fromCode(
+        json['housingLoanCategory'] as String?,
+      ),
+      housingLoanMoveInDate: json['housingLoanMoveInDate'] != null
+          ? DateTime.tryParse(json['housingLoanMoveInDate'] as String)
+          : null,
+      housingLoanYearEndBalance:
+          (json['housingLoanYearEndBalance'] as num?)?.toDouble() ?? 0.0,
+      housingLoanDeductionLimit:
+          (json['housingLoanDeductionLimit'] as num?)?.toDouble() ?? 0.0,
+      appliedTaxRuleVersion:
+          json['appliedTaxRuleVersion'] as String? ?? '2026.1',
+      afterEmploymentIncomeDeduction:
+          (json['afterEmploymentIncomeDeduction'] as num?)?.toDouble() ?? 0.0,
+      basicDeduction: (json['basicDeduction'] as num?)?.toDouble() ?? 0.0,
+      socialInsuranceTotalDeduction:
+          (json['socialInsuranceTotalDeduction'] as num?)?.toDouble() ?? 0.0,
+      lifeInsuranceDeduction:
+          (json['lifeInsuranceDeduction'] as num?)?.toDouble() ?? 0.0,
+      earthquakeInsuranceDeduction:
+          (json['earthquakeInsuranceDeduction'] as num?)?.toDouble() ?? 0.0,
+      spouseDeduction: (json['spouseDeduction'] as num?)?.toDouble() ?? 0.0,
+      dependentDeduction:
+          (json['dependentDeduction'] as num?)?.toDouble() ?? 0.0,
+      personalAttributeDeduction:
+          (json['personalAttributeDeduction'] as num?)?.toDouble() ?? 0.0,
+      housingLoanTaxCredit:
+          (json['housingLoanTaxCredit'] as num?)?.toDouble() ?? 0.0,
+      taxableIncome: (json['taxableIncome'] as num?)?.toDouble() ?? 0.0,
+      calculatedAnnualTax:
+          (json['calculatedAnnualTax'] as num?)?.toDouble() ?? 0.0,
+      adjustmentAmount: (json['adjustmentAmount'] as num?)?.toDouble() ?? 0.0,
+      alreadyReflectedAmount:
+          (json['alreadyReflectedAmount'] as num?)?.toDouble() ?? 0.0,
+      targetMonth: TaxAdjustmentTargetMonth.fromCode(
+        json['targetMonth'] as String?,
+      ),
+      approvedByUserId: json['approvedByUserId'] as String?,
+      approvedAt: json['approvedAt'] != null
+          ? DateTime.tryParse(json['approvedAt'] as String)
+          : null,
+      memo: json['memo'] as String?,
+    );
+  }
+}
+
+
+================================================================================
+FILE: lib\features\year_end_tax\year_end_tax_module.dart
+================================================================================
+import 'package:flutter/material.dart';
+
+import '../../core/constants/module_type.dart';
+import '../../core/module/soho_module.dart';
+import '../settings/settings_provider.dart';
+import 'year_end_tax_detail_page.dart';
+import 'year_end_tax_home_card.dart';
+import 'year_end_tax_settings_section.dart';
+
+class YearEndTaxModule extends SohoModule {
+  YearEndTaxModule();
+
+  @override
+  ModuleType get type => ModuleType.yearEndTax;
+
+  @override
+  Widget buildDashboardCard(BuildContext context) {
+    return const YearEndTaxHomeCard();
+  }
+
+  @override
+  void openDetailPage(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const YearEndTaxDetailPage()),
+    );
+  }
+
+  @override
+  Widget? buildSettingsSection(BuildContext context) {
+    return const YearEndTaxSettingsSection();
+  }
+
+  @override
+  List<NotificationRuleDescriptor> getNotificationRules(AppSettings settings) {
+    if (settings.isMember) return const [];
+    return type.defaultNotificationDescriptors;
+  }
+}
+
+
+================================================================================
+FILE: lib\features\year_end_tax\year_end_tax_provider.dart
+================================================================================
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/models/base_record.dart';
+import '../../core/services/notification_service.dart';
+import '../../core/utils/soho_domain_guard.dart';
+import '../../core/utils/business_day_helper.dart';
+import '../accounting/accounting_provider.dart';
+import '../payroll/payroll_model.dart';
+import '../payroll/payroll_provider.dart';
+import '../settings/settings_provider.dart';
+import 'year_end_tax_calculator.dart';
+import 'year_end_tax_model.dart';
+import 'year_end_tax_repository.dart';
+
+class YearEndTaxState {
+  final List<YearEndTaxRecord> records;
+  final int selectedYear;
+  final String selectedUserId;
+
+  const YearEndTaxState({
+    required this.records,
+    required this.selectedYear,
+    required this.selectedUserId,
+  });
+
+  YearEndTaxRecord? get activeRecord {
+    final key = selectedYear.toString();
+    for (final r in records) {
+      if (!r.isDeleted && r.yearKey == key && r.userId == selectedUserId) {
+        return r;
+      }
+    }
+    return null;
+  }
+
+  YearEndTaxState copyWith({
+    List<YearEndTaxRecord>? records,
+    int? selectedYear,
+    String? selectedUserId,
+  }) {
+    return YearEndTaxState(
+      records: records ?? this.records,
+      selectedYear: selectedYear ?? this.selectedYear,
+      selectedUserId: selectedUserId ?? this.selectedUserId,
+    );
+  }
+}
+
+class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
+  final YearEndTaxRepository _repo;
+  final Ref _ref;
+
+  YearEndTaxNotifier(this._repo, this._ref)
+    : super(
+        YearEndTaxState(
+          records: const [],
+          selectedYear: DateTime.now().year,
+          selectedUserId: _ref.read(settingsProvider).userId,
+        ),
+      ) {
+    _initLoad();
+  }
+
+  Future<void> _initLoad() async {
+    final loaded = await _repo.loadAllRecords();
+    final currentUserId = _ref.read(settingsProvider).userId;
+    state = state.copyWith(
+      records: loaded,
+      selectedUserId: currentUserId.isNotEmpty
+          ? currentUserId
+          : state.selectedUserId,
+    );
+    await syncCurrentYearWithPayroll();
+  }
+
+  void selectYear(int year) {
+    state = state.copyWith(selectedYear: year);
+    syncCurrentYearWithPayroll();
+  }
+
+  void selectUser(String userId) {
+    if (userId.isEmpty) return;
+    state = state.copyWith(selectedUserId: userId);
+    syncCurrentYearWithPayroll();
+  }
+
+  /// 該当年の給与・賞与実績（vault_payroll）と設定（AppSettings）を自動集計・再計算
+  /// - 自動ロード/閲覧時（isUserTriggered == false）は `updatedAt` を進めない
+  /// - ユーザーが手動同期ボタンを押した時（isUserTriggered == true）のみ `updatedAt = DateTime.now()` を更新
+  Future<void> syncCurrentYearWithPayroll({
+    bool isUserTriggered = false,
+  }) async {
+    final year = state.selectedYear;
+    final settings = _ref.read(settingsProvider);
+
+    // 一般メンバー権限の場合は常に自分自身のユーザーIDに強制固定
+    final effectiveUserId = settings.canApproveAndManagePayroll
+        ? state.selectedUserId
+        : settings.userId;
+    if (effectiveUserId != state.selectedUserId) {
+      state = state.copyWith(selectedUserId: effectiveUserId);
+    }
+
+    final yearKey = year.toString();
+    final payrollState = _ref.read(payrollProvider);
+    final payrollRecords = List<PayrollRecord>.from(payrollState.records);
+
+    final yearlyPayrolls = _getYearlyPayrolls(
+      year,
+      effectiveUserId,
+      payrollRecords,
+    );
+
+    final grossSum = yearlyPayrolls.fold<double>(0.0, (s, p) => s + p.grossPay);
+    final socialSum = yearlyPayrolls.fold<double>(
+      0.0,
+      (s, p) => s + p.totalSocialInsurance,
+    );
+    final taxSum = yearlyPayrolls.fold<double>(0.0, (s, p) => s + p.incomeTax);
+    final existing = state.activeRecord;
+    if (existing != null && existing.isCompleted) {
+      return;
+    }
+
+    final targetMember = settings.members
+        .where((m) => m.userId == effectiveUserId)
+        .firstOrNull;
+    final resolvedEmployeeName =
+        (targetMember != null && targetMember.displayName.isNotEmpty)
+        ? targetMember.displayName
+        : (effectiveUserId == settings.userId ? settings.employeeName : '');
+    final resolvedDependentsCount =
+        targetMember?.dependentsCount ??
+        (effectiveUserId == settings.userId ? settings.dependentsCount : 0);
+
+    final epoch = DateTime.fromMillisecondsSinceEpoch(0);
+    final baseRecord =
+        existing ??
+        YearEndTaxRecord(
+          tenantId: settings.tenantId,
+          yearKey: yearKey,
+          userId: effectiveUserId,
+          createdBy: settings.userId,
+          updatedBy: settings.userId,
+          createdAt: epoch,
+          updatedAt: epoch,
+          employeeName: resolvedEmployeeName,
+          generalDependentsCount: resolvedDependentsCount,
+        );
+
+    final preservedUpdatedAt = isUserTriggered
+        ? DateTime.now()
+        : (existing?.updatedAt ?? epoch);
+
+    final updated = YearEndTaxCalculator.calculate(
+      baseRecord.copyWith(
+        employeeName: baseRecord.employeeName.isNotEmpty
+            ? baseRecord.employeeName
+            : resolvedEmployeeName,
+        totalGrossIncome: grossSum,
+        totalSocialInsurance: socialSum,
+        totalWithheldTax: taxSum,
+        updatedAt: preservedUpdatedAt,
+      ),
+    );
+
+    if (_ref.isFiscalYearClosed(year) && existing != null) {
+      return;
+    }
+
+    // 既存レコードと内容・updatedAt が完全一致する場合は不要な書き込みを行わない
+    if (existing != null &&
+        !isUserTriggered &&
+        jsonEncode(existing.toJson()) == jsonEncode(updated.toJson())) {
+      await _syncNotificationsForRecord(updated, yearlyPayrolls);
+      return;
+    }
+
+    await _upsertRecord(updated);
+    await _syncNotificationsForRecord(updated, yearlyPayrolls);
+  }
+
+  /// ① 下書き保存（入力中）
+  Future<void> saveDraft(YearEndTaxRecord draftInput) async {
+    final year = int.tryParse(draftInput.yearKey) ?? DateTime.now().year;
+    if (_ref.isFiscalYearClosed(year)) return;
+
+    final appSettings = _ref.read(settingsProvider);
+    final calculated = YearEndTaxCalculator.calculate(
+      draftInput.copyWith(
+        updatedBy: appSettings.userId,
+        workflowStatus: YearEndTaxStatus.draft,
+        status: ApprovalStatus.draft,
+        clearRejectionReason: true,
+        updatedAt: DateTime.now(),
+        version: draftInput.version + 1,
+      ),
+    );
+    await _upsertRecord(calculated);
+  }
+
+  /// ② 入力完了・提出（pendingApproval へ遷移し担当者へ通知）
+  Future<void> submitForApproval(YearEndTaxRecord input) async {
+    final parsedYear =
+        int.tryParse(input.yearKey.replaceAll(RegExp(r'[^0-9]'), '')) ??
+        state.selectedYear;
+    if (_ref.isFiscalYearClosed(parsedYear)) return;
+
+    final appSettings = _ref.read(settingsProvider);
+    final calculated = YearEndTaxCalculator.calculate(
+      input.copyWith(
+        tenantId: appSettings.tenantId,
+        yearKey: parsedYear.toString(),
+        updatedBy: appSettings.userId,
+        workflowStatus: YearEndTaxStatus.pendingApproval,
+        status: ApprovalStatus.pending,
+        clearRejectionReason: true,
+        updatedAt: DateTime.now(),
+        version: input.version + 1,
+      ),
+    );
+    await _upsertRecord(calculated);
+    try {
+      final payrolls = _getYearlyPayrolls(parsedYear, calculated.userId);
+      await _syncNotificationsForRecord(calculated, payrolls);
+    } catch (_) {}
+  }
+
+  /// ③ 承認して完了 ＆ 12月または翌年1月給与の源泉徴収還付へ自動反映（管理者・経理権限のみ）
+  Future<void> approveAndReflectToPayroll(
+    YearEndTaxRecord input, {
+    String? approverUserId,
+  }) async {
+    final appSettings = _ref.read(settingsProvider);
+    if (!appSettings.canApproveAndManagePayroll) return;
+
+    final year =
+        int.tryParse(input.yearKey.replaceAll(RegExp(r'[^0-9]'), '')) ??
+        state.selectedYear;
+    if (_ref.isFiscalYearClosed(year)) return;
+
+    final effectiveApproverId =
+        (approverUserId != null && approverUserId.isNotEmpty)
+        ? approverUserId
+        : appSettings.userId;
+
+    final payrollState = _ref.read(payrollProvider);
+    final payrollRecords = List<PayrollRecord>.from(payrollState.records);
+    final payrollNotifier = _ref.read(payrollProvider.notifier);
+
+    final decemberPayDate = _resolveDecemberPayDate(
+      year,
+      input.userId,
+      payrollRecords,
+    );
+    final cutoffDate = BusinessDayHelper.subtractBusinessDays(
+      decemberPayDate,
+      5,
+    );
+    final now = DateTime.now();
+
+    final decPayroll = _findPayrollByMonthKey(
+      payrollRecords,
+      '$year-12',
+      input.userId,
+    );
+
+    final isWithinDecemberDeadline =
+        !now.isAfter(cutoffDate) &&
+        (decPayroll == null ||
+            decPayroll.payrollStatus == PayrollStatus.planned) &&
+        input.alreadyReflectedAmount == 0.0;
+
+    final targetMonthKey = isWithinDecemberDeadline
+        ? '$year-12'
+        : '${year + 1}-01';
+    final targetMonth = isWithinDecemberDeadline
+        ? TaxAdjustmentTargetMonth.decemberPayroll
+        : TaxAdjustmentTargetMonth.nextJanuaryPayroll;
+
+    final calculated = YearEndTaxCalculator.calculate(input);
+    final deltaToReflect = calculated.pendingReflectionDelta;
+
+    await payrollNotifier.applyYearEndTaxAdjustment(
+      targetUserId: input.userId,
+      monthKey: targetMonthKey,
+      adjustmentDelta: deltaToReflect,
+    );
+
+    final completed = calculated.copyWith(
+      tenantId: appSettings.tenantId,
+      yearKey: year.toString(),
+      updatedBy: effectiveApproverId,
+      workflowStatus: YearEndTaxStatus.completed,
+      status: ApprovalStatus.approved,
+      alreadyReflectedAmount: calculated.adjustmentAmount,
+      targetMonth: targetMonth,
+      approvedByUserId: effectiveApproverId,
+      approvedAt: now,
+      updatedAt: now,
+      version: calculated.version + 1,
+    );
+    await _upsertRecord(completed);
+    try {
+      await _syncNotificationsForRecord(completed, const <PayrollRecord>[]);
+    } catch (_) {}
+  }
+
+  /// ④ 差し戻し（理由を添えて本人の入力中へ戻す・管理者・経理権限のみ）
+  Future<void> rejectRecord(YearEndTaxRecord input, String reason) async {
+    final appSettings = _ref.read(settingsProvider);
+    if (!appSettings.canApproveAndManagePayroll) return;
+
+    final year = int.tryParse(input.yearKey) ?? DateTime.now().year;
+    if (_ref.isFiscalYearClosed(year)) return;
+
+    final rejected = input.copyWith(
+      updatedBy: appSettings.userId,
+      workflowStatus: YearEndTaxStatus.rejected,
+      status: ApprovalStatus.rejected,
+      rejectionReason: reason,
+      updatedAt: DateTime.now(),
+      version: input.version + 1,
+    );
+    await _upsertRecord(rejected);
+  }
+
+  /// ⑤ ロック解除・再年調（翌年1月31日まで・過年度ロック＆管理者・経理権限保護付き）
+  Future<String?> unlockForReAdjustment(
+    YearEndTaxRecord completedRecord,
+  ) async {
+    final appSettings = _ref.read(settingsProvider);
+    if (!appSettings.canApproveAndManagePayroll) {
+      return '年末調整のロック解除・再年調は管理者または経理担当者のみ実行できます。';
+    }
+
+    final year = int.tryParse(completedRecord.yearKey) ?? DateTime.now().year;
+    if (_ref.isFiscalYearClosed(year)) {
+      return '会計モジュールで年度末繰越が確定済みの年度のため、ロック解除・再年調はできません。';
+    }
+    final unlocked = completedRecord.copyWith(
+      updatedBy: appSettings.userId,
+      workflowStatus: YearEndTaxStatus.draft,
+      status: ApprovalStatus.draft,
+      targetMonth: TaxAdjustmentTargetMonth.nextJanuaryPayroll,
+      updatedAt: DateTime.now(),
+      version: completedRecord.version + 1,
+    );
+    await _upsertRecord(unlocked);
+    return null;
+  }
+
+  /// 対象ユーザーIDと暦年（1〜12月）が一致するすべての給与・賞与明細を抽出
+  List<PayrollRecord> _getYearlyPayrolls(
+    int year,
+    String userId, [
+    List<PayrollRecord>? overrideRecords,
+  ]) {
+    final source = overrideRecords ?? _ref.read(payrollProvider).records;
+    return source
+        .where(
+          (p) =>
+              !p.isDeleted &&
+              p.userId == userId &&
+              (p.monthKey.startsWith('$year-') ||
+                  p.scheduledPayDate.year == year),
+        )
+        .toList();
+  }
+
+  PayrollRecord? _findPayrollByMonthKey(
+    List<PayrollRecord> list,
+    String monthKey,
+    String userId,
+  ) {
+    for (final p in list) {
+      if (!p.isDeleted &&
+          !p.isBonus &&
+          p.userId == userId &&
+          p.monthKey == monthKey) {
+        return p;
+      }
+    }
+    return null;
+  }
+
+  DateTime _resolveDecemberPayDate(
+    int year,
+    String userId,
+    List<PayrollRecord> list,
+  ) {
+    final dec = _findPayrollByMonthKey(list, '$year-12', userId);
+    if (dec != null) return dec.scheduledPayDate;
+    return BusinessDayHelper.adjustBackward(DateTime(year, 12, 25));
+  }
+
+  Future<void> _syncNotificationsForRecord(
+    YearEndTaxRecord record,
+    List<PayrollRecord> yearlyPayrolls,
+  ) async {
+    try {
+      final year = int.tryParse(record.yearKey) ?? DateTime.now().year;
+      final decPayDate = _resolveDecemberPayDate(
+        year,
+        record.userId,
+        yearlyPayrolls,
+      );
+      await YearEndTaxNotificationHandler.syncNotifications(
+        notificationService: _ref.read(notificationServiceProvider),
+        record: record,
+        decemberPayDate: decPayDate,
+      );
+    } catch (e) {
+      // Windowsデスクトップ実行時やローカル通知未初期化時は例外を吸収して処理を継続
+    }
+  }
+
+  Future _upsertRecord(YearEndTaxRecord record) async {
+    final current = [...state.records];
+    final idx = current.indexWhere((r) => r.id == record.id);
+    if (idx >= 0) {
+      current[idx] = record;
+    } else {
+      current.add(record);
+    }
+    state = state.copyWith(records: current);
+    await _repo.saveAllRecords(current);
+  }
+}
+
+final yearEndTaxProvider =
+    StateNotifierProvider<YearEndTaxNotifier, YearEndTaxState>((ref) {
+      final notifier = YearEndTaxNotifier(
+        ref.watch(yearEndTaxRepositoryProvider),
+        ref,
+      );
+      ref.listen<PayrollState>(payrollProvider, (prev, next) {
+        if (prev?.records != next.records) {
+          notifier.syncCurrentYearWithPayroll();
+        }
+      });
+      // ログインユーザー切替時に選択ユーザーも自動同期
+      ref.listen<String>(settingsProvider.select((s) => s.userId), (
+        prev,
+        nextUserId,
+      ) {
+        if (prev != nextUserId && nextUserId.isNotEmpty) {
+          notifier.selectUser(nextUserId);
+        }
+      });
+      return notifier;
+    });
+
+
+================================================================================
+FILE: lib\features\year_end_tax\year_end_tax_repository.dart
+================================================================================
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/vault/base_repository.dart';
+import '../../core/vault/vault_storage.dart';
+import '../settings/settings_provider.dart';
+import 'year_end_tax_model.dart';
+
+/// 📑 年末調整リポジトリ (SohoRecordRepository<YearEndTaxRecord> 準拠)
+class YearEndTaxRepository implements SohoRecordRepository<YearEndTaxRecord> {
+  YearEndTaxRepository(this._storage, {String tenantId = 'default-tenant'})
+    : _tenantId = tenantId;
+
+  final VaultStorage _storage;
+  final String _tenantId;
+  static const String _recordsKey = 'year_end_tax_records';
+
+  Future<List<YearEndTaxRecord>> _loadRawAllRecordsIncludingDeleted() async {
+    final vaultData = await _storage.readVaultForTenant(
+      baseVaultKey: VaultStorage.vaultYearEndTax,
+      tenantId: _tenantId,
+    );
+    if (vaultData == null || vaultData[_recordsKey] is! List) return [];
+    try {
+      final rawList = vaultData[_recordsKey] as List<dynamic>;
+      return rawList
+          .map(
+            (e) =>
+                YearEndTaxRecord.fromJson(Map<String, dynamic>.from(e as Map)),
+          )
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  @override
+  Future<List<YearEndTaxRecord>> loadAllRecords() async {
+    final all = await _loadRawAllRecordsIncludingDeleted();
+    return all.where((r) => !r.isDeleted).toList();
+  }
+
+  @override
+  Future<void> saveRecord(YearEndTaxRecord record) async {
+    final all = await _loadRawAllRecordsIncludingDeleted();
+    final idx = all.indexWhere((r) => r.id == record.id);
+    final updated = record.copyWith(tenantId: _tenantId);
+    if (idx == -1) {
+      all.add(updated);
+    } else {
+      all[idx] = updated;
+    }
+    await saveAllRecords(all);
+  }
+
+  @override
+  Future<void> deleteRecord(String id) async {
+    final all = await _loadRawAllRecordsIncludingDeleted();
+    final idx = all.indexWhere((r) => r.id == id);
+    if (idx != -1) {
+      all[idx] = all[idx].copyWith(
+        isDeleted: true,
+        updatedAt: DateTime.now(),
+        version: all[idx].version + 1,
+      );
+      await saveAllRecords(all);
+    }
+  }
+
+  /// 一括保存（全レコードリストの永続化）
+  Future<void> saveAllRecords(List<YearEndTaxRecord> records) async {
+    await _storage.writeVaultForTenant(
+      baseVaultKey: VaultStorage.vaultYearEndTax,
+      tenantId: _tenantId,
+      data: {
+        'updatedAt': DateTime.now().toIso8601String(),
+        _recordsKey: records.map((r) => r.toJson()).toList(),
+      },
+    );
+  }
+}
+
+final yearEndTaxRepositoryProvider = Provider<YearEndTaxRepository>((ref) {
+  final vault = ref.watch(vaultStorageProvider);
+  final tenantId = ref.watch(settingsProvider.select((s) => s.tenantId));
+  return YearEndTaxRepository(vault, tenantId: tenantId);
+});
+
+
+================================================================================
+FILE: lib\features\year_end_tax\year_end_tax_settings_section.dart
+================================================================================
+// ==========================================
+// FILE: lib/features/year_end_tax/year_end_tax_settings_section.dart (1/1)
+// ==========================================
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
+import '../../core/widgets/soho_common_widgets.dart' hide SohoStatusBadge;
+import '../../core/widgets/soho_responsive_widgets.dart';
+import '../settings/settings_provider.dart';
+import 'year_end_tax_detail_page.dart';
+import 'year_end_tax_model.dart';
+import 'year_end_tax_provider.dart';
+
+///  年末調整モジュール詳細設定UIセクション (`YearEndTaxSettingsSection`)
+class YearEndTaxSettingsSection extends ConsumerWidget {
+  const YearEndTaxSettingsSection({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
+      context,
+    );
+    if (appSettings.businessMode != BusinessMode.corporate) {
+      return const SizedBox.shrink();
+    }
+
+    final yetState = ref.watch(yearEndTaxProvider);
+    final activeRecord = yetState.activeRecord;
+    final status = activeRecord?.workflowStatus ?? YearEndTaxStatus.draft;
+
+    final Color badgeColor;
+    switch (status) {
+      case YearEndTaxStatus.completed:
+        badgeColor = palette.success;
+      case YearEndTaxStatus.draft:
+        badgeColor = palette.textSecondary;
+      case YearEndTaxStatus.pendingApproval:
+        badgeColor = palette.primary;
+      case YearEndTaxStatus.rejected:
+        badgeColor = palette.critical;
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 8),
+        SohoSectionHeader(
+          palette: palette,
+          title: '年末調整・源泉徴収還付設定',
+          trailing: GestureDetector(
+            onTap: () {
+              Navigator.push(
+                context,
+                CupertinoPageRoute(
+                  builder: (_) => const YearEndTaxDetailPage(),
+                ),
+              );
+            },
+            child: Text(
+              '[ 源泉徴収簿を開く ]',
+              style: typo.caption.copyWith(
+                color: palette.primary,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ),
+        SohoGroupedCard(
+          palette: palette,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    '${yetState.selectedYear}年分 年末調整ステータス',
+                    style: typo.bodyMedium.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  SohoStatusBadge(label: status.label, color: badgeColor),
+                ],
+              ),
+              Divider(color: palette.border, height: 18),
+              Text(
+                '還流先・締切自動化ルール',
+                style: typo.bodySmall.copyWith(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '12月給与支払日の5営業日前までの承認は12月給与へ、締切後および再年調確定時は翌年1月給与の源泉徴収還付へ自動反映されます。',
+                style: typo.caption.copyWith(color: palette.textSecondary),
+              ),
+              Divider(color: palette.border, height: 18),
+              Text(
+                '給与設定の税法上扶養親族数（自動連携）: 現在 ${appSettings.dependentsCount} 名',
+                style: typo.caption.copyWith(color: palette.textSecondary),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+      ],
+    );
+  }
+}
+

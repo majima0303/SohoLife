@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/features/payroll/payroll_settings_section.dart (1/2)
-// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -743,9 +740,6 @@ class _PayrollSettingsSectionState
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/payroll/payroll_settings_section.dart (2/2)
-  // ==========================================
   Widget _buildResidentTaxNoticeCard({
     required AppThemePalette palette,
     required SohoTypography typo,

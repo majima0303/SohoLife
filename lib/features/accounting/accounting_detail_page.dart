@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/features/accounting/accounting_detail_page.dart (1/5)
-// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -201,9 +198,6 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/accounting/accounting_detail_page.dart (2/5)
-  // ==========================================
   Widget _buildSinglePaneBody({
     required AppThemePalette palette,
     required SohoTypography typo,
@@ -451,9 +445,6 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/accounting/accounting_detail_page.dart (3/5)
-  // ==========================================
   Widget _buildTwoPaneDetail({
     required AppThemePalette palette,
     required SohoTypography typo,
@@ -872,9 +863,6 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/accounting/accounting_detail_page.dart (4/5)
-  // ==========================================
   /// タブ2：仕訳帳（全取引の時系列一覧）
   Widget _buildJournalSection({
     required AppThemePalette palette,
@@ -1223,9 +1211,6 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/accounting/accounting_detail_page.dart (5/5)
-  // ==========================================
   bool _isCreditNormalAccount(String account) {
     const creditAccounts = {
       '未払金',

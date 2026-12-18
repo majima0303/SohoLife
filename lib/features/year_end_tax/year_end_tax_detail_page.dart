@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/features/year_end_tax/year_end_tax_detail_page.dart (1/6)
-// ==========================================
 import 'dart:typed_data';
 
 import 'package:flutter/cupertino.dart';
@@ -136,9 +133,6 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/year_end_tax/year_end_tax_detail_page.dart (2/6)
-  // ==========================================
   @override
   Widget build(BuildContext context) {
     final yetState = ref.watch(yearEndTaxProvider);
@@ -313,9 +307,6 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/year_end_tax/year_end_tax_detail_page.dart (3/6)
-  // ==========================================
   Widget _buildMasterPane({
     required BuildContext context,
     required AppThemePalette palette,
@@ -560,9 +551,6 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/year_end_tax/year_end_tax_detail_page.dart (4/6)
-  // ==========================================
   Widget _buildDetailPane({
     required BuildContext context,
     required AppThemePalette palette,
@@ -902,9 +890,6 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
               ),
             ],
           ),
-          // ==========================================
-          // FILE: lib/features/year_end_tax/year_end_tax_detail_page.dart (5/6)
-          // ==========================================
           const SizedBox(height: 14),
           SohoSectionHeader(
             palette: palette,
@@ -1132,9 +1117,6 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/year_end_tax/year_end_tax_detail_page.dart (6/6)
-  // ==========================================
   Future<void> _showRejectDialog(
     BuildContext context,
     AppThemePalette palette,

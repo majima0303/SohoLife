@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/core/widgets/simulated_user_switcher_pill.dart (1/2)
-// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -76,9 +73,6 @@ class SimulatedUserSwitcherPill extends ConsumerWidget {
     );
   }
 
-  // ==========================================
-  // FILE: lib/core/widgets/simulated_user_switcher_pill.dart (2/2)
-  // ==========================================
   void _showSwitcherSheet(
     BuildContext context,
     WidgetRef ref,

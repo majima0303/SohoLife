@@ -1,0 +1,5104 @@
+
+================================================================================
+FILE: lib\features\settings\sections\appearance_section.dart
+================================================================================
+// ==========================================
+// FILE: lib/features/settings/sections/appearance_section.dart
+// ==========================================
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/soho_theme_extension.dart';
+import '../settings_provider.dart';
+import '../theme_catalog_preview_page.dart';
+
+/// 🎨 グループA：外観・カラーテーマ・文字サイズ設定セクション（全ロール操作可能）
+class AppearanceSection extends ConsumerWidget {
+  const AppearanceSection({super.key});
+
+  Widget _buildColorPairDot(Color c1, Color c2) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 12,
+          height: 12,
+          decoration: BoxDecoration(
+            color: c1,
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white24, width: 0.8),
+          ),
+        ),
+        const SizedBox(width: 2),
+        Container(
+          width: 12,
+          height: 12,
+          decoration: BoxDecoration(
+            color: c2,
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white24, width: 0.8),
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final notifier = ref.read(settingsProvider.notifier);
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // 1. ベース外観モード（ライト / ダーク系統）
+        Card(
+          color: palette.card,
+          margin: EdgeInsets.zero,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: palette.border, width: 1.0),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.brightness_6_outlined,
+                      size: 18,
+                      color: palette.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text('ベース外観モード', style: typo.titleMedium)),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: palette.primary,
+                        side: BorderSide(color: palette.primary, width: 1.2),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          CupertinoPageRoute<void>(
+                            builder: (_) => const ThemeCatalogPreviewPage(),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.visibility_outlined, size: 15),
+                      label: Text(
+                        'プレビュー確認',
+                        style: typo.caption.copyWith(
+                          color: palette.primary,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'ライト / ダーク系統や背景トーンを選択できます。',
+                  style: typo.bodySmall.copyWith(color: palette.textSecondary),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: AppThemeMode.values.map((mode) {
+                    final isSelected = settings.themeMode == mode;
+                    return ChoiceChip(
+                      label: Text(
+                        mode.label,
+                        style: typo.bodySmall.copyWith(
+                          color: isSelected
+                              ? palette.onPrimary
+                              : palette.textPrimary,
+                          fontWeight: isSelected
+                              ? FontWeight.bold
+                              : FontWeight.w500,
+                        ),
+                      ),
+                      selected: isSelected,
+                      selectedColor: palette.primary,
+                      backgroundColor: palette.cardElevated,
+                      side: BorderSide(
+                        color: isSelected ? palette.primary : palette.border,
+                      ),
+                      onSelected: (_) => notifier.updateThemeMode(mode),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // 2. カラーテーマ（SohoColorTheme.values から自動増殖）
+        Card(
+          color: palette.card,
+          margin: EdgeInsets.zero,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: palette.border, width: 1.0),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.palette_outlined,
+                      size: 18,
+                      color: palette.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text('カラーテーマ', style: typo.titleMedium)),
+                    Text(
+                      '${SohoColorTheme.values.length}スタイル選択可',
+                      style: typo.caption.copyWith(
+                        color: palette.primary,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'アプリのメインカラー（ボタン・選択状態・強調枠）を変更します。',
+                  style: typo.bodySmall.copyWith(color: palette.textSecondary),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: SohoColorTheme.values.map((theme) {
+                    final isSelected = settings.colorTheme == theme;
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => notifier.updateColorTheme(theme),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? palette.primaryContainer
+                              : palette.cardElevated,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: isSelected
+                                ? palette.primary
+                                : palette.border,
+                            width: isSelected ? 1.5 : 1.0,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _buildColorPairDot(
+                              theme.previewPrimary,
+                              theme.previewSecondary,
+                            ),
+                            const SizedBox(width: 7),
+                            Text(
+                              theme.label,
+                              style: typo.bodySmall.copyWith(
+                                color: isSelected
+                                    ? palette.textPrimary
+                                    : palette.textSecondary,
+                                fontWeight: isSelected
+                                    ? FontWeight.bold
+                                    : FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // 3. アプリ内文字サイズ倍率（3段階）
+        Card(
+          color: palette.card,
+          margin: EdgeInsets.zero,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: palette.border, width: 1.0),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.format_size_rounded,
+                      size: 18,
+                      color: palette.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text('文字サイズ倍率', style: typo.titleMedium)),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '最小11.5pt保証＋アプリ全体のテキスト表示サイズを切り替えます。',
+                  style: typo.bodySmall.copyWith(color: palette.textSecondary),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: CupertinoSlidingSegmentedControl(
+                    groupValue: settings.fontScale,
+                    backgroundColor: palette.cardElevated,
+                    thumbColor: palette.primary,
+                    children: {
+                      for (final scale in SohoFontScale.values)
+                        scale: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Text(
+                            scale.label,
+                            style: typo.bodySmall.copyWith(
+                              color: settings.fontScale == scale
+                                  ? palette.onPrimary
+                                  : palette.textPrimary,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                    },
+                    onValueChanged: (val) {
+                      if (val != null) notifier.updateFontScale(val);
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+
+================================================================================
+FILE: lib\features\settings\sections\data_management_section.dart
+================================================================================
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/soho_theme_extension.dart';
+import '../../../core/vault/cloud_sync_status_provider.dart';
+import '../../../core/vault/deployment_mode_provider.dart';
+import '../../../core/vault/local_device_settings_storage.dart';
+import '../../../core/vault/vault_storage.dart';
+import '../../../core/widgets/soho_confirm_delete_dialog.dart';
+import '../../accounting/accounting_provider.dart';
+import '../../attendance/attendance_provider.dart';
+import '../../expense/expense_provider.dart';
+import '../../payroll/payroll_provider.dart';
+import '../../sales/sales_provider.dart';
+import '../../tax_payment/tax_payment_provider.dart';
+import '../../year_end_tax/year_end_tax_provider.dart';
+import '../settings_provider.dart';
+import '../tenant_member_model.dart';
+
+/// 📦 グループC：データ統合管理 (4形態対応：ローカル / Stage 1.5 端末間受け渡し / クラウドDB / バックアップ)
+class DataManagementSection extends ConsumerStatefulWidget {
+  const DataManagementSection({super.key});
+
+  @override
+  ConsumerState<DataManagementSection> createState() =>
+      _DataManagementSectionState();
+}
+
+class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
+  bool _isBusy = false;
+  DateTime? _localLatestUpdatedAt;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshLocalLatestTimestamp();
+  }
+
+  Future<void> _refreshLocalLatestTimestamp() async {
+    final notifier = ref.read(settingsProvider.notifier);
+    final latest = await notifier.resolveLocalLatestUpdatedAt();
+    if (mounted) {
+      setState(() => _localLatestUpdatedAt = latest);
+    }
+  }
+
+  String _formatDateTime(DateTime? dt) {
+    if (dt == null) return '未実行';
+    return DateFormat('yyyy/MM/dd HH:mm').format(dt.toLocal());
+  }
+
+  /// 統合JSONファイルの保存処理（sync / backup 共通）
+  Future<void> _handleExportFile(SingleJsonFileType fileType) async {
+    final (:palette, typo: _, settings: _) = ref.readSohoTheme(context);
+    if (_isBusy) return;
+    setState(() => _isBusy = true);
+    try {
+      final notifier = ref.read(settingsProvider.notifier);
+      final deviceNotifier = ref.read(localDeviceConfigProvider.notifier);
+
+      final exported = await notifier.buildSingleJsonExport(
+        fileType: fileType,
+        deviceConfigNotifier: fileType == SingleJsonFileType.sync
+            ? deviceNotifier
+            : null,
+      );
+
+      final bytes = Uint8List.fromList(utf8.encode(exported.jsonText));
+      final savedPath = await FilePicker.platform.saveFile(
+        dialogTitle: fileType == SingleJsonFileType.sync
+            ? 'クラウド最新データ（端末間受け渡し用）を保存'
+            : '世代バックアップファイルを保存',
+        fileName: exported.suggestedFileName,
+        type: FileType.custom,
+        allowedExtensions: const ['json'],
+        bytes: bytes,
+      );
+
+      if (savedPath == null) return;
+
+      if (!kIsWeb &&
+          (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
+        final outFile = File(savedPath);
+        await outFile.writeAsBytes(bytes, flush: true);
+      }
+
+      if (fileType == SingleJsonFileType.sync) {
+        await deviceNotifier.recordExport(exportedAt: exported.exportedAt);
+      }
+      await _refreshLocalLatestTimestamp();
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            fileType == SingleJsonFileType.sync
+                ? 'クラウド最新データ（${exported.suggestedFileName}）を保存しました'
+                : '世代バックアップ（${exported.suggestedFileName}）を作成しました',
+          ),
+          backgroundColor: palette.success,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('ファイルの保存に失敗しました: $e'),
+          backgroundColor: palette.critical,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  /// 統合JSONファイルの読込・検証・リストア実行処理
+  Future<void> _handleImportFile(SingleJsonFileType expectedType) async {
+    final (:palette, typo: _, settings: _) = ref.readSohoTheme(context);
+    if (_isBusy) return;
+    setState(() => _isBusy = true);
+    try {
+      final picked = await FilePicker.platform.pickFiles(
+        dialogTitle: expectedType == SingleJsonFileType.sync
+            ? 'クラウド最新データ（soho_life_sync_*.json）を選択'
+            : '世代バックアップファイルを選択',
+        type: FileType.custom,
+        allowedExtensions: const ['json'],
+        withData: true,
+      );
+
+      if (picked == null || picked.files.isEmpty) return;
+      final fileItem = picked.files.first;
+
+      String rawJson;
+      if (fileItem.bytes != null) {
+        rawJson = utf8.decode(fileItem.bytes!);
+      } else if (fileItem.path != null && fileItem.path!.isNotEmpty) {
+        rawJson = await File(fileItem.path!).readAsString();
+      } else {
+        throw Exception('ファイルの読み取りに失敗しました');
+      }
+
+      final notifier = ref.read(settingsProvider.notifier);
+      final deviceNotifier = ref.read(localDeviceConfigProvider.notifier);
+      final inspection = await notifier.inspectSingleJsonImport(rawJson);
+
+      if (!mounted) return;
+      if (!inspection.isValid) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(inspection.errorMessage ?? 'ファイル形式が正しくありません'),
+            backgroundColor: palette.critical,
+          ),
+        );
+        return;
+      }
+
+      if (inspection.isTenantMismatch) {
+        final allowTenantSwitch = await SohoConfirmDeleteDialog.show(
+          context,
+          title: '異なる組織（テナント）のデータ警告',
+          itemName: '読込ファイルテナントID: ${inspection.fileTenantId}',
+          message:
+              '現在この端末で開いているデータとは異なる事業・組織のファイルが選択されました。\n'
+              '新しい端末への初回データ移行である場合を除き、上書きすると別組織のデータに切り替わります。続行しますか？',
+          confirmLabel: '別テナントのデータで上書き',
+          confirmColor: palette.warning,
+        );
+        if (!allowTenantSwitch || !mounted) return;
+      }
+
+      if (inspection.isDegradation) {
+        final fileDateStr = _formatDateTime(
+          inspection.fileLatestUpdatedAt ?? inspection.fileExportedAt,
+        );
+        final localDateStr = _formatDateTime(inspection.localLatestUpdatedAt);
+
+        final proceed = await SohoConfirmDeleteDialog.show(
+          context,
+          title: 'この端末のデータの方が新しいです（先祖返り防止）',
+          itemName: '読込ファイル更新日時: $fileDateStr ／ この端末の最新日時: $localDateStr',
+          message:
+              '選択されたファイルは、現在この端末内にあるデータよりも古い日時のデータです。\n'
+              '別端末でクラウド保存をし忘れているか、古いファイルを選択している可能性があります。\n'
+              'このまま読み込むと、この端末の最新変更が上書きされて消去されます。',
+          confirmLabel: '理解した上で強制上書きする',
+          confirmColor: palette.critical,
+        );
+        if (!proceed || !mounted) return;
+      } else {
+        final fileDateStr = _formatDateTime(
+          inspection.fileExportedAt ?? inspection.fileLatestUpdatedAt,
+        );
+        final proceed = await SohoConfirmDeleteDialog.show(
+          context,
+          title: '統合データの取り込み（全領域上書き）',
+          itemName: '${fileItem.name}（出力日時: $fileDateStr）',
+          message:
+              'このファイルの内容（全9領域データおよび証憑画像）で現在の端末データを上書き復元します。\n'
+              '※レコード単位のマージではなく全データ置換となります。',
+          confirmLabel: '取り込みを実行する',
+          confirmColor: palette.primary,
+        );
+        if (!proceed || !mounted) return;
+      }
+
+      final ok = await notifier.executeSingleJsonImport(
+        rawJson,
+        deviceConfigNotifier: deviceNotifier,
+      );
+      if (ok) {
+        _invalidateAllBusinessProviders();
+      }
+      await _refreshLocalLatestTimestamp();
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ok ? 'データの取り込みが完了しました（最終取込日時を記録しました）' : 'データの取り込み処理に失敗しました',
+          ),
+          backgroundColor: ok ? palette.success : palette.critical,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('ファイルの読み込みに失敗しました: $e'),
+          backgroundColor: palette.critical,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  /// リストア・全初期化直後に全業務モジュールの状態と集計キャッシュを即座に再読込させる
+  void _invalidateAllBusinessProviders() {
+    ref.invalidate(attendanceProvider);
+    ref.invalidate(attendanceSettingsProvider);
+    ref.invalidate(expenseProvider);
+    ref.invalidate(fixedCostsProvider);
+    ref.invalidate(expenseSettingsProvider);
+    ref.invalidate(salesRecordListProvider);
+    ref.invalidate(payrollProvider);
+    ref.invalidate(accountingSettingsProvider);
+    ref.invalidate(manualJournalListProvider);
+    ref.invalidate(yearEndTaxProvider);
+    ref.invalidate(taxPaymentProvider);
+    ref.invalidate(fiscalYearLedgerEntriesProvider);
+    ref.invalidate(fiscalYearFinancialStatementsProvider);
+    ref.invalidate(fiscalYearPassbookRowsProvider);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final notifier = ref.read(settingsProvider.notifier);
+    final deviceConfig = ref.watch(localDeviceConfigProvider);
+    final deployment = ref.watch(deploymentStateProvider);
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
+    final isAdmin = deployment.effectiveRole == UserRole.admin;
+
+    final effectiveLocalLatest = ref.watch(latestLocalDataTimestampProvider);
+    final hasUnsyncedChanges = ref.watch(hasUnsyncedCloudChangesProvider);
+    final syncFileName = VaultStorage.buildSingleJsonFileName(
+      fileType: SingleJsonFileType.sync,
+      tenantId: settings.tenantId,
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: palette.card,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: palette.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.cloud_sync_rounded, color: palette.primary, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  deployment.isCloudDriveMode
+                      ? 'クラウド端末間受け渡し ＆ バックアップ'
+                      : deployment.isCloudDbMode
+                      ? 'クラウドDB同期 ＆ バックアップ'
+                      : '世代バックアップ ＆ データ初期化',
+                  style: typo.bodyMedium.copyWith(fontWeight: FontWeight.bold),
+                ),
+              ),
+              if (_isBusy)
+                SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: palette.primary,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          // =========================================================
+          // ブロック1：同期・受け渡し操作（①ローカル時は非表示）
+          // =========================================================
+          if (deployment.isCloudDriveMode) ...[
+            if (hasUnsyncedChanges) ...[
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: palette.warning.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: palette.warning.withValues(alpha: 0.7),
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.warning_amber_rounded,
+                      color: palette.warning,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'クラウドへ未保存の変更があります（最終更新: ${_formatDateTime(effectiveLocalLatest)}）。\n'
+                        '他の端末へ切り替える前に「クラウド最新データを保存」を実行してください。',
+                        style: typo.caption.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: palette.textPrimary,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: palette.background.withValues(alpha: 0.7),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: palette.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildStatusRow(
+                    palette,
+                    typo,
+                    icon: Icons.download_done_rounded,
+                    label: 'この端末の最終取込日時',
+                    value: deviceConfig.lastImportedAt != null
+                        ? '${_formatDateTime(deviceConfig.lastImportedAt)}（作成: ${_formatDateTime(deviceConfig.lastImportedFileExportedAt)}）'
+                        : '未取込',
+                  ),
+                  const SizedBox(height: 6),
+                  _buildStatusRow(
+                    palette,
+                    typo,
+                    icon: Icons.cloud_upload_outlined,
+                    label: 'この端末の最終クラウド保存',
+                    value: _formatDateTime(deviceConfig.lastExportedAt),
+                  ),
+                  const SizedBox(height: 6),
+                  _buildStatusRow(
+                    palette,
+                    typo,
+                    icon: Icons.edit_calendar_rounded,
+                    label: 'この端末のデータ最新更新',
+                    value: _formatDateTime(effectiveLocalLatest),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              '① 端末間データ受け渡し（クラウド最新データ正本）',
+              style: typo.bodySmall.copyWith(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '推奨ファイル名: $syncFileName（Google Drive 等へ上書き保存して端末間で共有）',
+              style: typo.caption.copyWith(
+                color: palette.textSecondary,
+                fontFamily: 'Monospace',
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: palette.primary,
+                      foregroundColor: palette.onPrimary,
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: const Icon(Icons.cloud_upload_rounded, size: 16),
+                    label: Text(
+                      'クラウド最新を保存',
+                      style: typo.bodySmall.copyWith(
+                        color: palette.onPrimary,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    onPressed: _isBusy
+                        ? null
+                        : () => _handleExportFile(SingleJsonFileType.sync),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: palette.primary,
+                      side: BorderSide(color: palette.primary),
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: const Icon(Icons.cloud_download_rounded, size: 16),
+                    label: Text(
+                      'クラウド最新を取込',
+                      style: typo.bodySmall.copyWith(
+                        color: palette.primary,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    onPressed: _isBusy
+                        ? null
+                        : () => _handleImportFile(SingleJsonFileType.sync),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Divider(color: palette.border, height: 1),
+            const SizedBox(height: 14),
+          ] else if (deployment.isCloudDbMode) ...[
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: palette.background.withValues(alpha: 0.7),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: palette.success.withValues(alpha: 0.5),
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.cloud_done_rounded,
+                    color: palette.success,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'クラウドDB自動同期（${deployment.pattern.badgeLabel}）',
+                          style: typo.bodySmall.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          '変更内容はクラウドDBへ自動同期されます（未送信Outbox: 0件）。\n'
+                          '税理士提出や万一の控えが必要な場合は下のスナップショット保存をご利用ください。',
+                          style: typo.caption.copyWith(
+                            color: palette.textSecondary,
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Divider(color: palette.border, height: 1),
+            const SizedBox(height: 14),
+          ],
+          // =========================================================
+          // ブロック2：純粋な世代バックアップ（③複数人時はadminのみ表示）
+          // =========================================================
+          if (!deployment.isMultiUserMode || isAdmin) ...[
+            Text(
+              deployment.isCloudDriveMode
+                  ? '② 純粋な世代バックアップ（スナップショット保全）'
+                  : '世代バックアップ（スナップショット保全）',
+              style: typo.bodySmall.copyWith(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '月末締め・確定申告前など、特定時点の状態を日時付き別ファイル（soho_life_backup_*.json）で残します。',
+              style: typo.caption.copyWith(color: palette.textSecondary),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: palette.textPrimary,
+                      side: BorderSide(color: palette.border),
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: const Icon(Icons.archive_outlined, size: 16),
+                    label: Text(
+                      '世代バックアップ作成',
+                      style: typo.bodySmall.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    onPressed: _isBusy
+                        ? null
+                        : () => _handleExportFile(SingleJsonFileType.backup),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: palette.textPrimary,
+                      side: BorderSide(color: palette.border),
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: const Icon(Icons.restore_page_outlined, size: 16),
+                    label: Text(
+                      'バックアップから復元',
+                      style: typo.bodySmall.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    onPressed: _isBusy
+                        ? null
+                        : () => _handleImportFile(SingleJsonFileType.backup),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Divider(color: palette.border, height: 1),
+            const SizedBox(height: 10),
+          ],
+          // =========================================================
+          // ブロック3：ゴミ箱物理削除 ＆ 全データ完全初期化（③複数人時はadminのみ）
+          // =========================================================
+          if (!deployment.isMultiUserMode || isAdmin) ...[
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(
+                Icons.delete_sweep_outlined,
+                color: palette.warning,
+              ),
+              title: Text(
+                'ゴミ箱（論理削除データ）を空にする',
+                style: typo.bodySmall.copyWith(fontWeight: FontWeight.bold),
+              ),
+              subtitle: Text(
+                '削除済みフラグが付いたレコードをストレージから完全消去します',
+                style: typo.caption.copyWith(color: palette.textSecondary),
+              ),
+              onTap: () async {
+                final count = await notifier.countLogicalDeletedRecords();
+                if (!context.mounted) return;
+                if (count == 0) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('ゴミ箱に削除対象のデータはありません')),
+                  );
+                  return;
+                }
+                final ok = await SohoConfirmDeleteDialog.show(
+                  context,
+                  title: 'ゴミ箱を完全に空にする',
+                  itemName: '論理削除済みデータ ($count 件)',
+                  message: 'ゴミ箱内のデータを物理削除します。この操作は元に戻せません。',
+                  confirmLabel: '完全に空にする',
+                  confirmColor: palette.warning,
+                );
+                if (!ok || !context.mounted) return;
+                await notifier.purgeTrash();
+                await _refreshLocalLatestTimestamp();
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: const Text('ゴミ箱を空にしました'),
+                      backgroundColor: palette.success,
+                    ),
+                  );
+                }
+              },
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.dangerous_outlined, color: palette.critical),
+              title: Text(
+                '全データ完全初期化（工場出荷状態へリセット）',
+                style: typo.bodySmall.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: palette.critical,
+                ),
+              ),
+              subtitle: Text(
+                '全9領域のデータ・証憑画像・設定をすべて消去します（管理者専用）',
+                style: typo.caption.copyWith(color: palette.textSecondary),
+              ),
+              onTap: () async {
+                final ok = await SohoConfirmDeleteDialog.show(
+                  context,
+                  title: '全データ完全初期化の最終確認',
+                  itemName: 'SOHO LIFE 全9-Vault ＆ 証憑ストレージ',
+                  message:
+                      'すべての売上・経費・勤怠・給与・会計・納税データと証憑画像が完全に消去されます。\n'
+                      '事前に世代バックアップを作成していることを必ず確認してください。',
+                  confirmLabel: 'すべて初期化して消去する',
+                  confirmColor: palette.critical,
+                );
+                if (!ok || !context.mounted) return;
+                await notifier.resetAllData();
+                _invalidateAllBusinessProviders();
+                await _refreshLocalLatestTimestamp();
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: const Text('全データの初期化が完了しました'),
+                      backgroundColor: palette.critical,
+                    ),
+                  );
+                }
+              },
+            ),
+          ] else ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                '※ チーム運用時（③）のバックアップ・初期化操作は管理者（admin）権限のみ実行できます。',
+                style: typo.caption.copyWith(color: palette.textSecondary),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatusRow(
+    AppThemePalette palette,
+    SohoTypography typo, {
+    required IconData icon,
+    required String label,
+    required String value,
+  }) {
+    return Row(
+      children: [
+        Icon(icon, size: 14, color: palette.primary),
+        const SizedBox(width: 6),
+        Text(
+          '$label: ',
+          style: typo.caption.copyWith(color: palette.textSecondary),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            style: typo.caption.copyWith(
+              fontWeight: FontWeight.bold,
+              fontFamily: 'Monospace',
+              color: palette.textPrimary,
+            ),
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+
+================================================================================
+FILE: lib\features\settings\sections\deployment_mode_section.dart
+================================================================================
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/theme/soho_theme_extension.dart';
+import '../../../core/vault/deployment_mode_provider.dart';
+import '../../../core/vault/local_device_settings_storage.dart';
+
+/// 運用スタイル・保存先設定（切替入口カード）
+class DeploymentModeSection extends ConsumerWidget {
+  const DeploymentModeSection({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
+    final deployment = ref.watch(deploymentStateProvider);
+    final configNotifier = ref.read(localDeviceConfigProvider.notifier);
+    final canManageDeployment = !settings.isMember;
+
+    return Card(
+      color: palette.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: palette.border, width: 1.0),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.cloud_sync_rounded,
+                        color: palette.primary,
+                        size: 18,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          '運用スタイル・データ保存先',
+                          style: typo.bodyMedium.copyWith(
+                            color: palette.primary,
+                            fontWeight: FontWeight.bold,
+                            fontFamily: 'Monospace',
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: palette.primary.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: palette.primary, width: 0.8),
+                  ),
+                  child: Text(
+                    deployment.pattern.badgeLabel,
+                    style: typo.badge.copyWith(
+                      color: palette.primary,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '利用人数や端末台数に合わせて保存先を切り替えられます（業務データはそのまま引き継がれます）。',
+              style: typo.caption.copyWith(color: palette.textSecondary),
+            ),
+            const SizedBox(height: 12),
+            ...StorageLocationMode.values.map((mode) {
+              final isSelected = deployment.storageMode == mode;
+              final requiresPro = mode == StorageLocationMode.cloudDb;
+              final isLocked =
+                  requiresPro && !deployment.subscriptionPlan.isPro;
+
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Material(
+                  color: isSelected
+                      ? palette.primary.withValues(alpha: 0.10)
+                      : palette.background,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    side: BorderSide(
+                      color: isSelected ? palette.primary : palette.border,
+                      width: isSelected ? 1.4 : 0.9,
+                    ),
+                  ),
+                  child: ListTile(
+                    dense: true,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    leading: Icon(
+                      isSelected
+                          ? Icons.radio_button_checked_rounded
+                          : Icons.radio_button_off_rounded,
+                      color: isSelected
+                          ? palette.primary
+                          : palette.textSecondary,
+                      size: 20,
+                    ),
+                    title: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            mode.label,
+                            style: typo.bodyMedium.copyWith(
+                              color: palette.textPrimary,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        if (requiresPro) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color:
+                                  (isLocked
+                                          ? palette.textSecondary
+                                          : palette.success)
+                                      .withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              isLocked ? 'Pro限定' : 'Pro有効',
+                              style: typo.badge.copyWith(
+                                fontWeight: FontWeight.bold,
+                                color: isLocked
+                                    ? palette.textSecondary
+                                    : palette.success,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    subtitle: Text(
+                      mode.description,
+                      style: typo.caption.copyWith(
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                    onTap: !canManageDeployment
+                        ? null
+                        : () async {
+                            if (isLocked) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'クラウドDB自動同期は Pro プランで利用可能です（下の開発用トグルで試せます）',
+                                    style: typo.bodySmall.copyWith(
+                                      color: palette.onPrimary,
+                                    ),
+                                  ),
+                                  backgroundColor: palette.primary,
+                                ),
+                              );
+                              return;
+                            }
+                            await configNotifier.updateStorageLocation(
+                              mode: mode,
+                            );
+                          },
+                  ),
+                ),
+              );
+            }),
+            const SizedBox(height: 4),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: palette.background,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: palette.border),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.info_outline_rounded,
+                    size: 16,
+                    color: palette.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      switch (deployment.storageMode) {
+                        StorageLocationMode.local =>
+                          'データは外部サーバーへ送信されず、この端末内のみに安全に保存されます。',
+                        StorageLocationMode.cloudDrive => '「データ管理・バックアップ」から統合バックアップJSONを書き出し、iCloud Drive や Google Drive に保存して別端末で読み込んでください。',
+                        StorageLocationMode.cloudDb =>
+                          deployment.isMultiUserMode
+                              ? '現在、複数人チームモード（有効メンバー ${settings.activeMembers.length}名）で稼働中です。権限管理は「基本・事業者情報」から行えます。'
+                              : '現在は1名（管理者）でのクラウドDB利用中です。「基本・事業者情報」で有効メンバーを2名以上にすると自動でチーム運用に切り替わります。',
+                      },
+                      style: typo.caption.copyWith(
+                        color: palette.textSecondary,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Divider(height: 20, color: palette.border),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.build_outlined,
+                            size: 14,
+                            color: palette.textSecondary,
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              '【開発検証用】契約プラン状態',
+                              style: typo.bodySmall.copyWith(
+                                fontWeight: FontWeight.bold,
+                                color: palette.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                Switch.adaptive(
+                  value: deployment.subscriptionPlan.isPro,
+                  activeTrackColor: palette.primary,
+                  onChanged: !canManageDeployment
+                      ? null
+                      : (isPro) async {
+                          final nextPlan = isPro
+                              ? SubscriptionPlan.pro
+                              : SubscriptionPlan.free;
+                          await configNotifier.updateSubscriptionPlan(nextPlan);
+                        },
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+================================================================================
+FILE: lib\features\settings\sections\general_tenant_section.dart
+================================================================================
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/soho_theme_extension.dart';
+import '../../../core/widgets/soho_responsive_widgets.dart';
+import '../settings_provider.dart';
+import '../tenant_member_model.dart';
+
+/// 🏢 グループA-1：事業者名・メンバー管理（RBAC）・運営形態・決算月設定セクション
+class GeneralTenantSection extends ConsumerStatefulWidget {
+  const GeneralTenantSection({super.key});
+
+  @override
+  ConsumerState<GeneralTenantSection> createState() =>
+      _GeneralTenantSectionState();
+}
+
+class _GeneralTenantSectionState extends ConsumerState<GeneralTenantSection> {
+  late final TextEditingController _companyNameCtrl;
+  bool _initialized = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _companyNameCtrl = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _companyNameCtrl.dispose();
+    super.dispose();
+  }
+
+  InputDecoration _buildInputDecoration(
+    AppThemePalette palette, {
+    String? hintText,
+    EdgeInsetsGeometry contentPadding = const EdgeInsets.symmetric(
+      horizontal: 12,
+      vertical: 10,
+    ),
+  }) {
+    return InputDecoration(
+      hintText: hintText,
+      hintStyle: TextStyle(color: palette.textSecondary.withValues(alpha: 0.7)),
+      filled: true,
+      fillColor: palette.background,
+      contentPadding: contentPadding,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: palette.border, width: 1.2),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: palette.border, width: 1.2),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: palette.primary, width: 1.6),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
+    final notifier = ref.read(settingsProvider.notifier);
+
+    if (!_initialized) {
+      _companyNameCtrl.text = settings.companyName;
+      _initialized = true;
+    }
+
+    final isCorporate = settings.businessMode == BusinessMode.corporate;
+    final canManage = settings.canManageMembers;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // ============================================================
+        // 1. 事業者名・運営形態・決算月（管理者のみ編集可）
+        // ============================================================
+        _buildTenantBasicCard(
+          context: context,
+          palette: palette,
+          typo: typo,
+          settings: settings,
+          notifier: notifier,
+          isCorporate: isCorporate,
+          canManage: canManage,
+        ),
+        const SizedBox(height: 14),
+
+        // ============================================================
+        // 2. メンバー・権限管理（RBAC・管理者のみ追加/編集可）
+        // ============================================================
+        _buildMemberManagementCard(
+          context: context,
+          palette: palette,
+          typo: typo,
+          settings: settings,
+          notifier: notifier,
+          canManage: canManage,
+        ),
+      ],
+    );
+  }
+
+  /// 🏢 1. 事業者名・運営形態・決算月
+  Widget _buildTenantBasicCard({
+    required BuildContext context,
+    required AppThemePalette palette,
+    required SohoTypography typo,
+    required AppSettings settings,
+    required SettingsNotifier notifier,
+    required bool isCorporate,
+    required bool canManage,
+  }) {
+    return Card(
+      color: palette.card,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: palette.border, width: 1.0),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.business_rounded, size: 18, color: palette.primary),
+                const SizedBox(width: 8),
+                Text('事業者名・運営形態・決算月', style: typo.titleMedium),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text('事業者名 / 屋号（ホーム画面・全帳票PDF共通）', style: typo.bodySmall),
+            const SizedBox(height: 6),
+            TextField(
+              controller: _companyNameCtrl,
+              enabled: canManage,
+              style: typo.bodyMedium,
+              decoration: _buildInputDecoration(
+                palette,
+                hintText: '例: 株式会社SOHO LIFE / 山田デザイン事務所',
+              ),
+              onChanged: (val) => notifier.updateCompanyName(val),
+            ),
+            const SizedBox(height: 14),
+            Text('運営形態モード', style: typo.bodySmall),
+            const SizedBox(height: 6),
+            SizedBox(
+              width: double.infinity,
+              child: CupertinoSlidingSegmentedControl<BusinessMode>(
+                groupValue: settings.businessMode,
+                backgroundColor: palette.cardElevated,
+                thumbColor: palette.primary,
+                children: {
+                  for (final mode in BusinessMode.values)
+                    mode: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Text(
+                        mode.label,
+                        style: typo.bodySmall.copyWith(
+                          color: settings.businessMode == mode
+                              ? palette.onPrimary
+                              : palette.textPrimary,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                },
+                onValueChanged: canManage
+                    ? (val) {
+                        if (val != null) notifier.updateBusinessMode(val);
+                      }
+                    : (_) {},
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('事業年度 決算月', style: typo.bodyMedium),
+                      Text(
+                        isCorporate ? '法人の定款に定められた決算月を選択' : '個人事業主は12月決算固定です',
+                        style: typo.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+                DropdownButton<int>(
+                  value: settings.effectiveFiscalEndMonth,
+                  dropdownColor: palette.card,
+                  style: typo.bodyMedium.copyWith(fontWeight: FontWeight.bold),
+                  items: List.generate(12, (i) => i + 1)
+                      .map(
+                        (m) => DropdownMenuItem(value: m, child: Text('$m月決算')),
+                      )
+                      .toList(),
+                  onChanged: (isCorporate && canManage)
+                      ? (val) {
+                          if (val != null) notifier.updateFiscalEndMonth(val);
+                        }
+                      : null,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 👥 2. メンバー・権限管理（RBAC）
+  Widget _buildMemberManagementCard({
+    required BuildContext context,
+    required AppThemePalette palette,
+    required SohoTypography typo,
+    required AppSettings settings,
+    required SettingsNotifier notifier,
+    required bool canManage,
+  }) {
+    return Card(
+      color: palette.card,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: palette.border, width: 1.0),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.groups_rounded, size: 18, color: palette.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'メンバー・権限管理 (${settings.activeMembers.length}名有効)',
+                    style: typo.titleMedium,
+                  ),
+                ),
+                if (canManage)
+                  TextButton.icon(
+                    onPressed: () =>
+                        _showMemberEditSheet(context, palette, typo, notifier),
+                    icon: Icon(
+                      Icons.person_add_alt_1_rounded,
+                      size: 16,
+                      color: palette.primary,
+                    ),
+                    label: Text(
+                      '追加',
+                      style: typo.bodySmall.copyWith(
+                        color: palette.primary,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            for (final member in settings.members)
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: palette.cardElevated,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: member.id == settings.activeMemberId
+                        ? palette.primary
+                        : palette.border,
+                    width: member.id == settings.activeMemberId ? 1.4 : 1.0,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  member.displayName,
+                                  style: typo.bodyMedium.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                    color: member.isActive
+                                        ? palette.textPrimary
+                                        : palette.textMuted,
+                                  ),
+                                ),
+                              ),
+                              if (!member.isActive) ...[
+                                const SizedBox(width: 6),
+                                Text('(無効)', style: typo.caption),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${member.role.label} / 扶養親族: ${member.dependentsCount}人',
+                            style: typo.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (canManage)
+                      IconButton(
+                        icon: Icon(
+                          Icons.edit_outlined,
+                          size: 18,
+                          color: palette.textSecondary,
+                        ),
+                        onPressed: () => _showMemberEditSheet(
+                          context,
+                          palette,
+                          typo,
+                          notifier,
+                          target: member,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showMemberEditSheet(
+    BuildContext context,
+    AppThemePalette palette,
+    SohoTypography typo,
+    SettingsNotifier notifier, {
+    TenantMember? target,
+  }) {
+    final isEdit = target != null;
+    final nameCtrl = TextEditingController(text: target?.displayName ?? '');
+    final officialCtrl = TextEditingController(
+      text: target?.employeeName ?? '',
+    );
+    var selectedRole = target?.role ?? UserRole.member;
+    var dependents = target?.dependentsCount ?? 0;
+    var isActive = target?.isActive ?? true;
+
+    showSohoAdaptiveSheet<void>(
+      context: context,
+      palette: palette,
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (sheetCtx, setSheetState) {
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  isEdit ? 'メンバー情報・権限の編集' : '新規メンバー追加',
+                  style: typo.titleMedium,
+                ),
+                const SizedBox(height: 12),
+                Text('表示名（画面・切替ピル用）', style: typo.bodySmall),
+                const SizedBox(height: 4),
+                TextField(
+                  controller: nameCtrl,
+                  style: typo.bodyMedium,
+                  decoration: _buildInputDecoration(
+                    palette,
+                    hintText: '例: 佐藤 健太',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text('正式氏名（給与明細・源泉徴収票印字用）', style: typo.bodySmall),
+                const SizedBox(height: 4),
+                TextField(
+                  controller: officialCtrl,
+                  style: typo.bodyMedium,
+                  decoration: _buildInputDecoration(
+                    palette,
+                    hintText: '空欄時は表示名を使用',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text('権限ロール (RBAC)', style: typo.bodySmall),
+                const SizedBox(height: 4),
+                DropdownButtonFormField<UserRole>(
+                  initialValue: selectedRole,
+                  dropdownColor: palette.card,
+                  style: typo.bodyMedium,
+                  decoration: _buildInputDecoration(palette),
+                  items: UserRole.values
+                      .map(
+                        (r) => DropdownMenuItem(value: r, child: Text(r.label)),
+                      )
+                      .toList(),
+                  onChanged: (val) {
+                    if (val != null) setSheetState(() => selectedRole = val);
+                  },
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('扶養親族等の数（甲欄）', style: typo.bodyMedium),
+                    Row(
+                      children: [
+                        IconButton(
+                          onPressed: dependents > 0
+                              ? () => setSheetState(() => dependents--)
+                              : null,
+                          icon: const Icon(Icons.remove_circle_outline),
+                        ),
+                        Text('$dependents人', style: typo.bodyMedium),
+                        IconButton(
+                          onPressed: () => setSheetState(() => dependents++),
+                          icon: const Icon(Icons.add_circle_outline),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                if (isEdit)
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('メンバーアカウント有効', style: typo.bodyMedium),
+                    value: isActive,
+                    activeTrackColor: palette.success,
+                    onChanged: (v) => setSheetState(() => isActive = v),
+                  ),
+                const SizedBox(height: 14),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: palette.primary,
+                    foregroundColor: palette.onPrimary,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  onPressed: () async {
+                    if (nameCtrl.text.trim().isEmpty) return;
+                    if (isEdit) {
+                      final err = await notifier.updateTenantMember(
+                        target.copyWith(
+                          displayName: nameCtrl.text.trim(),
+                          employeeName: officialCtrl.text.trim(),
+                          role: selectedRole,
+                          dependentsCount: dependents,
+                          isActive: isActive,
+                        ),
+                      );
+                      if (err != null && sheetCtx.mounted) {
+                        ScaffoldMessenger.of(sheetCtx)
+                            .showSnackBar(SnackBar(content: Text(err)));
+                        return;
+                      }
+                    } else {
+                      await notifier.addTenantMember(
+                        displayName: nameCtrl.text.trim(),
+                        employeeName: officialCtrl.text.trim(),
+                        role: selectedRole,
+                        dependentsCount: dependents,
+                      );
+                    }
+                    if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+                  },
+                  child: Text(
+                    isEdit ? '保存する' : '追加する',
+                    style: typo.bodyMedium.copyWith(
+                      color: palette.onPrimary,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+
+================================================================================
+FILE: lib\features\settings\sections\issuer_seal_section.dart
+================================================================================
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/soho_theme_extension.dart';
+import '../../../core/widgets/soho_confirm_delete_dialog.dart';
+import '../settings_provider.dart';
+
+/// 🏢 グループA-2：帳票発行者情報 ＆ 自社印影登録セクション (見積書・適格請求書共通基盤)
+class IssuerSealSection extends ConsumerStatefulWidget {
+  const IssuerSealSection({super.key});
+
+  @override
+  ConsumerState<IssuerSealSection> createState() => _IssuerSealSectionState();
+}
+
+class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
+  final ImagePicker _picker = ImagePicker();
+  bool _isExpanded = true;
+
+  Future<void> _pickAndSaveSealImage(SettingsNotifier notifier) async {
+    final (:palette, typo: _, settings: _) = ref.readSohoTheme(context);
+    try {
+      final XFile? picked = await _picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 512,
+        maxHeight: 512,
+        imageQuality: 90,
+      );
+      if (picked == null) return;
+
+      final Uint8List bytes = await picked.readAsBytes();
+      await notifier.updateCompanySeal(bytes);
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('自社印影を登録しました（帳票PDF出力に反映されます）'),
+            backgroundColor: palette.success,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('画像の読み込みに失敗しました: $e'),
+            backgroundColor: palette.critical,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _confirmAndRemoveSeal(SettingsNotifier notifier) async {
+    final (:palette, typo: _, settings: _) = ref.readSohoTheme(context);
+    final confirmed = await SohoConfirmDeleteDialog.show(
+      context,
+      title: '自社印影の削除',
+      itemName: '登録済み自社印影画像',
+      message:
+          '登録中の印影画像を削除します。\n※確定済みの過去帳票スナップショットには影響しませんが、新規発行帳票は印影枠非表示となります。',
+      confirmLabel: '削除する',
+      confirmColor: palette.warning,
+    );
+    if (!confirmed) return;
+
+    await notifier.removeCompanySeal();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('自社印影を削除しました'),
+          backgroundColor: palette.warning,
+        ),
+      );
+    }
+  }
+
+  InputDecoration _buildInputDecoration(
+    AppThemePalette palette,
+    SohoTypography typo, {
+    required String hintText,
+    String? errorText,
+  }) {
+    return InputDecoration(
+      hintText: hintText,
+      hintStyle: typo.bodyMedium.copyWith(
+        color: palette.textSecondary.withValues(alpha: 0.7),
+      ),
+      errorText: errorText,
+      errorStyle: typo.caption.copyWith(color: palette.critical),
+      filled: true,
+      fillColor: palette.background,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: palette.border, width: 1.2),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: palette.border, width: 1.2),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: palette.primary, width: 1.6),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final notifier = ref.read(settingsProvider.notifier);
+    final (:palette, :typo, settings: s) = ref.watchSohoTheme(context);
+    final hasSeal = s.companySealId != null && s.companySealId!.isNotEmpty;
+
+    final labelStyle = typo.caption.copyWith(
+      fontWeight: FontWeight.w600,
+      fontFamily: 'Monospace',
+      color: palette.textSecondary,
+    );
+
+    final inputTextStyle = typo.bodyMedium.copyWith(
+      fontFamily: 'Monospace',
+      color: palette.textPrimary,
+      fontWeight: FontWeight.w600,
+    );
+
+    return Card(
+      color: palette.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: _isExpanded ? palette.primary : palette.border,
+          width: _isExpanded ? 1.4 : 1.0,
+        ),
+      ),
+      child: Column(
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => setState(() => _isExpanded = !_isExpanded),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.verified_user_outlined,
+                    size: 18,
+                    color: palette.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '帳票発行者情報・自社印影設定',
+                      style: typo.titleMedium.copyWith(
+                        fontFamily: 'Monospace',
+                        fontWeight: FontWeight.bold,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: hasSeal
+                          ? palette.success.withValues(alpha: 0.18)
+                          : palette.textSecondary.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(
+                        color: hasSeal
+                            ? palette.success.withValues(alpha: 0.5)
+                            : palette.border,
+                        width: 0.8,
+                      ),
+                    ),
+                    child: Text(
+                      hasSeal ? '印影登録済' : '印影未登録',
+                      style: typo.badge.copyWith(
+                        fontFamily: 'Monospace',
+                        fontWeight: FontWeight.bold,
+                        color: hasSeal
+                            ? palette.success
+                            : palette.textSecondary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    _isExpanded ? Icons.expand_less : Icons.expand_more,
+                    size: 20,
+                    color: palette.textSecondary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_isExpanded) ...[
+            Divider(height: 1, color: palette.border),
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('適格請求書（インボイス登録番号 T+13桁）', style: labelStyle),
+                  const SizedBox(height: 4),
+                  TextFormField(
+                    initialValue: s.invoiceNumber,
+                    style: inputTextStyle,
+                    decoration: _buildInputDecoration(
+                      palette,
+                      typo,
+                      hintText: 'T1234567890123',
+                      errorText: s.isValidInvoiceNumber
+                          ? null
+                          : 'T + 13桁の半角数字で入力してください',
+                    ),
+                    onChanged: (val) =>
+                        notifier.updateIssuerDetails(invoiceNumber: val),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('郵便番号', style: labelStyle),
+                            const SizedBox(height: 4),
+                            TextFormField(
+                              initialValue: s.postalCode,
+                              style: inputTextStyle,
+                              decoration: _buildInputDecoration(
+                                palette,
+                                typo,
+                                hintText: '100-0001',
+                              ),
+                              onChanged: (val) =>
+                                  notifier.updateIssuerDetails(postalCode: val),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 3,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('電話番号', style: labelStyle),
+                            const SizedBox(height: 4),
+                            TextFormField(
+                              initialValue: s.phoneNumber,
+                              style: inputTextStyle,
+                              decoration: _buildInputDecoration(
+                                palette,
+                                typo,
+                                hintText: '03-0000-0000',
+                              ),
+                              onChanged: (val) => notifier.updateIssuerDetails(
+                                phoneNumber: val,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text('所在地（住所）', style: labelStyle),
+                  const SizedBox(height: 4),
+                  TextFormField(
+                    initialValue: s.address,
+                    style: typo.bodyMedium.copyWith(
+                      color: palette.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    decoration: _buildInputDecoration(
+                      palette,
+                      typo,
+                      hintText: '東京都千代田区千代田1-1',
+                    ),
+                    onChanged: (val) =>
+                        notifier.updateIssuerDetails(address: val),
+                  ),
+                  const SizedBox(height: 12),
+                  Text('振込先口座情報（請求書印字用）', style: labelStyle),
+                  const SizedBox(height: 4),
+                  TextFormField(
+                    initialValue: s.bankAccountInfo,
+                    maxLines: 2,
+                    style: typo.bodySmall.copyWith(
+                      fontFamily: 'Monospace',
+                      color: palette.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    decoration: _buildInputDecoration(
+                      palette,
+                      typo,
+                      hintText: '〇〇銀行 〇〇支店 普通 1234567 カ）ソーホーライフ',
+                    ),
+                    onChanged: (val) =>
+                        notifier.updateIssuerDetails(bankAccountInfo: val),
+                  ),
+                  const SizedBox(height: 14),
+                  Text('自社印影（透過PNG推奨 / 未登録時は帳票枠非表示）', style: labelStyle),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Container(
+                        width: 64,
+                        height: 64,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: palette.border, width: 1.2),
+                        ),
+                        child: FutureBuilder<Uint8List?>(
+                          future: notifier.loadCurrentCompanySealBytes(),
+                          builder: (context, snapshot) {
+                            final bytes = snapshot.data;
+                            if (bytes == null) {
+                              return Center(
+                                child: Text(
+                                  '未登録',
+                                  style: typo.badge.copyWith(
+                                    color: Colors.black54,
+                                    fontFamily: 'Monospace',
+                                  ),
+                                ),
+                              );
+                            }
+                            return Padding(
+                              padding: const EdgeInsets.all(4),
+                              child: Image.memory(bytes, fit: BoxFit.contain),
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            OutlinedButton.icon(
+                              icon: const Icon(Icons.upload_file, size: 16),
+                              label: Text(
+                                hasSeal ? '印影を変更' : '印影画像を選択',
+                                style: typo.bodySmall.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              onPressed: () => _pickAndSaveSealImage(notifier),
+                            ),
+                            if (hasSeal)
+                              OutlinedButton.icon(
+                                icon: Icon(
+                                  Icons.delete_outline,
+                                  size: 16,
+                                  color: palette.warning,
+                                ),
+                                label: Text(
+                                  '削除',
+                                  style: typo.bodySmall.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                    color: palette.warning,
+                                  ),
+                                ),
+                                onPressed: () =>
+                                    _confirmAndRemoveSeal(notifier),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+
+================================================================================
+FILE: lib\features\settings\sections\notification_settings_section.dart
+================================================================================
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/constants/module_type.dart';
+import '../../../core/module/module_registry_provider.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/soho_theme_extension.dart';
+import '../../../core/widgets/soho_notification_rule_tile.dart';
+import '../settings_provider.dart';
+
+/// 🔔 グループA-3：OSローカル通知・リマインド設定セクション（プラグインDI収集方式）
+/// - 各機能モジュール（SohoModule）から動的に通知ルール定義を収集して描画する
+/// - 分母 = DI展開された通知カード総数、分子 = 有効（ONかつ必須モジュール有効）数
+class NotificationSettingsSection extends ConsumerStatefulWidget {
+  const NotificationSettingsSection({super.key});
+
+  @override
+  ConsumerState<NotificationSettingsSection> createState() =>
+      _NotificationSettingsSectionState();
+}
+
+class _NotificationSettingsSectionState
+    extends ConsumerState<NotificationSettingsSection> {
+  bool _isExpanded = true;
+
+  @override
+  Widget build(BuildContext context) {
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
+    final registry = ref.watch(moduleRegistryProvider);
+
+    // 1. ModuleType定義順でDIレジストリから現在表示すべき通知ルールを収集
+    final deployedDescriptors = <NotificationRuleDescriptor>[];
+    for (final type in ModuleType.values) {
+      final module = registry[type];
+      if (module != null) {
+        deployedDescriptors.addAll(module.getNotificationRules(settings));
+      }
+    }
+
+    // 2. 展開された総数を分母、実効ON（必須モジュール有効 ＆ 通知スイッチON）を分子として算出
+    final totalCount = deployedDescriptors.length;
+    final enabledCount = deployedDescriptors.where((desc) {
+      final isModuleActive = desc.areRequiredModulesEnabled(
+        settings.activeModules,
+      );
+      final isRuleOn = settings.getNotificationRule(desc.ruleId).isEnabled;
+      return isModuleActive && isRuleOn;
+    }).length;
+
+    return Card(
+      color: palette.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: _isExpanded ? palette.primary : palette.border,
+          width: _isExpanded ? 1.4 : 1.0,
+        ),
+      ),
+      child: Column(
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => setState(() => _isExpanded = !_isExpanded),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.notifications_active_outlined,
+                    size: 18,
+                    color: palette.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'OSローカル通知・リマインド設定',
+                      style: typo.bodyMedium.copyWith(
+                        fontFamily: 'Monospace',
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: palette.primary.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      '$enabledCount / $totalCount 有効',
+                      style: typo.badge.copyWith(
+                        fontFamily: 'Monospace',
+                        color: palette.primary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    _isExpanded ? Icons.expand_less : Icons.expand_more,
+                    size: 20,
+                    color: palette.textSecondary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_isExpanded) ...[
+            Divider(height: 1, color: palette.border),
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '※未完了イベントが存在する場合のみ、基準日の指定営業日前に通知を発火します（完了時は自動キャンセル）。有効化されている機能モジュールのみ設定変更できます。',
+                    style: typo.caption.copyWith(color: palette.textSecondary),
+                  ),
+                  const SizedBox(height: 10),
+                  if (deployedDescriptors.isEmpty)
+                    Text(
+                      '現在表示可能な通知ルールはありません。',
+                      style: typo.bodySmall.copyWith(
+                        color: palette.textSecondary,
+                      ),
+                    )
+                  else
+                    ...deployedDescriptors.map(
+                      (desc) => SohoNotificationRuleTile(descriptor: desc),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+
+================================================================================
+FILE: lib\features\settings\settings_detail_sub_page.dart
+================================================================================
+import 'dart:ui';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
+import '../../core/widgets/soho_responsive_widgets.dart';
+import 'settings_provider.dart';
+
+/// ⚙️ 第2階層：設定詳細サブページ（共通受け皿）
+class SettingsDetailSubPage extends ConsumerWidget {
+  final String title;
+  final Widget child;
+
+  const SettingsDetailSubPage({
+    super.key,
+    required this.title,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
+
+    return Scaffold(
+      backgroundColor: palette.background,
+      appBar: AppBar(
+        title: Text(
+          title,
+          style: typo.titleMedium.copyWith(
+            fontFamily: 'Monospace',
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        backgroundColor: palette.card.withValues(alpha: 0.85),
+        elevation: 0,
+        flexibleSpace: ClipRect(
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+            child: Container(color: Colors.transparent),
+          ),
+        ),
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: SohoResponsiveContainer(
+          maxWidth: 840.0,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [child, const SizedBox(height: 32)],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+================================================================================
+FILE: lib\features\settings\settings_page.dart
+================================================================================
+import 'dart:ui';
+
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/constants/module_type.dart';
+import '../../core/module/module_registry_provider.dart';
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
+import '../../core/utils/responsive_helper.dart';
+import '../../core/vault/deployment_mode_provider.dart';
+import '../../core/vault/local_device_settings_storage.dart';
+import '../../core/widgets/soho_responsive_widgets.dart';
+import 'sections/appearance_section.dart';
+import 'sections/data_management_section.dart';
+import 'sections/deployment_mode_section.dart';
+import 'sections/general_tenant_section.dart';
+import 'sections/issuer_seal_section.dart';
+import 'sections/notification_settings_section.dart';
+import 'settings_detail_sub_page.dart';
+import 'settings_provider.dart';
+
+/// ⚙️ 設定画面（狭幅：2階層ナビゲーション / ワイド760pt以上：2ペイン Master-Detail）
+class SettingsPage extends ConsumerStatefulWidget {
+  const SettingsPage({super.key});
+
+  @override
+  ConsumerState<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends ConsumerState<SettingsPage> {
+  String _selectedItemId = 'deployment';
+
+  void _openSubPage(
+    BuildContext context, {
+    required String title,
+    required Widget child,
+  }) {
+    Navigator.push(
+      context,
+      CupertinoPageRoute<void>(
+        builder: (_) => SettingsDetailSubPage(title: title, child: child),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
+    final deviceConfig = ref.watch(localDeviceConfigProvider);
+    final deployment = ref.watch(deploymentStateProvider);
+    final notifier = ref.read(settingsProvider.notifier);
+    final registry = ref.watch(moduleRegistryProvider);
+    final isTwoPane = ResponsiveHelper.isTwoPane(context);
+    final isSoleProprietor =
+        settings.businessMode == BusinessMode.soleProprietor;
+
+    final visibleModules = ModuleType.values.where((type) {
+      if (!settings.canAccessModule(type)) return false;
+      if (isSoleProprietor &&
+          (type == ModuleType.payroll || type == ModuleType.yearEndTax)) {
+        return false;
+      }
+      return true;
+    }).toList();
+
+    final appearanceSummary =
+        '${settings.themeMode.label}・${settings.colorTheme.label}・文字:${settings.fontScale.label}';
+
+    final commonMenus = <_CommonMenuItem>[
+      _CommonMenuItem(
+        id: 'deployment',
+        icon: Icons.cloud_sync_rounded,
+        title: '運用スタイル・保存先設定',
+        subtitle: '現在: ${deployment.pattern.badgeLabel}',
+        sectionBuilder: () => const DeploymentModeSection(),
+      ),
+      _CommonMenuItem(
+        id: 'appearance',
+        icon: Icons.palette_outlined,
+        title: '外観・カラーテーマ・文字サイズ',
+        subtitle: appearanceSummary,
+        sectionBuilder: () => const AppearanceSection(),
+      ),
+      _CommonMenuItem(
+        id: 'tenant',
+        icon: Icons.business_rounded,
+        title: '事業者・メンバー管理',
+        subtitle: settings.isMultiUserMode
+            ? '事業者名・運営形態・決算月・メンバー権限（${settings.activeMembers.length}名有効）'
+            : '事業者名・運営形態・決算月',
+        sectionBuilder: () => const GeneralTenantSection(),
+      ),
+      if (settings.canEditTenantAndSeal)
+        _CommonMenuItem(
+          id: 'issuer_seal',
+          icon: Icons.verified_outlined,
+          title: '帳票発行者・自社印影',
+          subtitle: 'インボイスT番号・所在地・振込先・自社印影登録',
+          sectionBuilder: () => const IssuerSealSection(),
+        ),
+      _CommonMenuItem(
+        id: 'notifications',
+        icon: Icons.notifications_active_outlined,
+        title: '通知・リマインド設定',
+        subtitle: '勤怠・経費・給与・税務のOSローカル通知ルール',
+        sectionBuilder: () => const NotificationSettingsSection(),
+      ),
+      if (!settings.isMember)
+        _CommonMenuItem(
+          id: 'data_management',
+          icon: Icons.storage_rounded,
+          title: 'データ管理・バックアップ',
+          subtitle: deviceConfig.isCloudDriveMode
+              ? 'クラウド最新保存/取込・世代バックアップ・初期化'
+              : '世代バックアップ・ゴミ箱・全データ初期化',
+          sectionBuilder: () => const DataManagementSection(),
+        ),
+    ];
+
+    // 選択中IDに対応する詳細ペインコンテンツを解決（権限変更等で消えた場合は先頭へフォールバック）
+    Widget? resolvedDetailWidget;
+    String resolvedDetailTitle = '';
+
+    for (final item in commonMenus) {
+      if (item.id == _selectedItemId) {
+        resolvedDetailTitle = item.title;
+        resolvedDetailWidget = item.sectionBuilder();
+        break;
+      }
+    }
+
+    if (resolvedDetailWidget == null) {
+      for (final type in visibleModules) {
+        final moduleKey = 'module_${type.id}';
+        if (moduleKey == _selectedItemId) {
+          final isRegistered = registry.containsKey(type);
+          final isEnabled = settings.activeModules.contains(type);
+          final modulePlugin = registry[type];
+          if (isRegistered && isEnabled && modulePlugin != null) {
+            final section =
+                modulePlugin.buildSettingsSection(context) as Widget?;
+            if (section != null) {
+              resolvedDetailTitle = '${type.title} 設定';
+              resolvedDetailWidget = section;
+            }
+          }
+          break;
+        }
+      }
+    }
+
+    if (resolvedDetailWidget == null && commonMenus.isNotEmpty) {
+      final fallback = commonMenus.first;
+      resolvedDetailTitle = fallback.title;
+      resolvedDetailWidget = fallback.sectionBuilder();
+    }
+
+    final masterListWidget = SingleChildScrollView(
+      padding: EdgeInsets.all(isTwoPane ? 14 : 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildGroupHeader(palette, typo, 'グループA：事業者・共通基盤設定'),
+          Card(
+            color: palette.card,
+            margin: EdgeInsets.zero,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(color: palette.border, width: 1.0),
+            ),
+            child: Column(
+              children: [
+                for (int i = 0; i < commonMenus.length; i++) ...[
+                  if (i > 0)
+                    Divider(height: 1, indent: 52, color: palette.border),
+                  _buildCommonMenuTile(
+                    context: context,
+                    palette: palette,
+                    typo: typo,
+                    item: commonMenus[i],
+                    isFirst: i == 0,
+                    isLast: i == commonMenus.length - 1,
+                    isTwoPane: isTwoPane,
+                    isSelected:
+                        isTwoPane && _selectedItemId == commonMenus[i].id,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 24),
+          _buildGroupHeader(palette, typo, 'グループB：機能モジュール管理（プラグインDI）'),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12, left: 4, right: 4),
+            child: Text(
+              settings.isMember
+                  ? '一般メンバー権限では「勤怠・経費・給与・年末調整」の個人設定のみ利用可能です（機能のON/OFFは管理者が設定します）。'
+                  : 'ONにした機能だけがホーム画面で活性化し、行タップで詳細設定を開けます。',
+              style: typo.bodySmall.copyWith(
+                height: 1.4,
+                color: palette.textSecondary,
+              ),
+            ),
+          ),
+          for (final type in visibleModules)
+            buildModuleMenuCard(
+              context: context,
+              palette: palette,
+              typo: typo,
+              type: type,
+              isRegistered: registry.containsKey(type),
+              isEnabled: settings.activeModules.contains(type),
+              canToggle: !settings.isMember,
+              modulePlugin: registry[type],
+              isTwoPane: isTwoPane,
+              isSelected: isTwoPane && _selectedItemId == 'module_${type.id}',
+              onToggle: (val) {
+                notifier.toggleModule(type, val);
+                if (!val && _selectedItemId == 'module_${type.id}') {
+                  setState(() {
+                    _selectedItemId = commonMenus.first.id;
+                  });
+                } else if (val && isTwoPane) {
+                  setState(() {
+                    _selectedItemId = 'module_${type.id}';
+                  });
+                }
+              },
+            ),
+          const SizedBox(height: 32),
+        ],
+      ),
+    );
+
+    final detailPaneWidget = resolvedDetailWidget == null
+        ? null
+        : SingleChildScrollView(
+            key: ValueKey('settings_detail_$_selectedItemId'),
+            padding: const EdgeInsets.all(20),
+            child: SohoResponsiveContainer(
+              maxWidth: 760.0,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12, left: 4),
+                    child: Text(
+                      resolvedDetailTitle,
+                      style: typo.titleMedium.copyWith(
+                        fontFamily: 'Monospace',
+                        fontWeight: FontWeight.bold,
+                        color: palette.primary,
+                      ),
+                    ),
+                  ),
+                  resolvedDetailWidget,
+                  const SizedBox(height: 32),
+                ],
+              ),
+            ),
+          );
+    return Scaffold(
+      backgroundColor: palette.background,
+      appBar: AppBar(
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.settings_rounded, color: palette.primary, size: 20),
+            const SizedBox(width: 8),
+            Text(
+              '設定・環境構築',
+              style: typo.titleMedium.copyWith(
+                fontFamily: 'Monospace',
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ],
+        ),
+
+        backgroundColor: palette.card.withValues(alpha: 0.85),
+        elevation: 0,
+        flexibleSpace: ClipRect(
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+            child: Container(color: Colors.transparent),
+          ),
+        ),
+      ),
+      body: isTwoPane
+          ? SohoMasterDetailLayout(
+              palette: palette,
+              masterWidth: 360.0,
+              masterPane: masterListWidget,
+              detailPane: detailPaneWidget,
+              emptyDetailIcon: Icons.settings_outlined,
+              emptyDetailTitle: '設定項目を選択してください',
+              emptyDetailSubtitle: '左側のメニューから設定したい項目を選ぶと、ここに詳細設定が表示されます。',
+            )
+          : SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: SohoResponsiveContainer(
+                maxWidth: 840.0,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildGroupHeader(palette, typo, 'グループA：事業者・共通基盤設定'),
+                    Card(
+                      color: palette.card,
+                      margin: EdgeInsets.zero,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: BorderSide(color: palette.border, width: 1.0),
+                      ),
+                      child: Column(
+                        children: [
+                          for (int i = 0; i < commonMenus.length; i++) ...[
+                            if (i > 0)
+                              Divider(
+                                height: 1,
+                                indent: 52,
+                                color: palette.border,
+                              ),
+                            _buildCommonMenuTile(
+                              context: context,
+                              palette: palette,
+                              typo: typo,
+                              item: commonMenus[i],
+                              isFirst: i == 0,
+                              isLast: i == commonMenus.length - 1,
+                              isTwoPane: false,
+                              isSelected: false,
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    _buildGroupHeader(
+                      palette,
+                      typo,
+                      'グループB：機能モジュール管理（プラグインDI）',
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(
+                        bottom: 12,
+                        left: 4,
+                        right: 4,
+                      ),
+                      child: Text(
+                        settings.isMember
+                            ? '一般メンバー権限では「勤怠・経費・給与・年末調整」の個人設定のみ利用可能です（機能のON/OFFは管理者が設定します）。'
+                            : 'ONにした機能だけがホーム画面で活性化し、行タップで詳細設定を開けます。',
+                        style: typo.bodySmall.copyWith(
+                          height: 1.4,
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                    ),
+                    for (final type in visibleModules)
+                      buildModuleMenuCard(
+                        context: context,
+                        palette: palette,
+                        typo: typo,
+                        type: type,
+                        isRegistered: registry.containsKey(type),
+                        isEnabled: settings.activeModules.contains(type),
+                        canToggle: !settings.isMember,
+                        modulePlugin: registry[type],
+                        isTwoPane: false,
+                        isSelected: false,
+                        onToggle: (val) => notifier.toggleModule(type, val),
+                      ),
+                    const SizedBox(height: 32),
+                  ],
+                ),
+              ),
+            ),
+    );
+  }
+
+  Widget _buildCommonMenuTile({
+    required BuildContext context,
+    required AppThemePalette palette,
+    required SohoTypography typo,
+    required _CommonMenuItem item,
+    required bool isFirst,
+    required bool isLast,
+    required bool isTwoPane,
+    required bool isSelected,
+  }) {
+    final borderRadius = BorderRadius.vertical(
+      top: isFirst ? const Radius.circular(14) : Radius.zero,
+      bottom: isLast ? const Radius.circular(14) : Radius.zero,
+    );
+    return Material(
+      color: isSelected
+          ? palette.primary.withValues(alpha: 0.12)
+          : Colors.transparent,
+      borderRadius: borderRadius,
+      child: InkWell(
+        borderRadius: borderRadius,
+        onTap: () {
+          if (isTwoPane) {
+            setState(() => _selectedItemId = item.id);
+          } else {
+            _openSubPage(
+              context,
+              title: item.title,
+              child: item.sectionBuilder(),
+            );
+          }
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: isSelected
+                      ? palette.primary
+                      : palette.primaryContainer,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(
+                  item.icon,
+                  color: isSelected ? palette.onPrimary : palette.primary,
+                  size: 18,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.title,
+                      style: typo.bodyMedium.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: isSelected
+                            ? palette.primary
+                            : palette.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      item.subtitle,
+                      style: typo.caption.copyWith(
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: isSelected ? palette.primary : palette.textSecondary,
+                size: 20,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget buildModuleMenuCard({
+    required BuildContext context,
+    required AppThemePalette palette,
+    required SohoTypography typo,
+    required ModuleType type,
+    required bool isRegistered,
+    required bool isEnabled,
+    required bool canToggle,
+    required dynamic modulePlugin,
+    required bool isTwoPane,
+    required bool isSelected,
+    required ValueChanged onToggle,
+  }) {
+    final isActive = isEnabled && isRegistered;
+    final settingsSection = (isActive && modulePlugin != null)
+        ? modulePlugin.buildSettingsSection(context) as Widget?
+        : null;
+    final canOpenDetail = isActive && settingsSection != null;
+    final moduleKey = 'module_${type.id}';
+
+    return Card(
+      color: isSelected
+          ? palette.primary.withValues(alpha: 0.10)
+          : palette.card,
+      margin: const EdgeInsets.only(bottom: 10),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: isSelected
+              ? palette.primary
+              : (isActive ? palette.primary : palette.border),
+          width: isSelected ? 2.0 : (isActive ? 1.5 : 1.0),
+        ),
+      ),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: InkWell(
+                borderRadius: const BorderRadius.horizontal(
+                  left: Radius.circular(14),
+                ),
+                onTap: canOpenDetail
+                    ? () {
+                        if (isTwoPane) {
+                          setState(() => _selectedItemId = moduleKey);
+                        } else {
+                          _openSubPage(
+                            context,
+                            title: '${type.title} 設定',
+                            child: settingsSection,
+                          );
+                        }
+                      }
+                    : null,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? palette.primary
+                              : (isRegistered
+                                    ? palette.primaryContainer
+                                    : palette.textSecondary.withValues(
+                                        alpha: 0.12,
+                                      )),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Icon(
+                          type.icon,
+                          color: isSelected
+                              ? palette.onPrimary
+                              : (isRegistered
+                                    ? palette.primary
+                                    : palette.textSecondary),
+                          size: 18,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    type.title,
+                                    style: typo.bodyMedium.copyWith(
+                                      fontWeight: FontWeight.bold,
+                                      color: isSelected
+                                          ? palette.primary
+                                          : (isRegistered
+                                                ? palette.textPrimary
+                                                : palette.textSecondary),
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                if (!isRegistered) ...[
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: palette.textSecondary.withValues(
+                                        alpha: 0.15,
+                                      ),
+                                      borderRadius: BorderRadius.circular(4),
+                                      border: Border.all(
+                                        color: palette.border,
+                                        width: 0.8,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      '準備中 (${type.phaseName})',
+                                      style: typo.caption.copyWith(
+                                        fontFamily: 'Monospace',
+                                        color: palette.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              type.subtitle,
+                              style: typo.caption.copyWith(
+                                color: palette.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (canOpenDetail) ...[
+                        const SizedBox(width: 6),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          color: palette.primary,
+                          size: 20,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            VerticalDivider(
+              width: 1,
+              indent: 10,
+              endIndent: 10,
+              color: palette.border,
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Center(
+                child: Switch.adaptive(
+                  value: isActive,
+                  onChanged: (isRegistered && canToggle) ? onToggle : null,
+                  activeThumbColor: palette.onPrimary,
+                  activeTrackColor: palette.primary,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGroupHeader(
+    AppThemePalette palette,
+    SohoTypography typo,
+    String title,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8, left: 4),
+      child: Text(
+        title,
+        style: typo.bodyMedium.copyWith(
+          color: palette.primary,
+          fontWeight: FontWeight.bold,
+          fontFamily: 'Monospace',
+        ),
+      ),
+    );
+  }
+}
+
+class _CommonMenuItem {
+  final String id;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Widget Function() sectionBuilder;
+  const _CommonMenuItem({
+    required this.id,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.sectionBuilder,
+  });
+}
+
+
+================================================================================
+FILE: lib\features\settings\settings_provider.dart
+================================================================================
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/constants/module_type.dart';
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
+import '../../core/utils/record_helper.dart';
+import '../../core/vault/local_device_settings_storage.dart';
+import '../../core/vault/receipt_storage_repository.dart';
+import '../../core/vault/storage_directory_provider.dart';
+import '../../core/vault/vault_migrator.dart';
+import '../../core/vault/vault_storage.dart';
+import 'tenant_member_model.dart';
+
+/// 👤 ユーザー権限ロール Enum (`spec_core-v5.md` 準拠)
+enum UserRole {
+  admin('管理者 (Admin)', '全設定・全データ管理・初期化権限'),
+  accountant('経理担当 (Accountant)', '経費・給与・決算データの閲覧・編集権限'),
+  member('一般メンバー (Member)', '自身の打刻・経費申請のみ');
+
+  final String label;
+  final String description;
+  const UserRole(this.label, this.description);
+}
+
+/// 🏢 運営形態モード Enum
+enum BusinessMode {
+  corporate('1人法人モード', '役員報酬・社保・立替経費消込'),
+  soleProprietor('個人事業主モード', '12月決算・事業主貸借・単独確定');
+
+  final String label;
+  final String description;
+  const BusinessMode(this.label, this.description);
+}
+
+/// 🔔 機能別OSローカル通知ルール設定モデル (`spec_core-v5.md` 第7.2項準拠)
+class NotificationRuleConfig {
+  final String ruleId;
+  final String moduleTitle;
+  final bool isEnabled;
+  final int daysBefore;
+  final int notifyHour;
+  final int notifyMinute;
+
+  const NotificationRuleConfig({
+    required this.ruleId,
+    required this.moduleTitle,
+    this.isEnabled = true,
+    required this.daysBefore,
+    this.notifyHour = 8,
+    this.notifyMinute = 0,
+  });
+
+  NotificationRuleConfig copyWith({
+    bool? isEnabled,
+    int? daysBefore,
+    int? notifyHour,
+    int? notifyMinute,
+  }) {
+    return NotificationRuleConfig(
+      ruleId: ruleId,
+      moduleTitle: moduleTitle,
+      isEnabled: isEnabled ?? this.isEnabled,
+      daysBefore: daysBefore ?? this.daysBefore,
+      notifyHour: notifyHour ?? this.notifyHour,
+      notifyMinute: notifyMinute ?? this.notifyMinute,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'ruleId': ruleId,
+    'moduleTitle': moduleTitle,
+    'isEnabled': isEnabled,
+    'daysBefore': daysBefore,
+    'notifyHour': notifyHour,
+    'notifyMinute': notifyMinute,
+  };
+
+  factory NotificationRuleConfig.fromJson(Map<String, dynamic> json) {
+    return NotificationRuleConfig(
+      ruleId: json['ruleId'] as String? ?? '',
+      moduleTitle: json['moduleTitle'] as String? ?? '',
+      isEnabled: json['isEnabled'] as bool? ?? true,
+      daysBefore: (json['daysBefore'] as num?)?.toInt() ?? 3,
+      notifyHour: (json['notifyHour'] as num?)?.toInt() ?? 8,
+      notifyMinute: (json['notifyMinute'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  static Map<String, NotificationRuleConfig> defaults() => const {
+    '1001': NotificationRuleConfig(
+      ruleId: '1001',
+      moduleTitle: '勤怠管理（月次締め・打刻漏れ）',
+      daysBefore: 3,
+    ),
+    '200000': NotificationRuleConfig(
+      ruleId: '200000',
+      moduleTitle: '販売管理（入金期日リマインド）',
+      daysBefore: 3,
+    ),
+    '3001': NotificationRuleConfig(
+      ruleId: '3001',
+      moduleTitle: '給与・立替経費精算期限',
+      daysBefore: 7,
+    ),
+    '3003': NotificationRuleConfig(
+      ruleId: '3003',
+      moduleTitle: '給与支給予定日超過アラート',
+      daysBefore: 0,
+      notifyHour: 9,
+      notifyMinute: 0,
+    ),
+    '4001': NotificationRuleConfig(
+      ruleId: '4001',
+      moduleTitle: '年末調整（控除申告・提出期限）',
+      daysBefore: 7,
+    ),
+    '5001': NotificationRuleConfig(
+      ruleId: '5001',
+      moduleTitle: '納税管理（国税・地方税納付期限）',
+      daysBefore: 10,
+    ),
+  };
+}
+
+/// ⚙️ アプリ共通設定モデル (`spec_core-v5.md` / `10_multiuser_roadmap.md` 準拠)
+class AppSettings {
+  final String companyName;
+  final String tenantId;
+  final List<TenantMember> members;
+  final String activeMemberId;
+  final BusinessMode businessMode;
+  final AppThemeMode themeMode;
+  final SohoColorTheme colorTheme;
+  final SohoFontScale fontScale;
+  final Set<ModuleType> activeModules;
+  final DateTime lastUpdatedAt;
+
+  // --- 帳票発行者情報・印影参照ID (テナント共通基盤) ---
+  final String postalCode;
+  final String address;
+  final String phoneNumber;
+  final String invoiceNumber;
+  final String bankAccountInfo;
+  final String? companySealId;
+
+  // --- 事業年度決算月 ---
+  final int fiscalEndMonth;
+
+  // --- 機能別OS通知ルール設定 ---
+  final Map<String, NotificationRuleConfig> notificationRules;
+
+  const AppSettings({
+    required this.companyName,
+    required this.tenantId,
+    required this.members,
+    required this.activeMemberId,
+    required this.businessMode,
+    required this.themeMode,
+    this.colorTheme = SohoColorTheme.classic,
+    this.fontScale = SohoFontScale.standard,
+    required this.activeModules,
+    required this.lastUpdatedAt,
+    this.postalCode = '',
+    this.address = '',
+    this.phoneNumber = '',
+    this.invoiceNumber = '',
+    this.bankAccountInfo = '',
+    this.companySealId,
+    this.fiscalEndMonth = 3,
+    this.notificationRules = const {},
+  });
+
+  List<TenantMember> get activeMembers =>
+      members.where((m) => m.isActive).toList();
+
+  bool get isMultiUserMode => activeMembers.length >= 2;
+
+  TenantMember get currentMember {
+    final active = activeMembers;
+    if (active.isEmpty) {
+      return members.isNotEmpty
+          ? members.first
+          : const TenantMember(
+              id: 'mem-owner',
+              userId: 'owner',
+              displayName: 'オーナー',
+              role: UserRole.admin,
+            );
+    }
+    return active.firstWhere(
+      (m) => m.id == activeMemberId,
+      orElse: () => active.first,
+    );
+  }
+
+  // 既存コード互換ゲッター
+  String get userId => currentMember.userId;
+  UserRole get userRole => currentMember.role;
+  String get employeeName => currentMember.employeeName;
+  int get dependentsCount => currentMember.dependentsCount;
+
+  // 3ロール RBAC 権限判定ゲッター
+  bool get isAdmin => userRole == UserRole.admin;
+  bool get isAccountant => userRole == UserRole.accountant;
+  bool get isMember => userRole == UserRole.member;
+
+  /// 管理者または経理担当（全モジュールの承認・確定・一括操作・マスタ管理可）
+  bool get canManageRecords => isAdmin || isAccountant;
+
+  /// 指定された userId のレコードを操作・編集可能か（管理者/経理、または本人レコード）
+  bool canEditUserRecord(String recordUserId) =>
+      canManageRecords || recordUserId == userId;
+
+  bool get canApproveAndManagePayroll => canManageRecords;
+  bool get canSwitchTargetUser => isMultiUserMode && canManageRecords;
+  bool get canEditTenantAndSeal => isAdmin;
+  bool get canManageMembers => isAdmin;
+
+  bool canAccessModule(ModuleType type) {
+    if (!isMember) return true;
+    return type == ModuleType.attendance ||
+        type == ModuleType.expense ||
+        type == ModuleType.payroll ||
+        type == ModuleType.yearEndTax;
+  }
+
+  int get effectiveFiscalEndMonth =>
+      businessMode == BusinessMode.soleProprietor ? 12 : fiscalEndMonth;
+
+  /// 初回起動時は固有の tenantId を自動採番（1人複数端末クラウドドライブ紐付けの一意識別子）
+  factory AppSettings.initial({String? customTenantId}) {
+    const ownerMember = TenantMember(
+      id: 'mem-owner',
+      userId: 'owner',
+      displayName: 'オーナー',
+      employeeName: '',
+      role: UserRole.admin,
+    );
+    final generatedTenantId =
+        (customTenantId != null && customTenantId.trim().isNotEmpty)
+        ? customTenantId.trim()
+        : RecordHelper.generateRecordId('tnt');
+
+    return AppSettings(
+      companyName: 'SOHO LIFE Office',
+      tenantId: generatedTenantId,
+      members: const [ownerMember],
+      activeMemberId: ownerMember.id,
+      businessMode: BusinessMode.corporate,
+      themeMode: AppThemeMode.navy,
+      colorTheme: SohoColorTheme.classic,
+      fontScale: SohoFontScale.standard,
+      activeModules: const {},
+      lastUpdatedAt: DateTime.now(),
+      notificationRules: NotificationRuleConfig.defaults(),
+    );
+  }
+
+  bool get isSoloCorporation => businessMode == BusinessMode.corporate;
+  bool isModuleEnabled(ModuleType type) => activeModules.contains(type);
+
+  bool get isValidInvoiceNumber {
+    final trimmed = invoiceNumber.trim();
+    if (trimmed.isEmpty) return true;
+    return RegExp(r'^T\d{13}$').hasMatch(trimmed);
+  }
+
+  NotificationRuleConfig getNotificationRule(String ruleId) {
+    return notificationRules[ruleId] ??
+        NotificationRuleConfig.defaults()[ruleId] ??
+        NotificationRuleConfig(
+          ruleId: ruleId,
+          moduleTitle: '通知ルール',
+          daysBefore: 3,
+        );
+  }
+
+  AppSettings copyWith({
+    String? companyName,
+    String? tenantId,
+    List<TenantMember>? members,
+    String? activeMemberId,
+    BusinessMode? businessMode,
+    AppThemeMode? themeMode,
+    SohoColorTheme? colorTheme,
+    SohoFontScale? fontScale,
+    Set<ModuleType>? activeModules,
+    DateTime? lastUpdatedAt,
+    String? postalCode,
+    String? address,
+    String? phoneNumber,
+    String? invoiceNumber,
+    String? bankAccountInfo,
+    String? companySealId,
+    bool clearCompanySeal = false,
+    int? fiscalEndMonth,
+    Map<String, NotificationRuleConfig>? notificationRules,
+  }) {
+    return AppSettings(
+      companyName: companyName ?? this.companyName,
+      tenantId: tenantId ?? this.tenantId,
+      members: members ?? this.members,
+      activeMemberId: activeMemberId ?? this.activeMemberId,
+      businessMode: businessMode ?? this.businessMode,
+      themeMode: themeMode ?? this.themeMode,
+      colorTheme: colorTheme ?? this.colorTheme,
+      fontScale: fontScale ?? this.fontScale,
+      activeModules: activeModules ?? this.activeModules,
+      lastUpdatedAt: lastUpdatedAt ?? DateTime.now(),
+      postalCode: postalCode ?? this.postalCode,
+      address: address ?? this.address,
+      phoneNumber: phoneNumber ?? this.phoneNumber,
+      invoiceNumber: invoiceNumber ?? this.invoiceNumber,
+      bankAccountInfo: bankAccountInfo ?? this.bankAccountInfo,
+      companySealId: clearCompanySeal
+          ? null
+          : (companySealId ?? this.companySealId),
+      fiscalEndMonth: fiscalEndMonth ?? this.fiscalEndMonth,
+      notificationRules: notificationRules ?? this.notificationRules,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'companyName': companyName,
+      'tenantId': tenantId,
+      'members': members.map((m) => m.toJson()).toList(),
+      'activeMemberId': activeMemberId,
+      'businessMode': businessMode.name,
+      'themeMode': themeMode.name,
+      'colorTheme': colorTheme.toJson(),
+      'fontScale': fontScale.toJson(),
+      'activeModules': activeModules.map((m) => m.name).toList(),
+      'lastUpdatedAt': lastUpdatedAt.toIso8601String(),
+      'postalCode': postalCode,
+      'address': address,
+      'phoneNumber': phoneNumber,
+      'invoiceNumber': invoiceNumber,
+      'bankAccountInfo': bankAccountInfo,
+      'companySealId': companySealId,
+      'fiscalEndMonth': fiscalEndMonth,
+      'notificationRules': notificationRules.map(
+        (key, value) => MapEntry(key, value.toJson()),
+      ),
+    };
+  }
+
+  factory AppSettings.fromJson(Map<String, dynamic> json) {
+    final modeStr = json['businessMode'] as String? ?? 'corporate';
+    final businessMode = BusinessMode.values.firstWhere(
+      (e) => e.name == modeStr,
+      orElse: () => BusinessMode.corporate,
+    );
+    final themeStr = json['themeMode'] as String? ?? 'navy';
+    final themeMode = AppThemeMode.values.firstWhere(
+      (e) => e.name == themeStr,
+      orElse: () => AppThemeMode.navy,
+    );
+    final colorTheme = SohoColorTheme.fromJson(json['colorTheme'] as String?);
+    final fontScale = SohoFontScale.fromJson(json['fontScale'] as String?);
+
+    final rawMembers = json['members'] as List<dynamic>?;
+    final List<TenantMember> parsedMembers;
+    if (rawMembers != null && rawMembers.isNotEmpty) {
+      parsedMembers = rawMembers
+          .whereType<Map>()
+          .map((e) => TenantMember.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+    } else {
+      final legacyUserId = json['userId'] as String? ?? 'owner';
+      final legacyEmpName = json['employeeName'] as String? ?? '';
+      final legacyRoleStr = json['userRole'] as String? ?? 'admin';
+      final legacyRole = UserRole.values.firstWhere(
+        (e) => e.name == legacyRoleStr,
+        orElse: () => UserRole.admin,
+      );
+      parsedMembers = [
+        TenantMember(
+          id: 'mem-owner',
+          userId: legacyUserId,
+          displayName: legacyEmpName.isNotEmpty ? legacyEmpName : 'オーナー',
+          employeeName: legacyEmpName,
+          role: legacyRole,
+          dependentsCount: (json['dependentsCount'] as num?)?.toInt() ?? 0,
+        ),
+      ];
+    }
+
+    final activeList = (json['activeModules'] as List<dynamic>?) ?? [];
+    final activeModules = activeList
+        .map(
+          (e) => ModuleType.values.firstWhere(
+            (m) => m.name == e.toString(),
+            orElse: () => ModuleType.attendance,
+          ),
+        )
+        .toSet();
+    final updatedAtStr = json['lastUpdatedAt'] as String?;
+    final mergedRules = Map<String, NotificationRuleConfig>.from(
+      NotificationRuleConfig.defaults(),
+    );
+    final rawRules = json['notificationRules'];
+    if (rawRules is Map<String, dynamic>) {
+      rawRules.forEach((key, val) {
+        if (val is Map<String, dynamic>) {
+          mergedRules[key] = NotificationRuleConfig.fromJson(val);
+        }
+      });
+    }
+
+    final rawTenant = (json['tenantId'] as String? ?? '').trim();
+
+    return AppSettings(
+      companyName: json['companyName'] as String? ?? 'SOHO LIFE Office',
+      tenantId: rawTenant.isEmpty ? 'default-tenant' : rawTenant,
+      members: parsedMembers,
+      activeMemberId:
+          json['activeMemberId'] as String? ?? parsedMembers.first.id,
+      businessMode: businessMode,
+      themeMode: themeMode,
+      colorTheme: colorTheme,
+      fontScale: fontScale,
+      activeModules: activeModules,
+      lastUpdatedAt: updatedAtStr != null
+          ? DateTime.tryParse(updatedAtStr) ?? DateTime.now()
+          : DateTime.now(),
+      postalCode: json['postalCode'] as String? ?? '',
+      address: json['address'] as String? ?? '',
+      phoneNumber: json['phoneNumber'] as String? ?? '',
+      invoiceNumber: json['invoiceNumber'] as String? ?? '',
+      bankAccountInfo: json['bankAccountInfo'] as String? ?? '',
+      companySealId: json['companySealId'] as String?,
+      fiscalEndMonth: (json['fiscalEndMonth'] as num?)?.toInt() ?? 3,
+      notificationRules: mergedRules,
+    );
+  }
+}
+
+/// ⚙️ アプリ共通設定 StateNotifier (`spec_core-v5.md` / 1人複数端末クラウドドライブ対応)
+class SettingsNotifier extends StateNotifier<AppSettings> {
+  final VaultStorage _vaultStorage;
+  final ReceiptStorageRepository _receiptStorage;
+  final StorageDirectoryService _directoryService;
+  final LocalDeviceConfigNotifier _deviceConfigNotifier;
+
+  SettingsNotifier(
+    this._vaultStorage,
+    this._receiptStorage,
+    this._directoryService,
+    this._deviceConfigNotifier,
+  ) : super(AppSettings.initial()) {
+    _loadFromVault();
+  }
+
+  /// アプリ起動時・フォアグラウンド復帰時に設定を再読み込み
+  Future<void> reloadFromVault() => _loadFromVault();
+
+  Future<void> _loadFromVault() async {
+    try {
+      // クラウドドライブ有効時はマニフェストの tenantId を優先確認
+      final activeBaseDir = await _directoryService
+          .resolveActiveBaseDirectory();
+      final manifest = await _directoryService.readTenantManifest(
+        activeBaseDir,
+      );
+      final preferredTenantId = manifest?.tenantId;
+
+      Map<String, dynamic>? json;
+      if (preferredTenantId != null && preferredTenantId.isNotEmpty) {
+        json = await _vaultStorage.readVaultForTenant(
+          baseVaultKey: VaultStorage.vaultSettings,
+          tenantId: preferredTenantId,
+        );
+      }
+      json ??= await _vaultStorage.readVault(VaultStorage.vaultSettings);
+
+      if (json != null) {
+        final loaded = AppSettings.fromJson(json);
+        await _migrateDefaultTenantIfNeeded(loaded);
+      } else {
+        // 初回新規起動：固有UUIDの tenantId を刻印して初期保存
+        await _saveToVault();
+      }
+    } catch (_) {}
+  }
+
+  /// 旧 `'default-tenant'` で運用されていた場合、固有UUIDの `tenantId` へシームレス自動移行
+  Future<void> _migrateDefaultTenantIfNeeded(AppSettings loaded) async {
+    if (loaded.tenantId != 'default-tenant') {
+      state = loaded;
+      await _vaultStorage.writeVaultForTenant(
+        baseVaultKey: VaultStorage.vaultSettings,
+        tenantId: loaded.tenantId,
+        data: loaded.toJson(),
+      );
+      return;
+    }
+
+    final newTenantId = RecordHelper.generateRecordId('tnt');
+    try {
+      final baseDir = await _directoryService.resolveActiveBaseDirectory();
+      final legacyBlobDir = Directory(
+        '${baseDir.path}/receipt_blobs_tenant_default-tenant',
+      );
+      final newBlobDir = Directory(
+        '${baseDir.path}/receipt_blobs_tenant_$newTenantId',
+      );
+      if (await legacyBlobDir.exists() && !await newBlobDir.exists()) {
+        await legacyBlobDir.rename(newBlobDir.path);
+      }
+    } catch (_) {}
+
+    final migrated = loaded.copyWith(
+      tenantId: newTenantId,
+      lastUpdatedAt: DateTime.now(),
+    );
+    state = migrated;
+    await _saveToVault();
+  }
+
+  Future<void> _saveToVault() async {
+    final updated = state.copyWith(lastUpdatedAt: DateTime.now());
+    state = updated;
+    final payload = updated.toJson();
+
+    await _vaultStorage.writeVault(VaultStorage.vaultSettings, payload);
+    await _vaultStorage.writeVaultForTenant(
+      baseVaultKey: VaultStorage.vaultSettings,
+      tenantId: updated.tenantId,
+      data: payload,
+    );
+    await _syncManifestIfCloudDriveActive(updated);
+  }
+
+  Future<void> _syncManifestIfCloudDriveActive(AppSettings current) async {
+    try {
+      final config = _deviceConfigNotifier.state;
+      if (!config.isCloudDriveActive) return;
+      final cloudDir = Directory(config.cloudDriveDirectoryPath);
+      await _directoryService.writeTenantManifest(
+        cloudDir,
+        TenantManifest(
+          tenantId: current.tenantId,
+          companyName: current.companyName,
+          schemaVersion: VaultMigrator.currentSchemaVersion,
+          updatedAt: current.lastUpdatedAt.toIso8601String(),
+        ),
+      );
+    } catch (_) {}
+  }
+
+  Future<TenantManifest?> inspectCloudDriveDirectory(String dirPath) async {
+    final trimmed = dirPath.trim();
+    if (trimmed.isEmpty) return null;
+    return _directoryService.readTenantManifest(Directory(trimmed));
+  }
+
+  Future<bool> connectToCloudDriveAsHost(String cloudDirPath) async {
+    try {
+      final trimmed = cloudDirPath.trim();
+      if (trimmed.isEmpty) return false;
+      final targetDir = Directory(trimmed);
+      if (!await targetDir.exists()) {
+        await targetDir.create(recursive: true);
+      }
+
+      final backupJsonStr = await exportBackupData(includeBinaries: true);
+
+      await _deviceConfigNotifier.updateStorageLocation(
+        mode: StorageLocationMode.cloudDrive,
+        cloudDriveDirectoryPath: trimmed,
+      );
+
+      final imported = await importBackupData(backupJsonStr);
+      if (!imported) return false;
+
+      await _syncManifestIfCloudDriveActive(state);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> linkToExistingCloudDriveTenant(String cloudDirPath) async {
+    try {
+      final trimmed = cloudDirPath.trim();
+      if (trimmed.isEmpty) return false;
+      final targetDir = Directory(trimmed);
+      final manifest = await _directoryService.readTenantManifest(targetDir);
+      if (manifest == null || manifest.tenantId.isEmpty) return false;
+
+      await _deviceConfigNotifier.updateStorageLocation(
+        mode: StorageLocationMode.cloudDrive,
+        cloudDriveDirectoryPath: trimmed,
+      );
+
+      await _loadFromVault();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> disconnectCloudDriveToLocal({
+    bool copyCloudDataToLocal = true,
+  }) async {
+    String? snapshotJson;
+    if (copyCloudDataToLocal) {
+      snapshotJson = await exportBackupData(includeBinaries: true);
+    }
+
+    await _deviceConfigNotifier.updateStorageLocation(
+      mode: StorageLocationMode.local,
+      cloudDriveDirectoryPath: '',
+    );
+
+    if (snapshotJson != null) {
+      await importBackupData(snapshotJson);
+    } else {
+      await _loadFromVault();
+    }
+  }
+
+  Future<void> updateCompanyName(String name) async {
+    state = state.copyWith(companyName: name);
+    await _saveToVault();
+  }
+
+  Future<void> switchSimulatedMember(String memberId) async {
+    final target = state.activeMembers.where((m) => m.id == memberId);
+    if (target.isEmpty) return;
+    state = state.copyWith(activeMemberId: memberId);
+    await _saveToVault();
+  }
+
+  Future<void> addTenantMember({
+    required String displayName,
+    String employeeName = '',
+    UserRole role = UserRole.member,
+    int dependentsCount = 0,
+  }) async {
+    if (!state.canManageMembers) return;
+    final trimmed = displayName.trim();
+    if (trimmed.isEmpty) return;
+
+    final newMember = TenantMember(
+      id: RecordHelper.generateRecordId('mem'),
+      userId: RecordHelper.generateRecordId('usr'),
+      displayName: trimmed,
+      employeeName: employeeName.trim().isNotEmpty
+          ? employeeName.trim()
+          : trimmed,
+      role: role,
+      dependentsCount: dependentsCount.clamp(0, 20),
+    );
+    state = state.copyWith(members: [...state.members, newMember]);
+    await _saveToVault();
+  }
+
+  Future<String?> updateTenantMember(TenantMember updatedMember) async {
+    if (!state.canManageMembers) return '管理者権限が必要です';
+    final activeAdmins = state.activeMembers
+        .where((m) => m.role == UserRole.admin)
+        .toList();
+    final isLastAdmin =
+        activeAdmins.length == 1 && activeAdmins.first.id == updatedMember.id;
+    if (isLastAdmin &&
+        (!updatedMember.isActive || updatedMember.role != UserRole.admin)) {
+      return '最後の有効な管理者（Admin）はロール変更または無効化できません';
+    }
+
+    final nextMembers = state.members
+        .map((m) => m.id == updatedMember.id ? updatedMember : m)
+        .toList();
+    var nextActiveId = state.activeMemberId;
+    if (!updatedMember.isActive && updatedMember.id == nextActiveId) {
+      final fallback = nextMembers.firstWhere((m) => m.isActive);
+      nextActiveId = fallback.id;
+    }
+    state = state.copyWith(members: nextMembers, activeMemberId: nextActiveId);
+    await _saveToVault();
+    return null;
+  }
+
+  Future<void> updateEmployeeTaxProfile({
+    String? employeeName,
+    int? dependentsCount,
+  }) async {
+    final cur = state.currentMember;
+    final updated = cur.copyWith(
+      employeeName: employeeName ?? cur.employeeName,
+      displayName: (employeeName != null && employeeName.trim().isNotEmpty)
+          ? employeeName.trim()
+          : cur.displayName,
+      dependentsCount: dependentsCount != null
+          ? dependentsCount.clamp(0, 20)
+          : cur.dependentsCount,
+    );
+    final nextMembers = state.members
+        .map((m) => m.id == cur.id ? updated : m)
+        .toList();
+    state = state.copyWith(members: nextMembers);
+    await _saveToVault();
+  }
+
+  Future<void> updateIssuerDetails({
+    String? postalCode,
+    String? address,
+    String? phoneNumber,
+    String? invoiceNumber,
+    String? bankAccountInfo,
+  }) async {
+    state = state.copyWith(
+      postalCode: postalCode ?? state.postalCode,
+      address: address ?? state.address,
+      phoneNumber: phoneNumber ?? state.phoneNumber,
+      invoiceNumber: invoiceNumber ?? state.invoiceNumber,
+      bankAccountInfo: bankAccountInfo ?? state.bankAccountInfo,
+    );
+    await _saveToVault();
+  }
+
+  Future<void> updateCompanySeal(Uint8List imageBytes) async {
+    final oldSealId = state.companySealId;
+    final newSealId =
+        'seal_${state.tenantId}_${DateTime.now().millisecondsSinceEpoch}';
+
+    await _receiptStorage.saveBinary(
+      tenantId: state.tenantId,
+      blobId: newSealId,
+      bytes: imageBytes,
+    );
+    if (oldSealId != null && oldSealId != newSealId) {
+      await _receiptStorage.deleteBinary(
+        tenantId: state.tenantId,
+        blobId: oldSealId,
+      );
+    }
+    state = state.copyWith(companySealId: newSealId);
+    await _saveToVault();
+  }
+
+  Future<void> removeCompanySeal() async {
+    final oldSealId = state.companySealId;
+    if (oldSealId != null) {
+      await _receiptStorage.deleteBinary(
+        tenantId: state.tenantId,
+        blobId: oldSealId,
+      );
+    }
+    state = state.copyWith(clearCompanySeal: true);
+    await _saveToVault();
+  }
+
+  Future<Uint8List?> loadCurrentCompanySealBytes() async {
+    return _receiptStorage.loadBinary(
+      tenantId: state.tenantId,
+      blobId: state.companySealId,
+    );
+  }
+
+  Future<void> updateUserRole(UserRole role) async {
+    await updateTenantMember(state.currentMember.copyWith(role: role));
+  }
+
+  Future<void> updateBusinessMode(BusinessMode mode) async {
+    state = state.copyWith(businessMode: mode);
+    await _saveToVault();
+  }
+
+  Future<void> updateThemeMode(AppThemeMode mode) async {
+    state = state.copyWith(themeMode: mode);
+    await _saveToVault();
+  }
+
+  /// 🎨 カラーテーマ（スタンダード / レイブリック / ν / Hi-ν / ユニコーン / サザビー等）の更新
+  Future<void> updateColorTheme(SohoColorTheme theme) async {
+    state = state.copyWith(colorTheme: theme);
+    await _saveToVault();
+  }
+
+  /// 🔠 アプリ内文字サイズ倍率（標準 / 大きめ / 特大）の更新
+  Future<void> updateFontScale(SohoFontScale scale) async {
+    state = state.copyWith(fontScale: scale);
+    await _saveToVault();
+  }
+
+  Future<void> toggleModule(ModuleType type, bool isEnabled) async {
+    final newActive = Set<ModuleType>.from(state.activeModules);
+    if (isEnabled) {
+      newActive.add(type);
+    } else {
+      newActive.remove(type);
+    }
+    state = state.copyWith(activeModules: newActive);
+    await _saveToVault();
+  }
+
+  Future<void> updateFiscalEndMonth(int month) async {
+    state = state.copyWith(fiscalEndMonth: month.clamp(1, 12));
+    await _saveToVault();
+  }
+
+  Future<void> updateNotificationRule(NotificationRuleConfig rule) async {
+    final nextMap = Map<String, NotificationRuleConfig>.from(
+      state.notificationRules,
+    )..[rule.ruleId] = rule;
+    state = state.copyWith(notificationRules: nextMap);
+    await _saveToVault();
+  }
+
+  ({bool isValid, bool isDegradation, DateTime? backupDate})
+  checkBackupDegradation(String jsonString) {
+    try {
+      final decoded = jsonDecode(jsonString);
+      if (decoded is! Map<String, dynamic>) {
+        return (isValid: false, isDegradation: false, backupDate: null);
+      }
+      final vaults = decoded['vaults'];
+      if (vaults is! Map<String, dynamic>) {
+        return (isValid: false, isDegradation: false, backupDate: null);
+      }
+      DateTime? backupDate;
+      final settingsVault = vaults[VaultStorage.vaultSettings];
+      if (settingsVault is Map<String, dynamic> &&
+          settingsVault['lastUpdatedAt'] is String) {
+        backupDate = DateTime.tryParse(
+          settingsVault['lastUpdatedAt'] as String,
+        );
+      }
+      backupDate ??= DateTime.tryParse(decoded['exportedAt'] as String? ?? '');
+      final isOlder =
+          backupDate != null && backupDate.isBefore(state.lastUpdatedAt);
+      return (isValid: true, isDegradation: isOlder, backupDate: backupDate);
+    } catch (_) {
+      return (isValid: false, isDegradation: false, backupDate: null);
+    }
+  }
+
+  // ==========================================
+  // FILE: lib/features/settings/settings_provider.dart (8/8)
+  // ==========================================
+  Future<String> exportBackupData({bool includeBinaries = true}) async {
+    final exportMap = await _vaultStorage.exportSingleJsonVault(
+      tenantId: state.tenantId,
+    );
+    if (includeBinaries) {
+      exportMap['receiptBlobs'] = await _receiptStorage.exportAllAsBase64(
+        state.tenantId,
+      );
+    }
+    return const JsonEncoder.withIndent('  ').convert(exportMap);
+  }
+
+  Future<bool> importBackupData(String jsonString) async {
+    try {
+      final decoded = jsonDecode(jsonString);
+      if (decoded is! Map<String, dynamic>) return false;
+      final success = await _vaultStorage.importSingleJsonVault(
+        decoded,
+        tenantId: state.tenantId,
+      );
+      if (success) {
+        final blobs = decoded['receiptBlobs'];
+        if (blobs is Map<String, dynamic>) {
+          final vaults = decoded['vaults'];
+          String restoredTenantId = state.tenantId;
+          if (vaults is Map && vaults[VaultStorage.vaultSettings] is Map) {
+            final t =
+                (vaults[VaultStorage.vaultSettings]['tenantId'] as String? ??
+                        '')
+                    .trim();
+            if (t.isNotEmpty) restoredTenantId = t;
+          }
+          await _receiptStorage.importAllFromBase64(restoredTenantId, blobs);
+        }
+        await _loadFromVault();
+      }
+      return success;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<int> countLogicalDeletedRecords() async {
+    int total = 0;
+    try {
+      final allVaults = await _vaultStorage.exportSingleJsonVault(
+        tenantId: state.tenantId,
+      );
+      final vaults = allVaults['vaults'];
+      if (vaults is Map<String, dynamic>) {
+        for (final entry in vaults.entries) {
+          if (entry.key == VaultStorage.vaultSettings) continue;
+          final vaultData = entry.value;
+          if (vaultData is Map<String, dynamic>) {
+            for (final item in vaultData.values) {
+              if (item is Map<String, dynamic> && item['isDeleted'] == true) {
+                total++;
+              }
+            }
+          } else if (vaultData is List) {
+            for (final item in vaultData) {
+              if (item is Map<String, dynamic> && item['isDeleted'] == true) {
+                total++;
+              }
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    return total;
+  }
+
+  Future<void> purgeTrash() async {
+    try {
+      final allVaults = await _vaultStorage.exportSingleJsonVault(
+        tenantId: state.tenantId,
+      );
+      final vaults = allVaults['vaults'];
+      if (vaults is Map<String, dynamic>) {
+        for (final entry in vaults.entries) {
+          final vaultKey = entry.key;
+          if (vaultKey == VaultStorage.vaultSettings) continue;
+          final vaultData = entry.value;
+          if (vaultData is Map<String, dynamic>) {
+            final Map<String, dynamic> cleaned = {};
+            vaultData.forEach((key, val) {
+              if (val is Map<String, dynamic> && val['isDeleted'] == true) {
+              } else {
+                cleaned[key] = val;
+              }
+            });
+            await _vaultStorage.writeVaultForTenant(
+              baseVaultKey: vaultKey,
+              tenantId: state.tenantId,
+              data: cleaned,
+            );
+          } else if (vaultData is List) {
+            final List<dynamic> cleaned = vaultData
+                .where(
+                  (item) =>
+                      !(item is Map<String, dynamic> &&
+                          item['isDeleted'] == true),
+                )
+                .toList();
+            await _vaultStorage.writeVaultForTenant(
+              baseVaultKey: vaultKey,
+              tenantId: state.tenantId,
+              data: {'items': cleaned},
+            );
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> resetAllData() async {
+    final currentTenant = state.tenantId;
+    await _vaultStorage.clearAllVaults(tenantId: currentTenant);
+    await _receiptStorage.clearAllBlobs(currentTenant);
+    state = AppSettings.initial();
+    await _saveToVault();
+  }
+
+  Future<DateTime> resolveLocalLatestUpdatedAt() async {
+    DateTime latest = state.lastUpdatedAt;
+    for (final key in VaultStorage.allVaultKeys) {
+      final data = key == VaultStorage.vaultSettings
+          ? await _vaultStorage.readVault(key)
+          : await _vaultStorage.readVaultForTenant(
+              baseVaultKey: key,
+              tenantId: state.tenantId,
+            );
+      final extracted = VaultStorage.extractLatestUpdatedAt(data);
+      if (extracted != null && extracted.isAfter(latest)) {
+        latest = extracted;
+      }
+    }
+    return latest;
+  }
+
+  Future<({String jsonText, String suggestedFileName, DateTime exportedAt})>
+  buildSingleJsonExport({
+    required SingleJsonFileType fileType,
+    LocalDeviceConfigNotifier? deviceConfigNotifier,
+  }) async {
+    final rootMap = await _vaultStorage.exportSingleJsonVault(
+      tenantId: state.tenantId,
+      fileType: fileType,
+    );
+    final receiptBlobs = await _receiptStorage.exportAllAsBase64(
+      state.tenantId,
+    );
+    rootMap['receiptBlobs'] = receiptBlobs;
+
+    final exportedAt =
+        DateTime.tryParse(rootMap['exportedAt'] as String? ?? '') ??
+        DateTime.now();
+
+    if (fileType == SingleJsonFileType.sync && deviceConfigNotifier != null) {
+      await deviceConfigNotifier.recordExport(exportedAt: exportedAt);
+    }
+
+    final fileName = VaultStorage.buildSingleJsonFileName(
+      fileType: fileType,
+      tenantId: state.tenantId,
+      timestamp: exportedAt,
+    );
+    const encoder = JsonEncoder.withIndent('  ');
+    return (
+      jsonText: encoder.convert(rootMap),
+      suggestedFileName: fileName,
+      exportedAt: exportedAt,
+    );
+  }
+
+  Future<BackupInspectionResult> inspectSingleJsonImport(
+    String jsonString,
+  ) async {
+    final localLatest = await resolveLocalLatestUpdatedAt();
+    try {
+      final decoded = jsonDecode(jsonString);
+      if (decoded is! Map<String, dynamic>) {
+        return BackupInspectionResult(
+          isValid: false,
+          localLatestUpdatedAt: localLatest,
+          errorMessage: 'JSONオブジェクト形式ではありません。',
+        );
+      }
+
+      final vaults = decoded['vaults'];
+      if (vaults is! Map<String, dynamic>) {
+        return BackupInspectionResult(
+          isValid: false,
+          localLatestUpdatedAt: localLatest,
+          errorMessage: 'SOHO LIFE の統合データ（vaults）が含まれていません。',
+        );
+      }
+
+      final fileType = SingleJsonFileType.fromCode(
+        decoded['fileType'] as String?,
+      );
+      String fileTenantId = (decoded['tenantId'] as String? ?? '').trim();
+      if (fileTenantId.isEmpty && vaults[VaultStorage.vaultSettings] is Map) {
+        final sMap = Map<String, dynamic>.from(
+          vaults[VaultStorage.vaultSettings] as Map,
+        );
+        fileTenantId = (sMap['tenantId'] as String? ?? '').trim();
+      }
+
+      final fileExportedAt = DateTime.tryParse(
+        decoded['exportedAt'] as String? ?? '',
+      );
+      final fileLatestUpdatedAt =
+          DateTime.tryParse(decoded['latestDataUpdatedAt'] as String? ?? '') ??
+          VaultStorage.extractLatestUpdatedAt(vaults) ??
+          fileExportedAt;
+
+      final isTenantMismatch =
+          fileTenantId.isNotEmpty &&
+          state.tenantId.isNotEmpty &&
+          fileTenantId != state.tenantId;
+
+      final isOlder =
+          fileLatestUpdatedAt != null &&
+          localLatest.isAfter(
+            fileLatestUpdatedAt.add(const Duration(seconds: 2)),
+          );
+
+      return BackupInspectionResult(
+        isValid: true,
+        fileType: fileType,
+        fileTenantId: fileTenantId,
+        isTenantMismatch: isTenantMismatch,
+        isDegradation: isOlder,
+        fileExportedAt: fileExportedAt,
+        fileLatestUpdatedAt: fileLatestUpdatedAt,
+        localLatestUpdatedAt: localLatest,
+      );
+    } catch (e) {
+      return BackupInspectionResult(
+        isValid: false,
+        localLatestUpdatedAt: localLatest,
+        errorMessage: 'JSONの解析に失敗しました: $e',
+      );
+    }
+  }
+
+  Future<bool> executeSingleJsonImport(
+    String jsonString, {
+    LocalDeviceConfigNotifier? deviceConfigNotifier,
+  }) async {
+    try {
+      final decoded = jsonDecode(jsonString);
+      if (decoded is! Map<String, dynamic>) return false;
+
+      final vaults = decoded['vaults'];
+      if (vaults is! Map<String, dynamic>) return false;
+
+      String targetTenantId = (decoded['tenantId'] as String? ?? '').trim();
+      if (targetTenantId.isEmpty && vaults[VaultStorage.vaultSettings] is Map) {
+        final sMap = Map<String, dynamic>.from(
+          vaults[VaultStorage.vaultSettings] as Map,
+        );
+        targetTenantId = (sMap['tenantId'] as String? ?? '').trim();
+      }
+      if (targetTenantId.isEmpty) {
+        targetTenantId = state.tenantId;
+      }
+
+      final ok = await _vaultStorage.importSingleJsonVault(
+        decoded,
+        tenantId: targetTenantId,
+      );
+      if (!ok) return false;
+
+      final blobs = decoded['receiptBlobs'];
+      if (blobs is Map<String, dynamic>) {
+        await _receiptStorage.importAllFromBase64(targetTenantId, blobs);
+      }
+
+      await reloadFromVault();
+
+      if (deviceConfigNotifier != null) {
+        final fileExportedAt = DateTime.tryParse(
+          decoded['exportedAt'] as String? ?? '',
+        );
+        await deviceConfigNotifier.recordImport(
+          importedAt: DateTime.now(),
+          fileExportedAt: fileExportedAt,
+        );
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+}
+
+final settingsProvider = StateNotifierProvider<SettingsNotifier, AppSettings>((
+  ref,
+) {
+  final vault = ref.watch(vaultStorageProvider);
+  final receiptStorage = ref.watch(receiptStorageRepositoryProvider);
+  final directoryService = ref.watch(storageDirectoryServiceProvider);
+  final deviceConfigNotifier = ref.watch(localDeviceConfigProvider.notifier);
+  return SettingsNotifier(
+    vault,
+    receiptStorage,
+    directoryService,
+    deviceConfigNotifier,
+  );
+});
+
+/// 業務画面の閲覧対象ユーザーID（null = 全員表示 ※admin/accountantのみ許容）
+final rawTargetUserIdProvider = StateProvider<String?>((ref) => null);
+
+/// RBAC強制適用済みの閲覧対象ユーザーID（memberは強制的に自分自身のuserIdへロック）
+final effectiveTargetUserIdProvider = Provider<String?>((ref) {
+  final settings = ref.watch(settingsProvider);
+  if (settings.isMember) return settings.userId;
+  final raw = ref.watch(rawTargetUserIdProvider);
+  if (raw == null) return null;
+  final exists = settings.activeMembers.any((m) => m.userId == raw);
+  return exists ? raw : null;
+});
+
+/// 統合JSONファイルの事前検証結果モデル（Stage 1.5 ガード判定用）
+class BackupInspectionResult {
+  final bool isValid;
+  final SingleJsonFileType fileType;
+  final String fileTenantId;
+  final bool isTenantMismatch;
+  final bool isDegradation;
+  final DateTime? fileExportedAt;
+  final DateTime? fileLatestUpdatedAt;
+  final DateTime localLatestUpdatedAt;
+  final String? errorMessage;
+  const BackupInspectionResult({
+    required this.isValid,
+    this.fileType = SingleJsonFileType.backup,
+    this.fileTenantId = '',
+    this.isTenantMismatch = false,
+    this.isDegradation = false,
+    this.fileExportedAt,
+    this.fileLatestUpdatedAt,
+    required this.localLatestUpdatedAt,
+    this.errorMessage,
+  });
+}
+
+
+================================================================================
+FILE: lib\features\settings\tenant_member_model.dart
+================================================================================
+import 'settings_provider.dart';
+
+/// 👤 テナントメンバーモデル（Stage 2 ローカル疑似マルチ / Stage 3 Supabase共通）
+/// ※ userId は内部結合・RLS専用とし、UI・監査ログ・PDFには必ず displayName / employeeName を出力する
+class TenantMember {
+  final String id; // メンバーレコードID (例: 'mem-owner')
+  final String userId; // 内部ユーザーID (例: 'owner', 'usr-xxxx') ※画面非表示
+  final String displayName; // 画面・切替ピル・監査ログ表示名
+  final String employeeName; // 給与明細・源泉徴収票印字用氏名
+  final UserRole role; // RBACロール (admin / accountant / member)
+  final int dependentsCount; // 税法上の扶養親族等の数
+  final bool isActive; // 有効フラグ (論理無効化対応)
+
+  const TenantMember({
+    required this.id,
+    required this.userId,
+    required this.displayName,
+    this.employeeName = '',
+    this.role = UserRole.member,
+    this.dependentsCount = 0,
+    this.isActive = true,
+  });
+
+  /// 帳票・正式書類向けの解決済み氏名（未入力時は displayName にフォールバック）
+  String get resolvedOfficialName =>
+      employeeName.trim().isNotEmpty ? employeeName.trim() : displayName;
+
+  TenantMember copyWith({
+    String? id,
+    String? userId,
+    String? displayName,
+    String? employeeName,
+    UserRole? role,
+    int? dependentsCount,
+    bool? isActive,
+  }) {
+    return TenantMember(
+      id: id ?? this.id,
+      userId: userId ?? this.userId,
+      displayName: displayName ?? this.displayName,
+      employeeName: employeeName ?? this.employeeName,
+      role: role ?? this.role,
+      dependentsCount: dependentsCount ?? this.dependentsCount,
+      isActive: isActive ?? this.isActive,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'userId': userId,
+    'displayName': displayName,
+    'employeeName': employeeName,
+    'role': role.name,
+    'dependentsCount': dependentsCount,
+    'isActive': isActive,
+  };
+
+  factory TenantMember.fromJson(Map<String, dynamic> json) {
+    final roleStr = json['role'] as String? ?? 'member';
+    final role = UserRole.values.firstWhere(
+      (e) => e.name == roleStr,
+      orElse: () => UserRole.member,
+    );
+    return TenantMember(
+      id: json['id'] as String? ?? 'mem-owner',
+      userId: json['userId'] as String? ?? 'owner',
+      displayName: json['displayName'] as String? ?? '管理者',
+      employeeName: json['employeeName'] as String? ?? '',
+      role: role,
+      dependentsCount: (json['dependentsCount'] as num?)?.toInt() ?? 0,
+      isActive: json['isActive'] as bool? ?? true,
+    );
+  }
+
+  /// 内部 userId から表示名を解決する（UIDをUIへ一切露出させないための共通ヘルパー）
+  static String resolveDisplayName(
+    List<TenantMember> members,
+    String? targetUserId, {
+    String fallback = '管理者',
+  }) {
+    if (targetUserId == null || targetUserId.isEmpty) return fallback;
+    for (final m in members) {
+      if (m.userId == targetUserId) {
+        return m.displayName.trim().isNotEmpty ? m.displayName : fallback;
+      }
+    }
+    return fallback;
+  }
+}
+
+
+================================================================================
+FILE: lib\features\settings\theme_catalog_preview_page.dart
+================================================================================
+// ==========================================
+// FILE: lib/features/settings/theme_catalog_preview_page.dart (1/4)
+// ==========================================
+import 'dart:math' as math;
+import 'dart:ui';
+
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
+import '../../core/widgets/soho_responsive_widgets.dart';
+import 'settings_provider.dart';
+
+/// 🎨 カラーテーマ ＆ タイポグラフィ確認デモ画面 (`ThemeCatalogPreviewPage`)
+class ThemeCatalogPreviewPage extends ConsumerStatefulWidget {
+  const ThemeCatalogPreviewPage({super.key});
+
+  @override
+  ConsumerState<ThemeCatalogPreviewPage> createState() =>
+      _ThemeCatalogPreviewPageState();
+}
+
+class _ThemeCatalogPreviewPageState
+    extends ConsumerState<ThemeCatalogPreviewPage> {
+  SohoColorTheme _previewTheme = SohoColorTheme.raybrig;
+  bool _previewDark = false;
+  SohoFontScale _previewScale = SohoFontScale.standard;
+  bool _sampleSwitch = true;
+  int _sampleSegment = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final mode = ref.read(settingsProvider.select((s) => s.themeMode));
+      final brightness = MediaQuery.platformBrightnessOf(context);
+      setState(() {
+        _previewDark = mode == AppThemeMode.system
+            ? brightness == Brightness.dark
+            : mode != AppThemeMode.light;
+      });
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppThemePalette.fromMode(
+      _previewDark ? AppThemeMode.navy : AppThemeMode.light,
+      brightness: _previewDark ? Brightness.dark : Brightness.light,
+      colorTheme: _previewTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: _previewScale);
+
+    return Scaffold(
+      backgroundColor: palette.background,
+      appBar: AppBar(
+        backgroundColor: palette.card.withValues(alpha: 0.88),
+        elevation: 0,
+        iconTheme: IconThemeData(color: palette.textPrimary),
+        title: Text(
+          'テーマ・文字サイズ プレビュー',
+          style: typo.titleMedium.copyWith(fontFamily: 'Monospace'),
+        ),
+        flexibleSpace: ClipRect(
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+            child: Container(color: Colors.transparent),
+          ),
+        ),
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: SohoResponsiveContainer(
+          maxWidth: 840.0,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildControlPanel(palette, typo),
+              const SizedBox(height: 16),
+              _buildTypographySection(palette, typo),
+              const SizedBox(height: 16),
+              _buildSurfaceAndBorderSection(palette, typo),
+              const SizedBox(height: 16),
+              _buildButtonsAndControlsSection(palette, typo),
+              const SizedBox(height: 16),
+              _buildStatusAndTagsSection(palette, typo),
+              const SizedBox(height: 16),
+              _buildChartPreviewSection(palette, typo),
+              const SizedBox(height: 36),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 上部：リアルタイム切替コントロールパネル
+  Widget _buildControlPanel(AppThemePalette palette, SohoTypography typo) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: palette.card,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: palette.borderSelected, width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('リアルタイム切替シミュレーター', style: typo.titleMedium),
+              Row(
+                children: [
+                  Icon(
+                    _previewDark
+                        ? Icons.dark_mode_rounded
+                        : Icons.light_mode_rounded,
+                    size: 18,
+                    color: palette.primary,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    _previewDark ? 'ダーク' : 'ライト',
+                    style: typo.bodySmall.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(width: 6),
+                  CupertinoSwitch(
+                    value: _previewDark,
+                    activeTrackColor: palette.primary,
+                    onChanged: (v) => setState(() => _previewDark = v),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          // ==========================================
+          // FILE: lib/features/settings/theme_catalog_preview_page.dart (2/4)
+          // ==========================================
+          const SizedBox(height: 10),
+          Text(
+            'カラーテーマ (${SohoColorTheme.values.length}種・自動列挙)',
+            style: typo.bodySmall,
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: SohoColorTheme.values.map((theme) {
+              final isSelected = _previewTheme == theme;
+              return InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => setState(() => _previewTheme = theme),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? palette.primaryContainer
+                        : palette.cardElevated,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: isSelected ? palette.primary : palette.border,
+                      width: isSelected ? 1.5 : 1.0,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _buildColorPairDot(
+                        theme.previewPrimary,
+                        theme.previewSecondary,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        theme.label,
+                        style: typo.bodySmall.copyWith(
+                          color: isSelected
+                              ? palette.textPrimary
+                              : palette.textSecondary,
+                          fontWeight: isSelected
+                              ? FontWeight.bold
+                              : FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 12),
+          Text('文字サイズ倍率（最小11.5pt保証＋スケーリング）', style: typo.bodySmall),
+          const SizedBox(height: 6),
+          SizedBox(
+            width: double.infinity,
+            child: CupertinoSlidingSegmentedControl<SohoFontScale>(
+              groupValue: _previewScale,
+              backgroundColor: palette.cardElevated,
+              thumbColor: palette.primary,
+              children: {
+                for (final scale in SohoFontScale.values)
+                  scale: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Text(
+                      '${scale.label} (${scale.factor.toStringAsFixed(2)}x)',
+                      style: typo.caption.copyWith(
+                        color: _previewScale == scale
+                            ? palette.onPrimary
+                            : palette.textPrimary,
+                      ),
+                    ),
+                  ),
+              },
+              onValueChanged: (val) {
+                if (val != null) setState(() => _previewScale = val);
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildColorPairDot(Color c1, Color c2) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 12,
+          height: 12,
+          decoration: BoxDecoration(
+            color: c1,
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white24, width: 0.8),
+          ),
+        ),
+        const SizedBox(width: 2),
+        Container(
+          width: 12,
+          height: 12,
+          decoration: BoxDecoration(
+            color: c2,
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white24, width: 0.8),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// ① タイポグラフィ（文字サイズ階層）プレビュー
+  Widget _buildTypographySection(AppThemePalette palette, SohoTypography typo) {
+    return _sectionBox(
+      palette: palette,
+      typo: typo,
+      title: '① タイポグラフィ（文字サイズ階層確認）',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('¥1,248,500 / 9.5h', style: typo.heroAmount),
+          Text('heroAmount（21pt基準・強調金額/稼働時間）', style: typo.caption),
+          const SizedBox(height: 10),
+          Text('ページ・詳細画面大見出し (titleLarge)', style: typo.titleLarge),
+          const SizedBox(height: 6),
+          Text('カード見出し・明細件名 (titleMedium)', style: typo.titleMedium),
+          const SizedBox(height: 6),
+          Text(
+            '標準本文・フォーム入力値：ヨドバシカメラ マルチメディアAkiba (bodyMedium)',
+            style: typo.bodyMedium,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '補足テキスト・摘要・日付：2026/12/17 消耗品費・領収書添付済 (bodySmall)',
+            style: typo.bodySmall,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '最小ラベル・管理コード：EXP-20261217-01 / 最小11.5pt保証 (caption)',
+            style: typo.caption,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// ② 面・階層・枠線バリエーション
+  Widget _buildSurfaceAndBorderSection(
+    AppThemePalette palette,
+    SohoTypography typo,
+  ) {
+    return _sectionBox(
+      palette: palette,
+      typo: typo,
+      title: '② 面（Surface）・階層・枠線バリエーション',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: palette.cardElevated,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: palette.border),
+            ),
+            child: Text(
+              '通常カード / ネスト入力枠（cardElevated ＋ border 1.0pt）',
+              style: typo.bodySmall,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: palette.primaryContainer,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: palette.borderSelected, width: 1.5),
+            ),
+            child: Text(
+              '選択中カード / フォーカス枠（primaryContainer ＋ borderSelected 1.5pt）',
+              style: typo.bodySmall.copyWith(
+                color: palette.textPrimary,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ==========================================
+  // FILE: lib/features/settings/theme_catalog_preview_page.dart (3/4)
+  // ==========================================
+  /// ③ ボタン・フォーム部品バリエーション
+  Widget _buildButtonsAndControlsSection(
+    AppThemePalette palette,
+    SohoTypography typo,
+  ) {
+    return _sectionBox(
+      palette: palette,
+      typo: typo,
+      title: '③ ボタン・コントロール配色',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: palette.primary,
+                  foregroundColor: palette.onPrimary,
+                ),
+                onPressed: () {},
+                icon: const Icon(Icons.check_rounded, size: 18),
+                label: Text(
+                  '主アクション',
+                  style: typo.bodyMedium.copyWith(
+                    color: palette.onPrimary,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: palette.primaryContainer,
+                  foregroundColor: palette.primary,
+                  side: BorderSide(color: palette.primary, width: 1.4),
+                ),
+                onPressed: () {},
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: Text(
+                  'サブ操作',
+                  style: typo.bodyMedium.copyWith(
+                    color: palette.primary,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: palette.critical,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () {},
+                icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                label: Text(
+                  '削除・赤伝',
+                  style: typo.bodyMedium.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: CupertinoSlidingSegmentedControl<int>(
+                  groupValue: _sampleSegment,
+                  backgroundColor: palette.cardElevated,
+                  thumbColor: palette.primary,
+                  children: {
+                    0: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Text(
+                        '事業決済',
+                        style: typo.bodySmall.copyWith(
+                          color: _sampleSegment == 0
+                              ? palette.onPrimary
+                              : palette.textPrimary,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    1: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Text(
+                        '個人立替',
+                        style: typo.bodySmall.copyWith(
+                          color: _sampleSegment == 1
+                              ? palette.onPrimary
+                              : palette.textPrimary,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  },
+                  onValueChanged: (v) {
+                    if (v != null) setState(() => _sampleSegment = v);
+                  },
+                ),
+              ),
+              const SizedBox(width: 12),
+              CupertinoSwitch(
+                value: _sampleSwitch,
+                activeTrackColor: palette.success,
+                onChanged: (v) => setState(() => _sampleSwitch = v),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// ④ ステータス＆タグ（通常・情報・警告・異常の安全色対比）
+  Widget _buildStatusAndTagsSection(
+    AppThemePalette palette,
+    SohoTypography typo,
+  ) {
+    final bgAlpha = palette.isLight ? 0.14 : 0.24;
+    final borderAlpha = palette.isLight ? 0.50 : 0.70;
+
+    return _sectionBox(
+      palette: palette,
+      typo: typo,
+      title: '④ タグ・ステータス安全色（ダークモード高コントラスト対応）',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _badge(palette, typo, '正常・確定', palette.success),
+              _badge(palette, typo, '情報・受注済', palette.info),
+              _badge(palette, typo, '警告 (Lv.1)', palette.warning),
+              _badge(palette, typo, '異常・超過 (Lv.2)', palette.critical),
+              _badge(palette, typo, 'ブランドタグ', palette.primary),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: palette.warning.withValues(alpha: bgAlpha),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: palette.warning.withValues(alpha: borderAlpha),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.warning_amber_rounded,
+                  size: 16,
+                  color: palette.warning,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '警告バナー（Lv.1）：要対応タスクが残っています',
+                    style: typo.bodySmall.copyWith(
+                      color: palette.textPrimary,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: palette.critical.withValues(alpha: bgAlpha),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: palette.critical.withValues(alpha: borderAlpha),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.error_outline_rounded,
+                  size: 16,
+                  color: palette.critical,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '異常バナー（Lv.2）：支払期限を超過しています',
+                    style: typo.bodySmall.copyWith(
+                      color: palette.critical,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ==========================================
+  // FILE: lib/features/settings/theme_catalog_preview_page.dart (4/4)
+  // ==========================================
+  Widget _badge(
+    AppThemePalette palette,
+    SohoTypography typo,
+    String label,
+    Color color,
+  ) {
+    final bgAlpha = palette.isLight ? 0.14 : 0.24;
+    final borderAlpha = palette.isLight ? 0.50 : 0.70;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: bgAlpha),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withValues(alpha: borderAlpha)),
+      ),
+      child: Text(label, style: typo.badge.copyWith(color: color)),
+    );
+  }
+
+  /// ⑤ ミニチャート（売上棒グラフ＆会計進捗リング）プレビュー
+  Widget _buildChartPreviewSection(
+    AppThemePalette palette,
+    SohoTypography typo,
+  ) {
+    const bars = [0.45, 0.62, 0.58, 0.74, 0.68, 0.95];
+    return _sectionBox(
+      palette: palette,
+      typo: typo,
+      title: '⑤ ミニチャート配色プレビュー（次期ホームカード用）',
+      child: Row(
+        children: [
+          Expanded(
+            flex: 3,
+            child: SizedBox(
+              height: 64,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: List.generate(bars.length, (i) {
+                  final isLatest = i == bars.length - 1;
+                  return Expanded(
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      height: 64 * bars[i],
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(4),
+                        gradient: isLatest
+                            ? LinearGradient(
+                                begin: Alignment.bottomCenter,
+                                end: Alignment.topCenter,
+                                colors: [palette.chartStart, palette.chartEnd],
+                              )
+                            : null,
+                        color: isLatest
+                            ? null
+                            : palette.primary.withValues(alpha: 0.30),
+                      ),
+                    ),
+                  );
+                }),
+              ),
+            ),
+          ),
+          const SizedBox(width: 20),
+          SizedBox(
+            width: 64,
+            height: 64,
+            child: CustomPaint(
+              painter: _PreviewRingPainter(
+                progress: 0.82,
+                startColor: palette.chartStart,
+                endColor: palette.chartEnd,
+                trackColor: palette.chartTrack,
+              ),
+              child: Center(
+                child: Text(
+                  '82%',
+                  style: typo.caption.copyWith(
+                    color: palette.textPrimary,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sectionBox({
+    required AppThemePalette palette,
+    required SohoTypography typo,
+    required String title,
+    required Widget child,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: palette.card,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: palette.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: typo.titleMedium),
+          Divider(height: 18, color: palette.border),
+          child,
+        ],
+      ),
+    );
+  }
+}
+
+class _PreviewRingPainter extends CustomPainter {
+  final double progress;
+  final Color startColor;
+  final Color endColor;
+  final Color trackColor;
+
+  _PreviewRingPainter({
+    required this.progress,
+    required this.startColor,
+    required this.endColor,
+    required this.trackColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = (math.min(size.width, size.height) - 8) / 2;
+    const strokeWidth = 6.5;
+
+    final trackPaint = Paint()
+      ..color = trackColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth;
+    canvas.drawCircle(center, radius, trackPaint);
+
+    final sweepAngle = 2 * math.pi * progress.clamp(0.0, 1.0);
+    final rect = Rect.fromCircle(center: center, radius: radius);
+    final arcPaint = Paint()
+      ..shader = SweepGradient(
+        startAngle: -math.pi / 2,
+        endAngle: 3 * math.pi / 2,
+        colors: [startColor, endColor],
+      ).createShader(rect)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round;
+
+    canvas.drawArc(rect, -math.pi / 2, sweepAngle, false, arcPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _PreviewRingPainter old) =>
+      old.progress != progress ||
+      old.startColor != startColor ||
+      old.endColor != endColor ||
+      old.trackColor != trackColor;
+}
+

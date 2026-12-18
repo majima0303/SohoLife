@@ -450,9 +450,6 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
     }
   }
 
-  // ==========================================
-  // FILE: lib/features/expense/expense_edit_sheet.dart (2/4)
-  // ==========================================
   @override
   Widget build(BuildContext context) {
     if (widget.initialRecord != null) {
@@ -881,9 +878,6 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
                       ),
                     ],
                   ),
-                  // ==========================================
-                  // FILE: lib/features/expense/expense_edit_sheet.dart (3/4)
-                  // ==========================================
                   const SizedBox(height: 14),
                   // 3. 支払先 ＆ 件名
                   Row(
@@ -1306,9 +1300,6 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/expense/expense_edit_sheet.dart (4/4)
-  // ==========================================
   /// easy_date_timeline 風 日付選択タイムラインヘッダーバー
   Widget buildEasyDateTimelineBar(
     AppThemePalette palette,

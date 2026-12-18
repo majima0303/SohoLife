@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/features/home/home_page.dart (1/5)
-// ==========================================
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -102,9 +99,6 @@ class _HomePageState extends ConsumerState<HomePage> {
             );
           }
           break;
-        // ==========================================
-        // FILE: lib/features/home/home_page.dart (2/5)
-        // ==========================================
         case ModuleType.sales:
           final hasSalesWarning = ref.watch(salesPendingTaskWarningProvider);
           if (hasSalesWarning) {
@@ -225,9 +219,6 @@ class _HomePageState extends ConsumerState<HomePage> {
     return children;
   }
 
-  // ==========================================
-  // FILE: lib/features/home/home_page.dart (3/5)
-  // ==========================================
   @override
   Widget build(BuildContext context) {
     final registry = ref.watch(moduleRegistryProvider);
@@ -405,9 +396,6 @@ class _HomePageState extends ConsumerState<HomePage> {
           ),
         ),
       ),
-      // ==========================================
-      // FILE: lib/features/home/home_page.dart (4/5)
-      // ==========================================
       body: activeModules.isEmpty
           ? _buildEmptyState(context, palette, typo)
           : SingleChildScrollView(
@@ -539,9 +527,6 @@ class _HomePageState extends ConsumerState<HomePage> {
   }
 }
 
-// ==========================================
-// FILE: lib/features/home/home_page.dart (5/5)
-// ==========================================
 class _CloudSyncUnsavedBadge extends ConsumerWidget {
   const _CloudSyncUnsavedBadge();
 

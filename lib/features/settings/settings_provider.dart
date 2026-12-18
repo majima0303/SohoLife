@@ -842,9 +842,6 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     }
   }
 
-  // ==========================================
-  // FILE: lib/features/settings/settings_provider.dart (8/8)
-  // ==========================================
   Future<String> exportBackupData({bool includeBinaries = true}) async {
     final exportMap = await _vaultStorage.exportSingleJsonVault(
       tenantId: state.tenantId,

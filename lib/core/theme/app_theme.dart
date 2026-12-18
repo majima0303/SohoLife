@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/core/theme/app_theme.dart (1/2)
-// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
@@ -107,9 +104,6 @@ class AppTheme {
         ),
       ),
 
-      // ==========================================
-      // FILE: lib/core/theme/app_theme.dart (2/2)
-      // ==========================================
       // スイッチテーマ（CupertinoStyle カプセル型）
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.all(Colors.white),

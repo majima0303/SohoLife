@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/features/expense/expense_detail_page.dart (1/6)
-// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -79,9 +76,6 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     initializedPeriod = true;
   }
 
-  // ==========================================
-  // FILE: lib/features/expense/expense_detail_page.dart (2/6)
-  // ==========================================
   @override
   Widget build(BuildContext context) {
     final expensesMap = ref.watch(expenseProvider);
@@ -275,9 +269,6 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/expense/expense_detail_page.dart (3/6)
-  // ==========================================
   Widget buildMasterPane({
     required BuildContext context,
     required AppThemePalette palette,
@@ -464,9 +455,6 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
             },
           ),
         ),
-        // ==========================================
-        // FILE: lib/features/expense/expense_detail_page.dart (4/6)
-        // ==========================================
         if (retryableItems.isNotEmpty || isOcrProcessing)
           SliverToBoxAdapter(
             child: Container(
@@ -733,9 +721,6 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/expense/expense_detail_page.dart (5/6)
-  // ==========================================
   Widget buildExpenseCard({
     required BuildContext context,
     required AppThemePalette palette,
@@ -965,9 +950,7 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                 ),
               ],
             ],
-          ), // ==========================================
-          // FILE: lib/features/expense/expense_detail_page.dart (6/6)
-          // ==========================================
+          ),
           if (record.ocrErrorMessage != null &&
               record.ocrErrorMessage!.isNotEmpty) ...[
             const SizedBox(height: 12),

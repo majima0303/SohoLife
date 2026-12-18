@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/core/widgets/soho_common_widgets.dart (1/2)
-// ==========================================
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -72,9 +69,6 @@ class SohoSingleMonthBar extends ConsumerWidget {
     required this.onNext,
     this.suffixLabel,
   });
-  // ==========================================
-  // FILE: lib/core/widgets/soho_common_widgets.dart (2/2)
-  // ==========================================
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final fontScale = ref.watch(settingsProvider.select((s) => s.fontScale));

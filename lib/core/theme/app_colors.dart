@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/core/theme/app_colors.dart (1/3)
-// ==========================================
 import 'package:flutter/material.dart';
 
 /// 🎨 SOHO LIFE コックピットカラーシステム ＆ 拡張テーマカタログ
@@ -97,9 +94,6 @@ enum SohoColorTheme {
     previewPrimary: Color(0xFFF18F01),
     previewSecondary: Color(0xFF102A43),
   ),
-  // ==========================================
-  // FILE: lib/core/theme/app_colors.dart (2/3)
-  // ==========================================
   raybrig(
     label: 'レイブリックブルー',
     description: '鮮やかなコバルトブルー×シアン配色',
@@ -243,9 +237,7 @@ class AppThemePalette {
       chartTrack: base.border.withValues(alpha: 0.45),
     );
   }
-  // ==========================================
-  // FILE: lib/core/theme/app_colors.dart (3/3)
-  // ==========================================
+
   /// BuildContext から OS の Brightness を動的取得してパレット解決（既存呼び出し完全互換）
   static AppThemePalette of(
     BuildContext context,

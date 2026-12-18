@@ -52,20 +52,37 @@
 
 ---
 
-## 5. 段階移行ロードマップ（Phase 8：混合全6ステップ確定版）
+#### 5. 段階移行ロードマップ（フェーズA完了 ＆ Phase 8 クラウド拡張計画）
 
-1. **✅ Step 1：疑似マルチユーザーモード実装 ＆ ローカルE2E検証（Stage 1.5 ＆ Stage 2 完了）**
-   * **完了済（Stage 1.5：1人複数端末統合JSON受け渡し＆保護ガード）**：全9領域Vault＋証憑バイナリBase64を1ファイル化する統合JSONを「端末間受け渡し正本（`sync`）」と「日時付き世代バックアップ（`backup`）」へ分離し、`file_picker` による保存・復元UI、第3階層（`LocalDeviceSettingsStorage`）への端末別最終取込・保存日時記録、先祖返り防止・テナント不一致ガード、リストア直後の全モジュール即時リフレッシュ（`ref.invalidate`）、およびホーム画面ヘッダーの「未保存」バッジを実装・検証完了。
-   * **完了済（Stage 2：疑似マルチユーザー・RBAC統制）**：既存の9領域Vault上で、複数 `TenantMember` の登録・操作ユーザー切替・対象者切替ピル（2名以上時のみ表示）・3ロールRBAC権限ガード・UID完全非表示統制・部門横断承認ワークフロー（経費申請➔承認➔給与精算、年調提出➔承認➔給与/納税還流）を実装・検証完了。
-2. **🔄 Step 2：リポジトリ抽象化層の導入 ＆ クラウド基盤構築（Supabase）**
-   * **完了済（リポジトリ抽象化層・共通インターフェース統一）**：`lib/core/vault/base_repository.dart`（`SohoRecordRepository` / `SohoAggregateRepository` / `SohoSettingsRepository`）を定義し、全7業務モジュールのリポジトリおよび Provider 呼び出しを統一命名規約へリファクタリング完了。
-   * **残タスク（Supabase クラウド基盤構築）**：Supabase プロジェクトを構築し、Supabase Auth（Magic Link / OAuth・招待コード参加）、`BaseRecord` V3 テーブル群、RLSポリシー（監査ログ `UPDATE`/`DELETE` 禁止含む）、プライベート Storage バケットを整備する。
-3. **⏳ Step 3：オフライン・ファースト同期エンジン ＆ 初回クラウド移行ツール**
-   * ローカル即反映＋差分ペイロードを積む `SyncOutboxQueue`（オンライン検知時の順次 Push および `updated_at` 基準の Delta Pull）を実装する。
-   * 既存のローカル統合JSONバックアップ（9領域Vault＋バイナリ）からクラウドテナントへ安全に一括インポートする初回データ移行ツールを実装する。
-4. **⏳ Step 4：リアルタイム通知 ＆ 承認ワークフロー連携（FCM / APNs）**
-   * Supabase Realtime および FCM / APNs と連携し、経費申請・年調提出・承認・差戻しイベント発生時の承認者／申請者へのプッシュ通知、アプリ内通知バッジ、同期ステータスインジケーターを実装する。
-5. **⏳ Step 5：競合解決 UI ＆ マルチデバイスロック制御**
-   * 複数端末での同時編集時に `version` / `updatedAt` の衝突を検知した際の比較マージ・競合通知UIを実装し、確定済みステータス（`approved` / `paid` / `completed`）および会計ロック年度（`closedFiscalYears`）に対する上書き衝突をサーバー・クライアント双方で確実に遮断する。
-6. **⏳ Step 6：本番セキュリティ監査 ＆ パフォーマンス・負荷テスト**
-   * 別テナント・別ロール（`member` による他者給与/会計アクセスや監査ログ改ざん試行等）の遮断を確認するペネトレーションテスト、および数千件規模の明細・仕訳合成・同期負荷テストを実施する。
+##### 5.0 【完了】フェーズA：横断リファクタリング ＆ 共通基盤・UI統一
+マルチユーザー・クラウド同期（Stage 3）および年末調整の高度化へ進む前の土台として、全7業務モジュールのアーキテクチャ・UI・ビジネスロジックを統一完了。
+*   **✅ Step 1：命名規約・リポジトリ基底契約・集計サービス・テスト基盤の統一**
+    *   全モジュールで `<feature>_edit_sheet.dart` / `<feature>_pdf_service.dart` へ命名を統一し、`SohoRecordRepository` / `SohoAggregateRepository` / `SohoSettingsRepository` の共通インターフェースを導入。
+*   **✅ Step 2：テーマ解決および共通UIコンポーネントの統一**
+    *   `watchSohoTheme` レコード型テーマ解決、および `SohoSearchField` / `sohoInputDecoration` / `SohoSheetHeader` による全画面・全シートの入力UI標準化を完了。
+*   **✅ Step 3：過年度繰越ロック判定・RBAC権限ガード・計算ロジックの共通化**
+    *   `lib/core/utils/soho_domain_guard.dart` を新設し、`Ref` / `WidgetRef` 拡張（`isDateClosed` / `watchIsDateClosed` / `watchIsFiscalYearClosed` / `canManageRecords` / `watchCanManageRecords`）へ全モジュールのロック・権限判定を集約。
+*   **✅ Step 4：アイコン表現の Material Icons / `ModuleType.icon` 統一**
+    *   UIテキスト内の絵文字を廃止し、全画面・設定セクションのアイコンを `ModuleType.icon` および標準 Material Icons へ統一。
+
+---
+
+##### 5.1 次期開発フェーズ（Phase 8 ＆ 機能高度化ステップ）
+1.  **✅ Step 1：疑似マルチユーザーモード実装 ＆ ローカルE2E検証（Stage 1.5 ＆ Stage 2 完了）**
+    *   **完了済（Stage 1.5：1人複数端末統合JSON受け渡し＆保護ガード）**：統合JSON（`sync` / `backup` 分離）、端末別最終取込・保存日時記録、先祖返り防止・テナント不一致ガード、ホーム画面「未保存」バッジを実装完了。
+    *   **完了済（Stage 2：疑似マルチユーザー・RBAC統制）**：複数 `TenantMember` 登録、操作ユーザー切替、対象者切替ピル、3ロールRBAC権限ガード、UID完全非表示統制、承認ワークフローを実装完了。
+2.  **🔜 Step 2-A（直近優先）：機能UX高度化（個人／担当ビュー分離 ＆ 年末調整OCR拡張）**
+    *   **個人・担当者ビュー分離**：管理者・経理担当と一般メンバーの機能が混在する画面（年末調整・勤怠・経費・給与）において、ホームカードの進捗分離および詳細画面の「個人申告ビュー / 担当者管理ビュー」切替を実装。
+    *   **年末調整の控除証明書 OCR 拡張**：経費モジュールで確立した `ExpenseOcrEngine` / `ReceiptStorageRepository` 基盤を活用し、生命保険料控除証明書・地震保険料控除証明書・前職源泉徴収票の AI-OCR 自動読取と控除額自動入力を実装。
+3.  **⏳ Step 2-B：クラウド基盤構築（Supabase）＆ プラン別 DI 切替**
+    *   `SubscriptionPlan`（Free：ローカル＋クラウドドライブ連携 / Pro：Supabase クラウドDB同期）に応じた Repository の DI 切替基盤を実装。
+    *   Supabase プロジェクト構築（Auth・BaseRecord V3 テーブル群・RLSポリシー・監査ログ改ざん防止・プライベート Storage バケット）を整備。
+4.  **⏳ Step 3：オフライン・ファースト同期エンジン ＆ 初回クラウド移行ツール**
+    *   ローカル即反映＋差分ペイロードを積む `SyncOutboxQueue`（オンライン検知時の順次 Push および `updated_at` 基準の Delta Pull）を実装。
+    *   既存のローカル統合JSONバックアップ（9領域Vault＋バイナリ）からクラウドテナントへ一括インポートする初回移行ツールを実装。
+5.  **⏳ Step 4：リアルタイム通知 ＆ 承認ワークフロー連携（FCM / APNs）**
+    *   Supabase Realtime および FCM / APNs と連携し、申請・承認・差戻し時のプッシュ通知、アプリ内バッジ、同期ステータスインジケーターを実装。
+6.  **⏳ Step 5：競合解決 UI ＆ マルチデバイスロック制御**
+    *   複数端末での同時編集時に `version` / `updatedAt` の衝突を検知した際の比較マージ・競合通知UIを実装し、確定済みステータスや会計ロック年度への上書き衝突を遮断。
+7.  **⏳ Step 6：本番セキュリティ監査 ＆ パフォーマンス・負荷テスト**
+    *   別テナント・別ロールによる不正アクセス遮断検証、および数千件規模の明細・仕訳合成・同期負荷テストを実施。

@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/features/year_end_tax/year_end_tax_card.dart (1/3)
-// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -77,9 +74,6 @@ class YearEndTaxHomeCard extends ConsumerWidget {
         (!isCompleted && daysRemaining <= 14) || pendingApprovalCount > 0;
     final bgAlpha = palette.isLight ? 0.14 : 0.22;
 
-    // ==========================================
-    // FILE: lib/features/year_end_tax/year_end_tax_card.dart (2/3)
-    // ==========================================
     return CockpitModuleCard(
       title: '年末調整',
       summaryLabel: '$year年分 年末調整',
@@ -171,9 +165,6 @@ class YearEndTaxHomeCard extends ConsumerWidget {
         ],
       ),
 
-      // ==========================================
-      // FILE: lib/features/year_end_tax/year_end_tax_card.dart (3/3)
-      // ==========================================
       alwaysActions: [
         Expanded(
           child: ElevatedButton.icon(

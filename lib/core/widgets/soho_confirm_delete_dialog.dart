@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/core/widgets/soho_confirm_delete_dialog.dart (1/1)
-// ==========================================
 import 'dart:ui';
 
 import 'package:flutter/material.dart';

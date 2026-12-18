@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/features/tax_payment/tax_payment_detail_page.dart (1/4)
-// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -159,9 +156,6 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/tax_payment/tax_payment_detail_page.dart (2/4)
-  // ==========================================
   Widget _buildMasterPane({
     required BuildContext context,
     required AppThemePalette palette,
@@ -452,9 +446,6 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/tax_payment/tax_payment_detail_page.dart (3/4)
-  // ==========================================
   Widget _buildFilterChip(
     AppThemePalette palette,
     SohoTypography typo, {
@@ -677,9 +668,6 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/tax_payment/tax_payment_detail_page.dart (4/4)
-  // ==========================================
   Widget _buildDetailPane({
     required BuildContext context,
     required AppThemePalette palette,

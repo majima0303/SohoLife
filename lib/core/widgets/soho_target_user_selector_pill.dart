@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/core/widgets/soho_target_user_selector_pill.dart (1/3)
-// ==========================================
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -151,9 +148,6 @@ class SohoTargetUserSelectorPill extends ConsumerWidget {
     );
   }
 
-  // ==========================================
-  // FILE: lib/core/widgets/soho_target_user_selector_pill.dart (2/3)
-  // ==========================================
   Widget _buildChip({
     required SohoTypography typo,
     required String label,

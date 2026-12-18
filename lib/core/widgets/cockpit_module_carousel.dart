@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/core/widgets/cockpit_module_carousel.dart (1/3)
-// ==========================================
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -106,9 +103,6 @@ class CockpitModuleCarouselState extends ConsumerState<CockpitModuleCarousel> {
     }
   }
 
-  // ==========================================
-  // FILE: lib/core/widgets/cockpit_module_carousel.dart (2/3)
-  // ==========================================
   void _updatePageHeight(int index, double height) {
     if (height <= 0) return;
     final prev = _pageHeights[index];
@@ -276,9 +270,6 @@ class CockpitModuleCarouselState extends ConsumerState<CockpitModuleCarousel> {
   }
 }
 
-// ==========================================
-// FILE: lib/core/widgets/cockpit_module_carousel.dart (3/3)
-// ==========================================
 class _MeasuredCardWrapper extends StatefulWidget {
   final Widget child;
   final ValueChanged<double> onHeightChanged;

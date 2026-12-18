@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/features/sales/sales_detail_page.dart (1/7)
-// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -57,9 +54,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
     });
   }
 
-  // ==========================================
-  // FILE: lib/features/sales/sales_detail_page.dart (2/7)
-  // ==========================================
   @override
   Widget build(BuildContext context) {
     final accSettings = ref.watch(accountingSettingsProvider);
@@ -187,9 +181,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/sales/sales_detail_page.dart (3/7)
-  // ==========================================
   Widget _buildMasterPane({
     required AppThemePalette palette,
     required SohoTypography typo,
@@ -442,9 +433,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/sales/sales_detail_page.dart (4/7)
-  // ==========================================
   Color _statusColor(AppThemePalette palette, SalesRecord record) {
     if (record.salesStatus == SalesStatus.billed) {
       return palette.warning;
@@ -758,9 +746,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/sales/sales_detail_page.dart (5/7)
-  // ==========================================
   Widget _buildDetailPane({
     required AppThemePalette palette,
     required SohoTypography typo,
@@ -1064,9 +1049,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/sales/sales_detail_page.dart (6/7)
-  // ==========================================
   Widget _buildDetailRow(
     AppThemePalette palette,
     SohoTypography typo,

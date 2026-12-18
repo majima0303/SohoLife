@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/core/widgets/fiscal_period_selector.dart (1/3)
-// ==========================================
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -99,9 +96,6 @@ class FiscalPeriodSelector extends ConsumerStatefulWidget {
       _FiscalPeriodSelectorState();
 }
 
-// ==========================================
-// FILE: lib/core/widgets/fiscal_period_selector.dart (2/3)
-// ==========================================
 class _FiscalPeriodSelectorState extends ConsumerState<FiscalPeriodSelector> {
   int? _anchorIndex; // 1タップ目の基準月インデックス
 
@@ -252,9 +246,6 @@ class _FiscalPeriodSelectorState extends ConsumerState<FiscalPeriodSelector> {
             ),
             const SizedBox(height: 8),
 
-            // ==========================================
-            // FILE: lib/core/widgets/fiscal_period_selector.dart (3/3)
-            // ==========================================
             // 3. 12ヶ月タイル（横並び均等割付）
             Row(
               children: List.generate(12, (index) {

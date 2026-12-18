@@ -1,7 +1,3 @@
-// ==========================================
-// FILE: lib/features/year_end_tax/year_end_tax_edit_sheet.dart (1/3)
-// ==========================================
-
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -265,9 +261,6 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
     });
   }
 
-  // ==========================================
-  // FILE: lib/features/year_end_tax/year_end_tax_edit_sheet.dart (2/3)
-  // ==========================================
   @override
   Widget build(BuildContext context) {
     final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
@@ -526,9 +519,6 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
             ),
           ),
           const SizedBox(height: 12),
-          // ==========================================
-          // FILE: lib/features/year_end_tax/year_end_tax_edit_sheet.dart (3/3)
-          // ==========================================
           // 4. 本人の人的控除（ひとり親・寡婦・勤労学生・障害者）
           SohoSectionHeader(palette: palette, title: '4. 本人・家族の人的控除'),
           SohoGroupedCard(

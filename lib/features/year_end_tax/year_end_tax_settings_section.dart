@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/features/year_end_tax/year_end_tax_settings_section.dart (1/1)
-// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

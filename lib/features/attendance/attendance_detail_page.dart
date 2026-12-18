@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/features/attendance/attendance_detail_page.dart (1/7)
-// ==========================================
 import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
@@ -82,9 +79,6 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     )];
   }
 
-  // ==========================================
-  // FILE: lib/features/attendance/attendance_detail_page.dart (2/7)
-  // ==========================================
   @override
   Widget build(BuildContext context) {
     final rawAttendanceMap = ref.watch(attendanceProvider);
@@ -263,9 +257,6 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/attendance/attendance_detail_page.dart (3/7)
-  // ==========================================
   Widget _buildMasterPane({
     required BuildContext context,
     required AppThemePalette palette,
@@ -569,9 +560,6 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/attendance/attendance_detail_page.dart (4/7)
-  // ==========================================
   Widget _buildDailyAttendanceTile({
     required BuildContext context,
     required AppThemePalette palette,
@@ -816,9 +804,6 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/attendance/attendance_detail_page.dart (5/7)
-  // ==========================================
   Widget _buildDetailPane({
     required BuildContext context,
     required AppThemePalette palette,
@@ -1107,9 +1092,6 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/attendance/attendance_detail_page.dart (6/7)
-  // ==========================================
   Widget _buildDetailRow(
     AppThemePalette palette,
     SohoTypography typo,
@@ -1354,9 +1336,6 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
   }
 }
 
-// ==========================================
-// FILE: lib/features/attendance/attendance_detail_page.dart (7/7)
-// ==========================================
 /// 📡 GPSジオフェンス稼働レーダーマップカード（外部地図SDK不要・ネイティブCustomPaint描画）
 class _GpsGeofenceRadarCard extends StatelessWidget {
   final AppThemePalette palette;

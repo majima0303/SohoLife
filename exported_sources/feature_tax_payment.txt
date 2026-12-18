@@ -1,0 +1,3455 @@
+
+================================================================================
+FILE: lib\features\tax_payment\tax_payment_calculator.dart
+================================================================================
+import 'dart:math' as math;
+
+import '../../core/utils/business_day_helper.dart';
+import '../../core/utils/record_helper.dart';
+import '../../core/utils/tax_rounding_helper.dart';
+import '../accounting/accounting_model.dart';
+import '../payroll/payroll_model.dart';
+import '../year_end_tax/year_end_tax_model.dart';
+import 'tax_payment_model.dart';
+
+/// 🏛️ 納税スケジュール生成・2段階税率仮算出・前年中間判定エンジン (`TaxCalculationService`)
+class TaxPaymentCalculator {
+  const TaxPaymentCalculator();
+
+  /// 1人法人モード：年800万円境界2段階税率による法人税・地方法人税仮算出（100円未満切捨）
+  double calcCorporateTax({
+    required double taxableIncome,
+    required TaxPaymentSettings settings,
+  }) {
+    if (taxableIncome <= 0) return 0.0;
+    final under8M = math.min(taxableIncome, 8000000.0);
+    final over8M = math.max(0.0, taxableIncome - 8000000.0);
+
+    final corpTax =
+        under8M * (settings.corporateTaxRateUnder8M / 100.0) +
+        over8M * (settings.corporateTaxRateOver8M / 100.0);
+    final localCorpTax = corpTax * 0.103; // 地方法人税 10.3%
+    return TaxRoundingHelper.floorToUnit(corpTax + localCorpTax, 100);
+  }
+
+  /// 1人法人モード：法人住民税（法人税割＋均等割）・法人事業税・特別法人事業税仮算出
+  double calcCorporateInhabitantAndEnterpriseTax({
+    required double taxableIncome,
+    required TaxPaymentSettings settings,
+  }) {
+    final equalization = settings.corporateEqualizationTax;
+    if (taxableIncome <= 0) return equalization;
+
+    final under8M = math.min(taxableIncome, 8000000.0);
+    final over8M = math.max(0.0, taxableIncome - 8000000.0);
+    final corpTaxBase =
+        under8M * (settings.corporateTaxRateUnder8M / 100.0) +
+        over8M * (settings.corporateTaxRateOver8M / 100.0);
+
+    // 法人住民税（法人税割）
+    final inhabitantTaxPortion =
+        corpTaxBase * (settings.corporateInhabitantTaxRate / 100.0);
+
+    // 法人事業税（所得割 3段階）
+    final tier1 = math.min(taxableIncome, 4000000.0) * 0.035;
+    final tier2 =
+        math.min(math.max(0.0, taxableIncome - 4000000.0), 4000000.0) * 0.053;
+    final tier3 = math.max(0.0, taxableIncome - 8000000.0) * 0.070;
+    final enterpriseTax = tier1 + tier2 + tier3;
+
+    // 特別法人事業税（事業税の 37.0%）
+    final specialEnterpriseTax = enterpriseTax * 0.37;
+
+    final incomeLinkedTax = TaxRoundingHelper.floorToUnit(
+      inhabitantTaxPortion + enterpriseTax + specialEnterpriseTax,
+      100,
+    );
+    return incomeLinkedTax + equalization;
+  }
+
+  /// 個人事業主モード：超過累進税率＋復興特別所得税2.1%による申告所得税仮算出（100円未満切捨）
+  double calcPersonalIncomeTax({
+    required double businessProfit,
+    required TaxPaymentSettings settings,
+  }) {
+    const basicDeduction = 480000.0; // 基礎控除
+    final taxable = math.max(
+      0.0,
+      businessProfit - settings.personalBlueReturnDeduction - basicDeduction,
+    );
+    final roundedBase = TaxRoundingHelper.floorToUnit(taxable, 1000);
+    if (roundedBase <= 0) return 0.0;
+
+    double tax;
+    if (roundedBase <= 1949000) {
+      tax = roundedBase * 0.05;
+    } else if (roundedBase <= 3299000) {
+      tax = roundedBase * 0.10 - 97500;
+    } else if (roundedBase <= 6949000) {
+      tax = roundedBase * 0.20 - 427500;
+    } else if (roundedBase <= 8999000) {
+      tax = roundedBase * 0.23 - 636000;
+    } else if (roundedBase <= 17999000) {
+      tax = roundedBase * 0.33 - 1536000;
+    } else if (roundedBase <= 39999000) {
+      tax = roundedBase * 0.40 - 2796000;
+    } else {
+      tax = roundedBase * 0.45 - 4796000;
+    }
+
+    final withReconstruction = tax * 1.021; // 復興特別所得税 2.1%
+    return TaxRoundingHelper.floorToUnit(withReconstruction, 100);
+  }
+
+  /// 個人事業主モード：個人事業税仮算出（事業主控除290万円・設定税率・100円未満切捨）
+  double calcPersonalBusinessTax({
+    required double businessProfit,
+    required TaxPaymentSettings settings,
+  }) {
+    final taxable = math.max(0.0, businessProfit - 2900000.0);
+    if (taxable <= 0) return 0.0;
+    final rate = settings.personalBusinessTaxRate / 100.0;
+    return TaxRoundingHelper.floorToUnit(taxable * rate, 100);
+  }
+
+  /// 消費税仮算出（免税 / 2割特例 / 簡易課税 / 本則課税対応・100円未満切捨）
+  double calcConsumptionTax({
+    required TaxableBusinessType taxableType,
+    required bool isEffectiveTaxable,
+    required double receivedConsumptionTax,
+    required double paidConsumptionTax,
+    required TaxPaymentSettings settings,
+  }) {
+    if (!isEffectiveTaxable || taxableType == TaxableBusinessType.exempt) {
+      return 0.0;
+    }
+    if (receivedConsumptionTax <= 0) return 0.0;
+
+    double rawTax;
+    if (taxableType == TaxableBusinessType.twentyPercentSpecial) {
+      rawTax = receivedConsumptionTax * 0.20;
+    } else if (taxableType == TaxableBusinessType.simplified) {
+      final deemedRate = (settings.simplifiedConsumptionRatio / 100.0).clamp(
+        0.0,
+        1.0,
+      );
+      rawTax = receivedConsumptionTax * (1.0 - deemedRate);
+    } else {
+      rawTax = math.max(0.0, receivedConsumptionTax - paidConsumptionTax);
+    }
+    return TaxRoundingHelper.floorToUnit(rawTax, 100);
+  }
+
+  /// 給与明細＋年末調整確定実績からの期間内源泉徴収預り金集計
+  double sumWithholdingTaxForRange({
+    required List<PayrollRecord> payrollRecords,
+    required List<YearEndTaxRecord> yearEndTaxRecords,
+    required DateTime start,
+    required DateTime end,
+  }) {
+    double total = 0.0;
+    final reflectedYears = <String>{};
+
+    for (final p in payrollRecords) {
+      if (p.isDeleted || p.payrollStatus != PayrollStatus.paid) continue;
+      if (p.scheduledPayDate.isBefore(start) ||
+          p.scheduledPayDate.isAfter(end)) {
+        continue;
+      }
+      total += (p.incomeTax - p.yearEndTaxAdjustment);
+      if (p.yearEndTaxAdjustment != 0) {
+        reflectedYears.add(p.monthKey.substring(0, 4));
+      }
+    }
+
+    // 年末調整モジュール確定済（completed）で給与未反映の過不足額（+還付/-徴収）を加減算
+    for (final y in yearEndTaxRecords) {
+      if (y.isDeleted || !y.isCompleted) continue;
+      final yearNum = int.tryParse(y.yearKey);
+      if (yearNum == null) continue;
+      final reflectDate =
+          y.targetMonth == TaxAdjustmentTargetMonth.decemberPayroll
+          ? DateTime(yearNum, 12, 25)
+          : DateTime(yearNum + 1, 1, 25);
+      if (reflectDate.isBefore(start) || reflectDate.isAfter(end)) continue;
+
+      final unreflectedDelta = y.adjustmentAmount - y.alreadyReflectedAmount;
+      if (unreflectedDelta != 0) {
+        total -= unreflectedDelta;
+      }
+    }
+    return math.max(0.0, total);
+  }
+
+  /// 事業年度開始日・決算期末日の算出（例: 2026年度・3月決算 -> 2026/04/01 〜 2027/03/31）
+  ({DateTime start, DateTime end}) resolveFiscalYearDates({
+    required int fiscalYear,
+    required int fiscalEndMonth,
+  }) {
+    final startMonth = (fiscalEndMonth % 12) + 1;
+    final start = DateTime(fiscalYear, startMonth, 1);
+    final end = DateTime(fiscalYear, startMonth + 12, 0);
+    return (start: start, end: end);
+  }
+
+  /// 指定年度の納付スケジュール一式を自動生成（既存入力値を維持しつつ試算額を最新更新）
+  List<TaxPaymentRecord> generateOrSyncSchedulesForYear({
+    required int fiscalYear,
+    required bool isCorporate,
+    required int fiscalEndMonth,
+    required TaxPaymentSettings settings,
+    required List<TaxPaymentRecord> existingRecords,
+    required FinancialStatements statements,
+    required TaxableBusinessType taxableType,
+    required bool isEffectiveTaxable,
+    required List<PayrollRecord> payrollRecords,
+    List<YearEndTaxRecord> yearEndTaxRecords = const [],
+  }) {
+    final prefix = settings.autoPrefix.endsWith('-')
+        ? settings.autoPrefix
+        : '${settings.autoPrefix}-';
+    final existingMap = <String, TaxPaymentRecord>{};
+    for (final r in existingRecords) {
+      if (!r.isDeleted && r.targetFiscalYear == fiscalYear) {
+        final key =
+            '${r.taxCategory.code}_${r.paymentType.code}_${r.targetPeriod}';
+        existingMap[key] = r;
+      }
+    }
+
+    double prevConfirmed(TaxCategory cat) {
+      double sum = 0.0;
+      for (final r in existingRecords) {
+        if (!r.isDeleted &&
+            r.targetFiscalYear == fiscalYear - 1 &&
+            r.paymentType == TaxPaymentType.finalReturn &&
+            r.taxCategory == cat &&
+            r.isTaxConfirmed) {
+          sum += r.annualConfirmedTax > 0
+              ? r.annualConfirmedTax
+              : r.actualTaxAmount;
+        }
+      }
+      return sum;
+    }
+
+    double paidInterimAmount(TaxCategory cat) {
+      double sum = 0.0;
+      for (final r in existingRecords) {
+        if (!r.isDeleted &&
+            r.targetFiscalYear == fiscalYear &&
+            r.paymentType == TaxPaymentType.interim &&
+            r.taxCategory == cat &&
+            r.isApplicable &&
+            r.isPaid) {
+          sum += r.actualTaxAmount;
+        }
+      }
+      return sum;
+    }
+
+    final effectiveEndMonth = isCorporate ? fiscalEndMonth : 12;
+    final fyDates = resolveFiscalYearDates(
+      fiscalYear: fiscalYear,
+      fiscalEndMonth: effectiveEndMonth,
+    );
+    final taxableIncome = math.max(0.0, statements.netIncome);
+    final receivedTax = statements.bsLiabilities['仮受消費税'] ?? 0.0;
+    final paidTax = statements.bsAssets['仮払消費税'] ?? 0.0;
+
+    final estConsumptionTax = calcConsumptionTax(
+      taxableType: taxableType,
+      isEffectiveTaxable: isEffectiveTaxable,
+      receivedConsumptionTax: receivedTax,
+      paidConsumptionTax: paidTax,
+      settings: settings,
+    );
+
+    final generated = <TaxPaymentRecord>[];
+    int seq = 1;
+
+    TaxPaymentRecord buildOrMerge({
+      required TaxCategory category,
+      required TaxPaymentType type,
+      required String periodLabel,
+      required DateTime rawDueDate,
+      DateTime? closingDate,
+      required bool defaultApplicable,
+      required double estimatedAmount,
+    }) {
+      final adjustedDue = BusinessDayHelper.adjustForward(rawDueDate);
+      final key = '${category.code}_${type.code}_$periodLabel';
+      final prev = existingMap[key];
+      final code =
+          prev?.displayCode ??
+          RecordHelper.generateMasterDisplayCode(
+            prefix: '$prefix$fiscalYear-',
+            sequenceNumber: seq,
+          );
+      seq++;
+      if (prev != null) {
+        final interimDeducted = type == TaxPaymentType.finalReturn
+            ? paidInterimAmount(category)
+            : 0.0;
+        final updatedActual = prev.isTaxConfirmed
+            ? (type == TaxPaymentType.finalReturn
+                  ? math.max(0.0, prev.annualConfirmedTax - interimDeducted)
+                  : prev.actualTaxAmount)
+            : prev.actualTaxAmount;
+
+        return prev.copyWith(
+          dueDate: adjustedDue,
+          fiscalClosingDate: closingDate ?? prev.fiscalClosingDate,
+          estimatedTaxAmount: estimatedAmount,
+          interimDeductedTax: interimDeducted,
+          actualTaxAmount: updatedActual,
+        );
+      }
+
+      return TaxPaymentRecord(
+        id: RecordHelper.generateRecordId('tax'),
+        displayCode: code,
+        targetFiscalYear: fiscalYear,
+        taxCategory: category,
+        paymentType: type,
+        isApplicable: defaultApplicable,
+        targetPeriod: periodLabel,
+        dueDate: adjustedDue,
+        fiscalClosingDate: closingDate,
+        estimatedTaxAmount: estimatedAmount,
+      );
+    }
+
+    if (isCorporate) {
+      final interimDue = DateTime(
+        fyDates.start.year,
+        fyDates.start.month + 8,
+        0,
+      );
+      final finalDue = DateTime(fyDates.end.year, fyDates.end.month + 3, 0);
+
+      final prevCorp = prevConfirmed(TaxCategory.corporateTax);
+      final hasCorpInterim = prevCorp > settings.corporateInterimThreshold;
+      final estCorpInterim = hasCorpInterim
+          ? TaxRoundingHelper.floorToUnit(prevCorp / 2.0, 100)
+          : 0.0;
+      generated.add(
+        buildOrMerge(
+          category: TaxCategory.corporateTax,
+          type: TaxPaymentType.interim,
+          periodLabel: '$fiscalYear年度 中間納付',
+          rawDueDate: interimDue,
+          defaultApplicable: hasCorpInterim,
+          estimatedAmount: estCorpInterim,
+        ),
+      );
+      generated.add(
+        buildOrMerge(
+          category: TaxCategory.corporateTax,
+          type: TaxPaymentType.finalReturn,
+          periodLabel: '$fiscalYear年度 期末確定申告',
+          rawDueDate: finalDue,
+          closingDate: fyDates.end,
+          defaultApplicable: true,
+          estimatedAmount: calcCorporateTax(
+            taxableIncome: taxableIncome,
+            settings: settings,
+          ),
+        ),
+      );
+
+      final prevInhab = prevConfirmed(TaxCategory.corporateInhabitantTax);
+      final estInhabInterim = hasCorpInterim
+          ? TaxRoundingHelper.floorToUnit(prevInhab / 2.0, 100)
+          : 0.0;
+      generated.add(
+        buildOrMerge(
+          category: TaxCategory.corporateInhabitantTax,
+          type: TaxPaymentType.interim,
+          periodLabel: '$fiscalYear年度 中間納付',
+          rawDueDate: interimDue,
+          defaultApplicable: hasCorpInterim,
+          estimatedAmount: estInhabInterim,
+        ),
+      );
+      generated.add(
+        buildOrMerge(
+          category: TaxCategory.corporateInhabitantTax,
+          type: TaxPaymentType.finalReturn,
+          periodLabel: '$fiscalYear年度 期末確定申告',
+          rawDueDate: finalDue,
+          closingDate: fyDates.end,
+          defaultApplicable: true,
+          estimatedAmount: calcCorporateInhabitantAndEnterpriseTax(
+            taxableIncome: taxableIncome,
+            settings: settings,
+          ),
+        ),
+      );
+
+      final prevCons = prevConfirmed(TaxCategory.consumptionTax);
+      final hasConsInterim = isEffectiveTaxable && prevCons > 480000.0;
+      final estConsInterim = hasConsInterim
+          ? TaxRoundingHelper.floorToUnit(prevCons / 2.0, 100)
+          : 0.0;
+      generated.add(
+        buildOrMerge(
+          category: TaxCategory.consumptionTax,
+          type: TaxPaymentType.interim,
+          periodLabel: '$fiscalYear年度 中間納付',
+          rawDueDate: interimDue,
+          defaultApplicable: hasConsInterim,
+          estimatedAmount: estConsInterim,
+        ),
+      );
+      generated.add(
+        buildOrMerge(
+          category: TaxCategory.consumptionTax,
+          type: TaxPaymentType.finalReturn,
+          periodLabel: '$fiscalYear年度 期末確定申告',
+          rawDueDate: finalDue,
+          closingDate: fyDates.end,
+          defaultApplicable: isEffectiveTaxable,
+          estimatedAmount: estConsumptionTax,
+        ),
+      );
+
+      if (settings.isSpecialWithholdingProvision) {
+        generated.add(
+          buildOrMerge(
+            category: TaxCategory.withholdingIncomeTax,
+            type: TaxPaymentType.periodic,
+            periodLabel: '$fiscalYear年 上期納期特例 (1〜6月分)',
+            rawDueDate: DateTime(fiscalYear, 7, 10),
+            defaultApplicable: true,
+            estimatedAmount: sumWithholdingTaxForRange(
+              payrollRecords: payrollRecords,
+              yearEndTaxRecords: yearEndTaxRecords,
+              start: DateTime(fiscalYear, 1, 1),
+              end: DateTime(fiscalYear, 6, 30),
+            ),
+          ),
+        );
+        generated.add(
+          buildOrMerge(
+            category: TaxCategory.withholdingIncomeTax,
+            type: TaxPaymentType.periodic,
+            periodLabel: '$fiscalYear年 下期納期特例 (7〜12月分)',
+            rawDueDate: DateTime(fiscalYear + 1, 1, 20),
+            defaultApplicable: true,
+            estimatedAmount: sumWithholdingTaxForRange(
+              payrollRecords: payrollRecords,
+              yearEndTaxRecords: yearEndTaxRecords,
+              start: DateTime(fiscalYear, 7, 1),
+              end: DateTime(fiscalYear, 12, 31),
+            ),
+          ),
+        );
+      } else {
+        for (int i = 0; i < 12; i++) {
+          final mStart = DateTime(
+            fyDates.start.year,
+            fyDates.start.month + i,
+            1,
+          );
+          final mEnd = DateTime(mStart.year, mStart.month + 1, 0);
+          generated.add(
+            buildOrMerge(
+              category: TaxCategory.withholdingIncomeTax,
+              type: TaxPaymentType.periodic,
+              periodLabel: '${mStart.year}年${mStart.month}月分 源泉所得税',
+              rawDueDate: DateTime(mStart.year, mStart.month + 1, 10),
+              defaultApplicable: true,
+              estimatedAmount: sumWithholdingTaxForRange(
+                payrollRecords: payrollRecords,
+                yearEndTaxRecords: yearEndTaxRecords,
+                start: mStart,
+                end: mEnd,
+              ),
+            ),
+          );
+        }
+      }
+    } else {
+      final prevInc = prevConfirmed(TaxCategory.personalIncomeTax);
+      final hasEstimatedTax = prevInc >= settings.personalEstimatedTaxThreshold;
+      final estInstallment = hasEstimatedTax
+          ? TaxRoundingHelper.floorToUnit(prevInc / 3.0, 100)
+          : 0.0;
+
+      generated.add(
+        buildOrMerge(
+          category: TaxCategory.personalIncomeTax,
+          type: TaxPaymentType.interim,
+          periodLabel: '$fiscalYear年分 予定納税 第1期',
+          rawDueDate: DateTime(fiscalYear, 7, 31),
+          defaultApplicable: hasEstimatedTax,
+          estimatedAmount: estInstallment,
+        ),
+      );
+      generated.add(
+        buildOrMerge(
+          category: TaxCategory.personalIncomeTax,
+          type: TaxPaymentType.interim,
+          periodLabel: '$fiscalYear年分 予定納税 第2期',
+          rawDueDate: DateTime(fiscalYear, 11, 30),
+          defaultApplicable: hasEstimatedTax,
+          estimatedAmount: estInstallment,
+        ),
+      );
+      generated.add(
+        buildOrMerge(
+          category: TaxCategory.personalIncomeTax,
+          type: TaxPaymentType.finalReturn,
+          periodLabel: '$fiscalYear年分 所得税確定申告',
+          rawDueDate: DateTime(fiscalYear + 1, 3, 15),
+          closingDate: DateTime(fiscalYear, 12, 31),
+          defaultApplicable: true,
+          estimatedAmount: calcPersonalIncomeTax(
+            businessProfit: taxableIncome,
+            settings: settings,
+          ),
+        ),
+      );
+
+      final prevCons = prevConfirmed(TaxCategory.consumptionTax);
+      final hasConsInterim = isEffectiveTaxable && prevCons > 480000.0;
+      final estConsInterim = hasConsInterim
+          ? TaxRoundingHelper.floorToUnit(prevCons / 2.0, 100)
+          : 0.0;
+
+      generated.add(
+        buildOrMerge(
+          category: TaxCategory.consumptionTax,
+          type: TaxPaymentType.interim,
+          periodLabel: '$fiscalYear年分 消費税中間納付',
+          rawDueDate: DateTime(fiscalYear, 8, 31),
+          defaultApplicable: hasConsInterim,
+          estimatedAmount: estConsInterim,
+        ),
+      );
+      generated.add(
+        buildOrMerge(
+          category: TaxCategory.consumptionTax,
+          type: TaxPaymentType.finalReturn,
+          periodLabel: '$fiscalYear年分 消費税確定申告',
+          rawDueDate: DateTime(fiscalYear + 1, 3, 31),
+          closingDate: DateTime(fiscalYear, 12, 31),
+          defaultApplicable: isEffectiveTaxable,
+          estimatedAmount: estConsumptionTax,
+        ),
+      );
+
+      final residentMonths = [
+        (y: fiscalYear, m: 6, label: '第1期'),
+        (y: fiscalYear, m: 8, label: '第2期'),
+        (y: fiscalYear, m: 10, label: '第3期'),
+        (y: fiscalYear + 1, m: 1, label: '第4期'),
+      ];
+      for (final rm in residentMonths) {
+        generated.add(
+          buildOrMerge(
+            category: TaxCategory.personalInhabitantTax,
+            type: TaxPaymentType.periodic,
+            periodLabel: '$fiscalYear年度 個人住民税 ${rm.label}',
+            rawDueDate: DateTime(rm.y, rm.m + 1, 0),
+            defaultApplicable: true,
+            estimatedAmount: 0.0,
+          ),
+        );
+      }
+
+      final estBizTaxTotal = calcPersonalBusinessTax(
+        businessProfit: taxableIncome,
+        settings: settings,
+      );
+      final halfBizTax = TaxRoundingHelper.floorToUnit(
+        estBizTaxTotal / 2.0,
+        100,
+      );
+      generated.add(
+        buildOrMerge(
+          category: TaxCategory.personalBusinessTax,
+          type: TaxPaymentType.periodic,
+          periodLabel: '$fiscalYear年分 個人事業税 第1期',
+          rawDueDate: DateTime(fiscalYear, 8, 31),
+          defaultApplicable: estBizTaxTotal > 0,
+          estimatedAmount: halfBizTax,
+        ),
+      );
+      generated.add(
+        buildOrMerge(
+          category: TaxCategory.personalBusinessTax,
+          type: TaxPaymentType.periodic,
+          periodLabel: '$fiscalYear年分 個人事業税 第2期',
+          rawDueDate: DateTime(fiscalYear, 11, 30),
+          defaultApplicable: estBizTaxTotal > 0,
+          estimatedAmount: estBizTaxTotal - halfBizTax,
+        ),
+      );
+    }
+
+    generated.sort((a, b) => a.dueDate.compareTo(b.dueDate));
+    return generated;
+  }
+}
+
+
+================================================================================
+FILE: lib\features\tax_payment\tax_payment_detail_page.dart
+================================================================================
+// ==========================================
+// FILE: lib/features/tax_payment/tax_payment_detail_page.dart (1/4)
+// ==========================================
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+
+import '../../core/constants/module_type.dart';
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
+import '../../core/utils/business_day_helper.dart';
+import '../../core/utils/responsive_helper.dart';
+import '../../core/widgets/fiscal_period_selector.dart';
+import '../../core/widgets/soho_common_widgets.dart' show SohoLockBanner;
+import '../../core/widgets/soho_glass_app_bar.dart';
+import '../../core/widgets/soho_responsive_widgets.dart';
+import '../accounting/accounting_model.dart';
+import '../accounting/accounting_provider.dart';
+import '../settings/settings_provider.dart';
+import 'tax_payment_edit_sheet.dart';
+import 'tax_payment_model.dart';
+import 'tax_payment_provider.dart';
+
+/// 🏛️ 納税・申告スケジュール詳細画面（1カラム / 2ペイン自動切替対応）
+class TaxPaymentDetailPage extends ConsumerStatefulWidget {
+  const TaxPaymentDetailPage({super.key});
+
+  @override
+  ConsumerState<TaxPaymentDetailPage> createState() =>
+      _TaxPaymentDetailPageState();
+}
+
+class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
+  String? _selectedRecordId;
+  TaxPaymentType? _selectedTypeFilter; // null = すべて
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final fiscalYear = ref.read(selectedTaxFiscalYearProvider);
+      ref.read(taxPaymentProvider.notifier).syncYearSchedules(fiscalYear);
+    });
+  }
+
+  int _calcRemainingBusinessDays(DateTime dueDate) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final due = DateTime(dueDate.year, dueDate.month, dueDate.day);
+    if (!due.isAfter(today)) return 0;
+
+    int count = 0;
+    var cursor = today.add(const Duration(days: 1));
+    while (!cursor.isAfter(due)) {
+      if (BusinessDayHelper.isBusinessDay(cursor)) {
+        count++;
+      }
+      cursor = cursor.add(const Duration(days: 1));
+    }
+    return count;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fiscalYear = ref.watch(selectedTaxFiscalYearProvider);
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
+      context,
+    );
+    final endMonth = appSettings.effectiveFiscalEndMonth;
+    final records = ref.watch(currentYearTaxRecordsProvider);
+    final accSettings = ref.watch(accountingSettingsProvider);
+    final isYearClosed = accSettings.isFiscalYearClosed(fiscalYear);
+    final nf = NumberFormat('#,###');
+    final isTwoPane = ResponsiveHelper.isTwoPane(context);
+
+    final applicableRecords = records.where((r) => r.isApplicable).toList();
+    final totalEstimated = applicableRecords.fold(
+      0.0,
+      (s, r) =>
+          s + (r.isTaxConfirmed ? r.actualTaxAmount : r.estimatedTaxAmount),
+    );
+    final totalPaid = applicableRecords
+        .where((r) => r.isPaid)
+        .fold(0.0, (s, r) => s + r.actualTaxAmount);
+    final totalUnpaid = applicableRecords
+        .where((r) => !r.isPaid)
+        .fold(
+          0.0,
+          (s, r) =>
+              s + (r.isTaxConfirmed ? r.actualTaxAmount : r.estimatedTaxAmount),
+        );
+
+    final visibleRecords = _selectedTypeFilter == null
+        ? records
+        : records.where((r) => r.paymentType == _selectedTypeFilter).toList();
+
+    TaxPaymentRecord? selectedRecord;
+    if (_selectedRecordId != null) {
+      selectedRecord = visibleRecords
+          .where((r) => r.id == _selectedRecordId)
+          .firstOrNull;
+    }
+
+    final masterPane = _buildMasterPane(
+      context: context,
+      palette: palette,
+      typo: typo,
+      fiscalYear: fiscalYear,
+      endMonth: endMonth,
+      isYearClosed: isYearClosed,
+      records: records,
+      totalEstimated: totalEstimated,
+      totalPaid: totalPaid,
+      totalUnpaid: totalUnpaid,
+      nf: nf,
+      isTwoPane: isTwoPane,
+      selectedRecordId: selectedRecord?.id,
+    );
+    final detailPane = _buildDetailPane(
+      context: context,
+      palette: palette,
+      typo: typo,
+      record: selectedRecord,
+      isYearClosed: isYearClosed,
+      nf: nf,
+    );
+
+    return Scaffold(
+      backgroundColor: palette.background,
+      appBar: SohoGlassAppBar(
+        moduleType: ModuleType.taxPayment,
+        title: '納税・申告スケジュール',
+        actions: [
+          IconButton(
+            tooltip: '最新試算額と再同期',
+            icon: Icon(Icons.sync_rounded, color: palette.primary),
+            onPressed: () async {
+              await ref
+                  .read(taxPaymentProvider.notifier)
+                  .syncYearSchedules(fiscalYear);
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('最新の会計・給与データから試算額を再同期しました')),
+                );
+              }
+            },
+          ),
+        ],
+      ),
+      body: SohoMasterDetailLayout(
+        palette: palette,
+        masterWidth: 380.0,
+        maxDetailWidth: 720.0,
+        masterPane: masterPane,
+        detailPane: detailPane,
+      ),
+    );
+  }
+
+  // ==========================================
+  // FILE: lib/features/tax_payment/tax_payment_detail_page.dart (2/4)
+  // ==========================================
+  Widget _buildMasterPane({
+    required BuildContext context,
+    required AppThemePalette palette,
+    required SohoTypography typo,
+    required int fiscalYear,
+    required int endMonth,
+    required bool isYearClosed,
+    required List<TaxPaymentRecord> records,
+    required double totalEstimated,
+    required double totalPaid,
+    required double totalUnpaid,
+    required NumberFormat nf,
+    required bool isTwoPane,
+    required String? selectedRecordId,
+  }) {
+    final taxRule = ref.watch(settingsProvider).getNotificationRule('5001');
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+
+    final alertRecords = records.where((r) {
+      if (!r.isApplicable || r.isPaid) return false;
+      final dueDay = DateTime(r.dueDate.year, r.dueDate.month, r.dueDate.day);
+      final alertStart = BusinessDayHelper.subtractBusinessDays(
+        dueDay,
+        taxRule.daysBefore,
+      );
+      return !today.isBefore(alertStart);
+    }).toList()..sort((a, b) => a.dueDate.compareTo(b.dueDate));
+
+    final groupOrder = <TaxPaymentType>[
+      TaxPaymentType.interim,
+      TaxPaymentType.finalReturn,
+      TaxPaymentType.periodic,
+    ];
+    final activeGroups = _selectedTypeFilter == null
+        ? groupOrder
+        : <TaxPaymentType>[_selectedTypeFilter!];
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          child: FiscalPeriodSelector(
+            palette: palette,
+            fiscalYear: fiscalYear,
+            fiscalEndMonth: endMonth,
+            startMonthIndex: 0,
+            endMonthIndex: 11,
+            showMonthRangeBar: false,
+            onFiscalYearChanged: (nextYear) async {
+              setState(() => _selectedRecordId = null);
+              ref.read(selectedTaxFiscalYearProvider.notifier).state = nextYear;
+              await ref
+                  .read(taxPaymentProvider.notifier)
+                  .syncYearSchedules(nextYear);
+            },
+            onRangeChanged: (_, _) {},
+          ),
+        ),
+        if (isYearClosed)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: SohoLockBanner(
+              palette: palette,
+              message: 'この事業年度は決算確定・ロック済のため編集できません。',
+            ),
+          ),
+        if (alertRecords.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+            child: Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: palette.primary.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: palette.primary.withValues(alpha: 0.5),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 16,
+                        color: palette.primary,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        '要対応・納付期限アラート（${alertRecords.length}件）',
+                        style: typo.caption.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: palette.primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  ...alertRecords.map((ar) {
+                    final dueDay = DateTime(
+                      ar.dueDate.year,
+                      ar.dueDate.month,
+                      ar.dueDate.day,
+                    );
+                    final isOverdue = dueDay.isBefore(today);
+                    final remDays = _calcRemainingBusinessDays(ar.dueDate);
+                    final limitTag = isOverdue
+                        ? '期限超過'
+                        : (remDays == 0 ? '本日期限' : 'あと$remDays営業日');
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: () {
+                        if (isTwoPane) {
+                          setState(() => _selectedRecordId = ar.id);
+                        }
+                        if (!isYearClosed) {
+                          showTaxPaymentEditSheet(context, ar);
+                        }
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 4,
+                          horizontal: 4,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${ar.taxCategory.label}（${ar.targetPeriod}）',
+                                style: typo.caption.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              limitTag,
+                              style: typo.caption.copyWith(
+                                fontFamily: 'Monospace',
+                                fontWeight: FontWeight.bold,
+                                color: isOverdue
+                                    ? palette.critical
+                                    : palette.primary,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 15,
+                              color: palette.textSecondary,
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: SohoSummaryMetricCard(
+                  palette: palette,
+                  label: '年間見込/確定合計',
+                  value: '¥${nf.format(totalEstimated.round())}',
+                  valueColor: palette.textPrimary,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: SohoSummaryMetricCard(
+                  palette: palette,
+                  label: '納付完了済',
+                  value: '¥${nf.format(totalPaid.round())}',
+                  valueColor: palette.success,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: SohoSummaryMetricCard(
+                  palette: palette,
+                  label: '未納付残高',
+                  value: '¥${nf.format(totalUnpaid.round())}',
+                  valueColor: palette.primary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (records.isNotEmpty)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+            child: Row(
+              children: [
+                _buildFilterChip(palette, typo, label: 'すべて', type: null),
+                const SizedBox(width: 6),
+                _buildFilterChip(
+                  palette,
+                  typo,
+                  label: '中間・予定',
+                  type: TaxPaymentType.interim,
+                ),
+                const SizedBox(width: 6),
+                _buildFilterChip(
+                  palette,
+                  typo,
+                  label: '期末確定',
+                  type: TaxPaymentType.finalReturn,
+                ),
+                const SizedBox(width: 6),
+                _buildFilterChip(
+                  palette,
+                  typo,
+                  label: '定期納付',
+                  type: TaxPaymentType.periodic,
+                ),
+              ],
+            ),
+          ),
+        Divider(height: 1, color: palette.border),
+        Expanded(
+          child: records.isEmpty
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '$fiscalYear年度の納税スケジュールが未生成です',
+                        style: typo.bodyMedium.copyWith(
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: palette.primary,
+                          foregroundColor: palette.onPrimary,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 18,
+                            vertical: 12,
+                          ),
+                        ),
+                        onPressed: () async {
+                          await ref
+                              .read(taxPaymentProvider.notifier)
+                              .syncYearSchedules(fiscalYear);
+                        },
+                        icon: const Icon(Icons.auto_fix_high_rounded),
+                        label: Text(
+                          '$fiscalYear年度のスケジュールを自動生成',
+                          style: typo.bodyMedium.copyWith(
+                            color: palette.onPrimary,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              : ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    for (final groupType in activeGroups) ...[
+                      ..._buildGroupSection(
+                        context: context,
+                        palette: palette,
+                        typo: typo,
+                        groupType: groupType,
+                        allRecords: records,
+                        nf: nf,
+                        isYearClosed: isYearClosed,
+                        isTwoPane: isTwoPane,
+                        selectedRecordId: selectedRecordId,
+                      ),
+                    ],
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+
+  // ==========================================
+  // FILE: lib/features/tax_payment/tax_payment_detail_page.dart (3/4)
+  // ==========================================
+  Widget _buildFilterChip(
+    AppThemePalette palette,
+    SohoTypography typo, {
+    required String label,
+    required TaxPaymentType? type,
+  }) {
+    final isSelected = _selectedTypeFilter == type;
+    return ChoiceChip(
+      label: Text(
+        label,
+        style: typo.caption.copyWith(
+          fontWeight: FontWeight.bold,
+          color: isSelected ? palette.onPrimary : palette.textPrimary,
+        ),
+      ),
+      selected: isSelected,
+      selectedColor: palette.primary,
+      backgroundColor: palette.card,
+      side: BorderSide(color: isSelected ? palette.primary : palette.border),
+      onSelected: (_) {
+        setState(() {
+          _selectedTypeFilter = type;
+          if (type != null && _selectedRecordId != null) {
+            final stillVisible = ref
+                .read(currentYearTaxRecordsProvider)
+                .any((r) => r.id == _selectedRecordId && r.paymentType == type);
+            if (!stillVisible) {
+              _selectedRecordId = null;
+            }
+          }
+        });
+      },
+    );
+  }
+
+  List<Widget> _buildGroupSection({
+    required BuildContext context,
+    required AppThemePalette palette,
+    required SohoTypography typo,
+    required TaxPaymentType groupType,
+    required List<TaxPaymentRecord> allRecords,
+    required NumberFormat nf,
+    required bool isYearClosed,
+    required bool isTwoPane,
+    required String? selectedRecordId,
+  }) {
+    final groupItems = allRecords
+        .where((r) => r.paymentType == groupType)
+        .toList();
+    if (groupItems.isEmpty) return const [];
+
+    final groupTotal = groupItems
+        .where((r) => r.isApplicable)
+        .fold(0.0, (s, r) => s + r.effectiveAmount);
+
+    return [
+      Padding(
+        padding: const EdgeInsets.only(top: 4, bottom: 8),
+        child: Row(
+          children: [
+            Container(
+              width: 4,
+              height: 14,
+              decoration: BoxDecoration(
+                color: palette.primary,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '${groupType.label}（${groupItems.length}件）',
+                style: typo.bodySmall.copyWith(fontWeight: FontWeight.bold),
+              ),
+            ),
+            Text(
+              '有効計 ¥${nf.format(groupTotal.round())}',
+              style: typo.caption.copyWith(
+                fontFamily: 'Monospace',
+                fontWeight: FontWeight.bold,
+                color: palette.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+      ...groupItems.map(
+        (r) => Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: _buildTaxRecordTile(
+            context: context,
+            palette: palette,
+            typo: typo,
+            record: r,
+            nf: nf,
+            isYearClosed: isYearClosed,
+            isTwoPane: isTwoPane,
+            isSelected: isTwoPane && selectedRecordId == r.id,
+          ),
+        ),
+      ),
+      const SizedBox(height: 6),
+    ];
+  }
+
+  Widget _buildTaxRecordTile({
+    required BuildContext context,
+    required AppThemePalette palette,
+    required SohoTypography typo,
+    required TaxPaymentRecord record,
+    required NumberFormat nf,
+    required bool isYearClosed,
+    required bool isTwoPane,
+    required bool isSelected,
+  }) {
+    final r = record;
+    final statusColor = r.isPaid
+        ? palette.success
+        : (r.isTaxConfirmed ? palette.primary : palette.info);
+    final statusLabel = r.isPaid
+        ? '納付完了'
+        : (r.isTaxConfirmed ? '税額確定済' : '仮試算中');
+
+    final amountStr = r.isTaxConfirmed
+        ? '¥${nf.format(r.actualTaxAmount.round())}'
+        : '試算 ¥${nf.format(r.estimatedTaxAmount.round())}';
+
+    final dueStr = '期限 ${DateFormat('yyyy/MM/dd').format(r.dueDate)}';
+    final paidSubtitle = (r.isPaid && r.paidDate != null)
+        ? '納付日 ${DateFormat('yyyy/MM/dd').format(r.paidDate!)}'
+        : r.targetPeriod;
+
+    String? inlineWarning;
+    if (r.isApplicable && !r.isPaid) {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final due = DateTime(r.dueDate.year, r.dueDate.month, r.dueDate.day);
+
+      if (due.isBefore(today)) {
+        inlineWarning = '法定納期限を超過しています（納付完了登録を行ってください）';
+      } else {
+        int bizDays = 0;
+        var cursor = today.add(const Duration(days: 1));
+        while (!cursor.isAfter(due)) {
+          if (BusinessDayHelper.isBusinessDay(cursor)) {
+            bizDays++;
+          }
+          cursor = cursor.add(const Duration(days: 1));
+        }
+
+        if (bizDays == 0) {
+          inlineWarning = '本日が法定納付期限です';
+        } else if (bizDays <= 10) {
+          inlineWarning = r.isTaxConfirmed
+              ? '納付期限まであと$bizDays営業日です（納付手続きを行ってください）'
+              : '納付期限まであと$bizDays営業日です（申告税額を確定してください）';
+        } else if (!r.isTaxConfirmed) {
+          inlineWarning = '仮試算額です（申告書確定後に税額を確定してください）';
+        }
+      }
+    }
+
+    return SohoAdaptiveRecordTile(
+      palette: palette,
+      dateLabel: dueStr,
+      displayCode: r.displayCode,
+      subtitle: paidSubtitle,
+      title: r.taxCategory.label,
+      amountText: amountStr,
+      isSelected: isSelected,
+      isDimmed: !r.isApplicable,
+      statusBadge: SohoStatusBadge(
+        label: statusLabel,
+        color: statusColor,
+        isOutlined: !r.isPaid && !r.isTaxConfirmed,
+      ),
+      tags: [
+        if (!r.isApplicable)
+          SohoTagBadge(label: '対象外', color: palette.textSecondary),
+      ],
+      warningMessage: inlineWarning,
+      bottomWidget: Row(
+        children: [
+          Icon(
+            r.isApplicable
+                ? Icons.check_circle_outline_rounded
+                : Icons.block_rounded,
+            size: 14,
+            color: r.isApplicable ? palette.primary : palette.textSecondary,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              r.isApplicable ? '申告・納付対象（有効）' : '申告対象外（スキップ）',
+              style: typo.caption.copyWith(color: palette.textSecondary),
+            ),
+          ),
+          CupertinoSwitch(
+            value: r.isApplicable,
+            activeTrackColor: palette.primary,
+            onChanged: isYearClosed
+                ? null
+                : (val) async {
+                    await ref
+                        .read(taxPaymentProvider.notifier)
+                        .toggleApplicable(r.id, val);
+                  },
+          ),
+        ],
+      ),
+      onTap: () {
+        if (isTwoPane) {
+          setState(() {
+            _selectedRecordId = (_selectedRecordId == r.id) ? null : r.id;
+          });
+        } else if (r.isApplicable && !isYearClosed) {
+          showTaxPaymentEditSheet(context, r);
+        }
+      },
+    );
+  }
+
+  // ==========================================
+  // FILE: lib/features/tax_payment/tax_payment_detail_page.dart (4/4)
+  // ==========================================
+  Widget _buildDetailPane({
+    required BuildContext context,
+    required AppThemePalette palette,
+    required SohoTypography typo,
+    required TaxPaymentRecord? record,
+    required bool isYearClosed,
+    required NumberFormat nf,
+  }) {
+    if (record == null) {
+      return Center(
+        child: Text(
+          '左の一覧から税目スケジュールを選択してください',
+          style: typo.bodyMedium.copyWith(color: palette.textSecondary),
+        ),
+      );
+    }
+
+    final r = record;
+    final isCorporate = ref.watch(isCorporateBusinessModeProvider);
+    final accSettings = ref.watch(accountingSettingsProvider);
+    final taxSettings = ref.watch(taxPaymentProvider).settings;
+    final statements = ref.watch(
+      preTaxFinancialStatementsByYearProvider(r.targetFiscalYear),
+    );
+
+    final statusColor = r.isPaid
+        ? palette.success
+        : (r.isTaxConfirmed ? palette.primary : palette.info);
+    final statusLabel = r.isPaid
+        ? '納付完了'
+        : (r.isTaxConfirmed ? '税額確定済' : '仮試算中');
+    final displayAmount = r.isTaxConfirmed
+        ? r.actualTaxAmount
+        : r.estimatedTaxAmount;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SohoDetailPaneHeader(
+            palette: palette,
+            badges: [
+              SohoStatusBadge(
+                label: statusLabel,
+                color: statusColor,
+                isOutlined: !r.isPaid && !r.isTaxConfirmed,
+              ),
+              SohoTagBadge(label: r.paymentType.label, color: palette.primary),
+              if (!r.isApplicable)
+                SohoTagBadge(label: '対象外', color: palette.textSecondary),
+            ],
+            title: r.taxCategory.label,
+            subtitle: '対象課税期間: ${r.targetPeriod}',
+            displayCode: r.displayCode,
+            actions: [
+              if (r.isApplicable && !isYearClosed)
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: palette.primary,
+                    foregroundColor: palette.onPrimary,
+                  ),
+                  onPressed: () => showTaxPaymentEditSheet(context, r),
+                  icon: const Icon(Icons.edit_rounded, size: 16),
+                  label: Text(
+                    '税額確定・納付登録',
+                    style: typo.bodySmall.copyWith(
+                      color: palette.onPrimary,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: palette.card,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: palette.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  r.isTaxConfirmed ? '確定納付税額' : '自動試算見込額（未確定）',
+                  style: typo.bodySmall.copyWith(color: palette.textSecondary),
+                ),
+                const SizedBox(height: 6),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    '¥${nf.format(displayAmount.round())}',
+                    style: typo.displayMedium.copyWith(
+                      fontFamily: 'Monospace',
+                      fontWeight: FontWeight.bold,
+                      color: r.isPaid ? palette.success : palette.primary,
+                    ),
+                  ),
+                ),
+                Divider(height: 24, color: palette.border),
+                _buildDetailRow(
+                  palette,
+                  typo,
+                  '法定納期限',
+                  DateFormat('yyyy年MM月dd日 (E)', 'ja_JP').format(r.dueDate),
+                ),
+                const SizedBox(height: 8),
+                _buildDetailRow(
+                  palette,
+                  typo,
+                  '仮試算ベース額',
+                  '¥${nf.format(r.estimatedTaxAmount.round())}',
+                ),
+                const SizedBox(height: 8),
+                _buildDetailRow(
+                  palette,
+                  typo,
+                  '確定申告税額',
+                  r.isTaxConfirmed
+                      ? '¥${nf.format(r.actualTaxAmount.round())}'
+                      : '未確定',
+                ),
+                if (r.isTaxConfirmed) ...[
+                  const SizedBox(height: 8),
+                  _buildDetailRow(
+                    palette,
+                    typo,
+                    '試算額との乖離額',
+                    '${r.varianceAmount >= 0 ? '+' : ''}¥${nf.format(r.varianceAmount.round())}',
+                    valueColor: r.varianceAmount == 0
+                        ? palette.success
+                        : palette.primary,
+                  ),
+                ],
+                if (r.isPaid && r.paidDate != null) ...[
+                  const SizedBox(height: 8),
+                  _buildDetailRow(
+                    palette,
+                    typo,
+                    '実際の納付完了日',
+                    DateFormat('yyyy年MM月dd日').format(r.paidDate!),
+                    valueColor: palette.success,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          _buildCalculationBasisCard(
+            palette: palette,
+            typo: typo,
+            record: r,
+            taxSettings: taxSettings,
+            accSettings: accSettings,
+            statements: statements,
+            nf: nf,
+          ),
+          const SizedBox(height: 14),
+          _buildJournalPreviewCard(
+            palette: palette,
+            typo: typo,
+            record: r,
+            isCorporate: isCorporate,
+            isTaxIncludedMethod:
+                accSettings.taxAccountingMethod ==
+                TaxAccountingMethod.taxIncluded,
+            nf: nf,
+          ),
+          if (r.memo != null && r.memo!.trim().isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: palette.card,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: palette.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'メモ・納付方法控え',
+                    style: typo.caption.copyWith(
+                      color: palette.textSecondary,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(r.memo!, style: typo.bodyMedium.copyWith(height: 1.4)),
+                ],
+              ),
+            ),
+          ],
+          if (!r.isApplicable) ...[
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: palette.card,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: palette.border),
+              ),
+              child: Text(
+                '※この税目は現在「対象外（スキップ）」に設定されています。年間合計・未納付残高の集計からは除外されます。',
+                style: typo.bodySmall.copyWith(color: palette.textSecondary),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDetailRow(
+    AppThemePalette palette,
+    SohoTypography typo,
+    String label,
+    String value, {
+    Color? valueColor,
+  }) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(
+          label,
+          style: typo.bodySmall.copyWith(color: palette.textSecondary),
+        ),
+        Text(
+          value,
+          style: typo.bodyMedium.copyWith(
+            color: valueColor ?? palette.textPrimary,
+            fontWeight: FontWeight.bold,
+            fontFamily: 'Monospace',
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCalculationBasisCard({
+    required AppThemePalette palette,
+    required SohoTypography typo,
+    required TaxPaymentRecord record,
+    required TaxPaymentSettings taxSettings,
+    required AccountingSettings accSettings,
+    required FinancialStatements statements,
+    required NumberFormat nf,
+  }) {
+    final taxableIncome = statements.netIncome > 0 ? statements.netIncome : 0.0;
+    final lines = <(String, String)>[];
+
+    if (record.paymentType == TaxPaymentType.interim) {
+      lines.add(('判定基準', '前年度確定申告税額の1/2（予定納税は1/3）で算出'));
+      lines.add(('端数処理', '100円未満切り捨て'));
+    } else {
+      switch (record.taxCategory) {
+        case TaxCategory.corporateTax:
+          lines.add(('税引前当期純利益', '¥${nf.format(taxableIncome.round())}'));
+          lines.add((
+            '800万円以下 軽減税率',
+            '${taxSettings.corporateTaxRateUnder8M.toStringAsFixed(1)}%',
+          ));
+          lines.add((
+            '800万円超 本則税率',
+            '${taxSettings.corporateTaxRateOver8M.toStringAsFixed(1)}% ＋ 地方法人税 10.3%',
+          ));
+        case TaxCategory.corporateInhabitantTax:
+          lines.add(('税引前当期純利益', '¥${nf.format(taxableIncome.round())}'));
+          lines.add((
+            '法人住民税（均等割）',
+            '¥${nf.format(taxSettings.corporateEqualizationTax.round())}',
+          ));
+          lines.add((
+            '法人税割 ＋ 事業税',
+            '法人税割 ${taxSettings.corporateInhabitantTaxRate.toStringAsFixed(1)}% ＋ 事業税3段階・特別法人事業税',
+          ));
+        case TaxCategory.consumptionTax:
+          lines.add(('会計課税区分設定', accSettings.taxableType.label));
+          lines.add((
+            '仮受消費税 / 仮払消費税',
+            '¥${nf.format((statements.bsLiabilities['仮受消費税'] ?? 0).round())} / ¥${nf.format((statements.bsAssets['仮払消費税'] ?? 0).round())}',
+          ));
+        case TaxCategory.withholdingIncomeTax:
+          lines.add(('集計ソース', '支払完了給与（vault_payroll）＋ 年末調整還流額'));
+          lines.add((
+            '納付サイクル',
+            taxSettings.isSpecialWithholdingProvision ? '納期特例（年2回）' : '毎月翌月10日',
+          ));
+        case TaxCategory.personalIncomeTax:
+          lines.add(('税引前事業利益', '¥${nf.format(taxableIncome.round())}'));
+          lines.add((
+            '青色申告特別控除 / 基礎控除',
+            '¥${nf.format(taxSettings.personalBlueReturnDeduction.round())} / ¥480,000',
+          ));
+          lines.add(('適用税率', '超過累進税率（5%〜45%）＋ 復興特別所得税 2.1%'));
+        case TaxCategory.personalBusinessTax:
+          lines.add(('税引前事業利益', '¥${nf.format(taxableIncome.round())}'));
+          lines.add((
+            '事業主控除 / 標準税率',
+            '¥2,900,000 / ${taxSettings.personalBusinessTaxRate.toStringAsFixed(1)}%',
+          ));
+        case TaxCategory.personalInhabitantTax:
+          lines.add(('算定基準', '自治体発行の納税通知書（普通徴収4期）確定額を入力'));
+      }
+    }
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: palette.card,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: palette.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '税額計算根拠・適用ルール内訳',
+            style: typo.caption.copyWith(
+              color: palette.textSecondary,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 8),
+          ...lines.map(
+            (e) => Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: _buildDetailRow(palette, typo, e.$1, e.$2),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildJournalPreviewCard({
+    required AppThemePalette palette,
+    required SohoTypography typo,
+    required TaxPaymentRecord record,
+    required bool isCorporate,
+    required bool isTaxIncludedMethod,
+    required NumberFormat nf,
+  }) {
+    final amt = '¥${nf.format(record.effectiveAmount.round())}';
+    final entries = [];
+    if (!record.isApplicable) {
+      entries.add('・申告対象外のため会計仕訳は合成されません');
+    } else if (record.paymentType == TaxPaymentType.interim) {
+      final debit = record.taxCategory == TaxCategory.consumptionTax
+          ? '仮払消費税'
+          : (isCorporate ? '仮払法人税等' : '事業主貸');
+      entries.add('【中間納付完了時】 借方: $debit $amt ／ 貸方: 普通預金 $amt');
+    } else if (record.taxCategory == TaxCategory.withholdingIncomeTax) {
+      entries.add('【定期納付完了時】 借方: 預り金 $amt ／ 貸方: 普通預金 $amt');
+    } else if (!isCorporate &&
+        (record.taxCategory == TaxCategory.personalIncomeTax ||
+            record.taxCategory == TaxCategory.personalInhabitantTax)) {
+      entries.add('【納付完了時】 借方: 事業主貸 $amt ／ 貸方: 普通預金 $amt');
+    } else if (!isCorporate &&
+        record.taxCategory == TaxCategory.personalBusinessTax) {
+      entries.add('【納付完了時】 借方: 租税公課 $amt ／ 貸方: 普通預金 $amt');
+    } else {
+      final expenseAcc = record.taxCategory == TaxCategory.consumptionTax
+          ? (isTaxIncludedMethod ? '租税公課' : '仮受消費税等精算')
+          : '法人税、住民税及び事業税';
+      final payableAcc = record.taxCategory == TaxCategory.consumptionTax
+          ? '未払消費税等'
+          : '未払法人税等';
+      entries.add('①【決算確定時】 借方: $expenseAcc ／ 貸方: $payableAcc $amt');
+      entries.add('②【翌期納付時】 借方: $payableAcc $amt ／ 貸方: 普通預金 $amt');
+    }
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: palette.card,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: palette.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '会計仕訳連動プレビュー',
+            style: typo.caption.copyWith(
+              color: palette.textSecondary,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 8),
+          ...entries.map(
+            (line) => Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                line,
+                style: typo.caption.copyWith(fontFamily: 'Monospace'),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+
+================================================================================
+FILE: lib\features\tax_payment\tax_payment_edit_sheet.dart
+================================================================================
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+
+import '../../core/theme/soho_theme_extension.dart';
+import '../../core/widgets/soho_responsive_widgets.dart';
+import '../../core/widgets/soho_common_widgets.dart'
+    show SohoSheetHeader, sohoInputDecoration;
+import 'tax_payment_model.dart';
+import 'tax_payment_provider.dart';
+
+/// 🏛️ 申告確定税額・納付完了登録 適応型モーダル表示ヘルパー (`showSohoAdaptiveSheet`)
+Future<void> showTaxPaymentEditSheet(
+  BuildContext context,
+  TaxPaymentRecord record,
+) {
+  // final container = ProviderScope.containerOf(context);
+  final (:palette, typo: _, :settings) = context.readSohoThemeFromContext();
+
+  return showSohoAdaptiveSheet<void>(
+    context: context,
+    palette: palette,
+    isWide: false,
+    builder: (_) => TaxPaymentEditSheet(record: record),
+  );
+}
+
+class TaxPaymentEditSheet extends ConsumerStatefulWidget {
+  final TaxPaymentRecord record;
+
+  const TaxPaymentEditSheet({super.key, required this.record});
+
+  @override
+  ConsumerState<TaxPaymentEditSheet> createState() =>
+      _TaxPaymentEditSheetState();
+}
+
+class _TaxPaymentEditSheetState extends ConsumerState<TaxPaymentEditSheet> {
+  late bool _isTaxConfirmed;
+  late bool _isPaid;
+  late DateTime _paidDate;
+  late TextEditingController _amountCtrl;
+  late TextEditingController _memoCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    final r = widget.record;
+    _isTaxConfirmed = r.isTaxConfirmed;
+    _isPaid = r.isPaid;
+    _paidDate = r.paidDate ?? DateTime.now();
+
+    final initialAmt = r.paymentType == TaxPaymentType.finalReturn
+        ? (r.annualConfirmedTax > 0
+              ? r.annualConfirmedTax
+              : r.estimatedTaxAmount)
+        : (r.actualTaxAmount > 0 ? r.actualTaxAmount : r.estimatedTaxAmount);
+    _amountCtrl = TextEditingController(
+      text: initialAmt > 0 ? initialAmt.round().toString() : '',
+    );
+    _memoCtrl = TextEditingController(text: r.memo);
+  }
+
+  @override
+  void dispose() {
+    _amountCtrl.dispose();
+    _memoCtrl.dispose();
+    super.dispose();
+  }
+
+  double get _parsedInputAmount =>
+      double.tryParse(_amountCtrl.text.replaceAll(',', '').trim()) ?? 0.0;
+
+  double get _effectivePayableAmount {
+    if (widget.record.paymentType == TaxPaymentType.finalReturn) {
+      return math.max(
+        0.0,
+        _parsedInputAmount - widget.record.interimDeductedTax,
+      );
+    }
+    return math.max(0.0, _parsedInputAmount);
+  }
+
+  void _syncWithEstimated() {
+    final est = widget.record.estimatedTaxAmount.round();
+    setState(() {
+      _amountCtrl.text = est.toString();
+      _isTaxConfirmed = true;
+    });
+  }
+
+  Future<void> _pickPaidDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _paidDate,
+      firstDate: DateTime(2020, 1, 1),
+      lastDate: DateTime(2100, 12, 31),
+    );
+    if (picked != null) {
+      setState(() => _paidDate = picked);
+    }
+  }
+
+  Future<void> _save() async {
+    final (:palette, :typo, settings: _) = ref.readSohoTheme(context);
+    final r = widget.record;
+    final inputVal = _parsedInputAmount;
+    final isFinal = r.paymentType == TaxPaymentType.finalReturn;
+
+    final updated = r.copyWith(
+      isTaxConfirmed: _isTaxConfirmed || _isPaid,
+      annualConfirmedTax: isFinal ? inputVal : 0.0,
+      actualTaxAmount: _effectivePayableAmount,
+      isPaid: _isPaid,
+      paidDate: _isPaid ? _paidDate : null,
+      clearPaidDate: !_isPaid,
+      memo: _memoCtrl.text.trim(),
+    );
+
+    final ok = await ref
+        .read(taxPaymentProvider.notifier)
+        .saveTaxRecord(updated);
+    if (!mounted) return;
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('過年度ロック中のため変更できません。'),
+          backgroundColor: palette.critical,
+        ),
+      );
+      return;
+    }
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = widget.record;
+    final nf = NumberFormat('#,###');
+    final isFinal = r.paymentType == TaxPaymentType.finalReturn;
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
+      context,
+    );
+
+    return SingleChildScrollView(
+      padding: EdgeInsets.only(
+        left: 16,
+        right: 16,
+        top: 12,
+        bottom: MediaQuery.of(context).viewInsets.bottom + 16,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SohoSheetHeader(
+            palette: palette,
+            typo: typo,
+            icon: Icons.account_balance,
+            title: '${r.taxCategory.label}（${r.displayCode}）',
+            showDivider: false,
+          ),
+          Text(
+            '${r.targetPeriod} / 法定期限: ${DateFormat('yyyy/MM/dd').format(r.dueDate)}',
+            style: typo.bodySmall.copyWith(color: palette.textSecondary),
+          ),
+          Divider(height: 20, color: palette.border),
+
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: palette.background.withValues(alpha: 0.6),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: palette.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      'システム仮試算額（参考）',
+                      style: typo.bodySmall.copyWith(
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '¥${nf.format(r.estimatedTaxAmount.round())}',
+                      style: typo.bodyMedium.copyWith(
+                        fontFamily: 'Monospace',
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: palette.primary,
+                    side: BorderSide(color: palette.primary),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                  ),
+                  onPressed: _syncWithEstimated,
+                  icon: const Icon(Icons.sync_alt_rounded, size: 16),
+                  label: Text(
+                    '申告書確定額と一致させる（試算値を反映）',
+                    style: typo.bodySmall.copyWith(
+                      color: palette.primary,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _amountCtrl,
+            keyboardType: TextInputType.number,
+            style: typo.bodyMedium.copyWith(
+              fontFamily: 'Monospace',
+              fontWeight: FontWeight.bold,
+            ),
+            onChanged: (_) => setState(() {}),
+            decoration: sohoInputDecoration(
+              palette,
+              typo,
+              labelText: isFinal ? '申告書 確定年税額（円）' : '納付書 確定税額（円）',
+              prefixText: '¥ ',
+            ),
+          ),
+          if (isFinal && r.interimDeductedTax > 0) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: palette.primary.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Text('中間納付済 控除額', style: typo.caption),
+                      const Spacer(),
+                      Text(
+                        '- ¥${nf.format(r.interimDeductedTax.round())}',
+                        style: typo.caption.copyWith(fontFamily: 'Monospace'),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 12),
+                  Row(
+                    children: [
+                      Text(
+                        '期末 差引納付税額',
+                        style: typo.bodySmall.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        '¥${nf.format(_effectivePayableAmount.round())}',
+                        style: typo.bodyMedium.copyWith(
+                          fontFamily: 'Monospace',
+                          fontWeight: FontWeight.bold,
+                          color: palette.primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              '申告書・納付書で税額確定済',
+              style: typo.bodyMedium.copyWith(fontWeight: FontWeight.bold),
+            ),
+            subtitle: Text(
+              'ONにすると確定税額として決算未払計上・スケジュールに反映します',
+              style: typo.caption.copyWith(color: palette.textSecondary),
+            ),
+            value: _isTaxConfirmed,
+            activeTrackColor: palette.primary,
+            onChanged: (v) => setState(() => _isTaxConfirmed = v),
+          ),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              '納付完了済（普通預金出金）',
+              style: typo.bodyMedium.copyWith(fontWeight: FontWeight.bold),
+            ),
+            subtitle: Text(
+              'ONにすると会計元帳・通帳ビューへ自動記帳されます',
+              style: typo.caption.copyWith(color: palette.textSecondary),
+            ),
+            value: _isPaid,
+            activeTrackColor: palette.primary,
+            onChanged: (v) => setState(() {
+              _isPaid = v;
+              if (v) _isTaxConfirmed = true;
+            }),
+          ),
+          if (_isPaid) ...[
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text('実納付日', style: typo.bodyMedium),
+              trailing: OutlinedButton.icon(
+                onPressed: _pickPaidDate,
+                icon: const Icon(Icons.event, size: 16),
+                label: Text(
+                  DateFormat('yyyy/MM/dd').format(_paidDate),
+                  style: typo.bodySmall.copyWith(fontFamily: 'Monospace'),
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          TextField(
+            controller: _memoCtrl,
+            style: typo.bodyMedium,
+            decoration: InputDecoration(
+              labelText: 'メモ（e-Tax受付番号・納付方法など）',
+              labelStyle: typo.bodySmall.copyWith(color: palette.textSecondary),
+              filled: true,
+              fillColor: palette.background.withValues(alpha: 0.6),
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: palette.primary,
+                foregroundColor: palette.onPrimary,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: _save,
+              icon: const Icon(Icons.check_circle_outline),
+              label: Text(
+                'この内容で保存・会計連携',
+                style: typo.bodyMedium.copyWith(
+                  color: palette.onPrimary,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+
+================================================================================
+FILE: lib\features\tax_payment\tax_payment_home_card.dart
+================================================================================
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
+import '../../core/utils/business_day_helper.dart';
+import '../../core/widgets/cockpit_module_card.dart';
+import '../settings/settings_provider.dart';
+import 'tax_payment_detail_page.dart';
+import 'tax_payment_provider.dart';
+
+/// 🏛️ スタート画面・納税管理コックピットカード
+class TaxPaymentHomeCard extends ConsumerWidget {
+  const TaxPaymentHomeCard({super.key});
+
+  int _calcRemainingBusinessDays(DateTime dueDate) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final due = DateTime(dueDate.year, dueDate.month, dueDate.day);
+    if (!due.isAfter(today)) return 0;
+
+    int count = 0;
+    var cursor = today.add(const Duration(days: 1));
+    while (!cursor.isAfter(due)) {
+      if (BusinessDayHelper.isBusinessDay(cursor)) {
+        count++;
+      }
+      cursor = cursor.add(const Duration(days: 1));
+    }
+    return count;
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
+      context,
+    );
+    final pendingTask = ref.watch(taxPaymentPendingTaskProvider);
+    final next = pendingTask.nextRecord;
+    final hasAlert = pendingTask.hasTask && next != null;
+    final nf = NumberFormat('#,###');
+    final remainingBizDays = next != null
+        ? _calcRemainingBusinessDays(next.dueDate)
+        : 0;
+
+    final mainSummary = next == null
+        ? '納付予定なし'
+        : '¥${nf.format((next.isTaxConfirmed ? next.actualTaxAmount : next.estimatedTaxAmount).round())}';
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final hasOverdueTax =
+        next != null &&
+        today.isAfter(
+          DateTime(next.dueDate.year, next.dueDate.month, next.dueDate.day),
+        );
+
+    final alertAccent = hasOverdueTax ? palette.critical : palette.warning;
+    final bgAlpha = palette.isLight ? 0.14 : 0.22;
+
+    return CockpitModuleCard(
+      icon: Container(
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          color: palette.primaryContainer,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Icon(
+          Icons.request_quote_rounded,
+          color: palette.primary,
+          size: 18,
+        ),
+      ),
+      title: '納税管理',
+      summaryLabel: '次回納付予定',
+      mainSummary: mainSummary,
+      hasPendingTask: hasAlert,
+      isCriticalAlert: hasOverdueTax,
+      pendingTaskMessage: hasAlert
+          ? '${next.taxCategory.label} の納付期限まであと$remainingBizDays営業日です。'
+          : null,
+      onDetailTap: () {
+        Navigator.push(
+          context,
+          CupertinoPageRoute(builder: (_) => const TaxPaymentDetailPage()),
+        );
+      },
+
+      // ==========================================
+      // FILE: lib/features/tax_payment/tax_payment_card.dart (2/2)
+      // ==========================================
+      accordionContent: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (next != null) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${next.taxCategory.label}（${next.targetPeriod}）',
+                    style: typo.bodyMedium.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: (hasAlert ? alertAccent : palette.textSecondary)
+                        .withValues(alpha: bgAlpha),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    remainingBizDays == 0 ? '本日納付期限' : 'あと$remainingBizDays営業日',
+                    style: typo.caption.copyWith(
+                      fontFamily: 'Monospace',
+                      fontWeight: FontWeight.bold,
+                      color: hasAlert ? alertAccent : palette.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Text(
+                  '法定期限: ${DateFormat('yyyy/MM/dd').format(next.dueDate)}',
+                  style: typo.bodySmall.copyWith(
+                    fontFamily: 'Monospace',
+                    color: palette.textSecondary,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  next.isTaxConfirmed
+                      ? '確定税額 ¥${nf.format(next.actualTaxAmount.round())}'
+                      : '仮試算(参考) ¥${nf.format(next.estimatedTaxAmount.round())}',
+                  style: typo.bodySmall.copyWith(
+                    fontFamily: 'Monospace',
+                    fontWeight: FontWeight.bold,
+                    color: next.isTaxConfirmed
+                        ? palette.primary
+                        : palette.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ] else ...[
+            Text(
+              '直近の未納付スケジュールはありません。',
+              style: typo.bodySmall.copyWith(color: palette.textSecondary),
+            ),
+          ],
+        ],
+      ),
+      alwaysActions: const [],
+    );
+  }
+}
+
+
+================================================================================
+FILE: lib\features\tax_payment\tax_payment_model.dart
+================================================================================
+import '../../core/models/base_record.dart';
+
+/// 🏛️ 税目区分 Enum
+enum TaxCategory {
+  corporateTax('corporateTax', '法人税・地方法人税'),
+  consumptionTax('consumptionTax', '消費税および地方消費税'),
+  corporateInhabitantTax('corporateInhabitantTax', '法人住民税・事業税'),
+  withholdingIncomeTax('withholdingIncomeTax', '源泉所得税 (納期特例含む)'),
+  personalIncomeTax('personalIncomeTax', '申告所得税'),
+  personalInhabitantTax('personalInhabitantTax', '個人住民税'),
+  personalBusinessTax('personalBusinessTax', '個人事業税');
+
+  const TaxCategory(this.code, this.label);
+  final String code;
+  final String label;
+
+  static TaxCategory fromCode(String? code) {
+    return TaxCategory.values.firstWhere(
+      (e) => e.code == code,
+      orElse: () => TaxCategory.corporateTax,
+    );
+  }
+}
+
+/// 🏛️ 納付区分 Enum (第1段階: 中間・予定 vs 第2段階: 期末・確定 vs 定期)
+enum TaxPaymentType {
+  interim('interim', '中間納付・予定納税'),
+  finalReturn('finalReturn', '期末確定申告・本納付'),
+  periodic('periodic', '定期納付（源泉税・住民税等）');
+
+  const TaxPaymentType(this.code, this.label);
+  final String code;
+  final String label;
+
+  static TaxPaymentType fromCode(String? code) {
+    return TaxPaymentType.values.firstWhere(
+      (e) => e.code == code,
+      orElse: () => TaxPaymentType.periodic,
+    );
+  }
+}
+
+/// 🏛️ 納税設定モデル (`TaxPaymentSettings` - 800万円2段階税率・標準税率プリセット変更対応)
+class TaxPaymentSettings {
+  final String autoPrefix;
+  final bool isSpecialWithholdingProvision; // 源泉所得税 納期特例 (7/10・翌1/20)
+  final bool autoReflectToAccounting;
+  final int reminderBusinessDaysBefore;
+
+  // 1人法人 2段階税率・標準プリセット（初期値・変更可能）
+  final double corporateTaxRateUnder8M; // 法人税 年800万円以下 軽減税率 (初期値: 15.0%)
+  final double corporateTaxRateOver8M; // 法人税 年800万円超 本則税率 (初期値: 23.2%)
+  final double corporateInhabitantTaxRate; // 法人住民税 法人税割標準率 (初期値: 7.0%)
+  final double corporateEqualizationTax; // 法人住民税 均等割年額 (初期値: 70,000円)
+  final double corporateInterimThreshold; // 法人税中間申告判定基準額 (初期値: 200,000円)
+
+  // 個人事業主・消費税プリセット（初期値・変更可能）
+  final double personalBlueReturnDeduction; // 個人青色申告特別控除 (初期値: 650,000円)
+  final double personalBusinessTaxRate; // 個人事業税 標準税率 (初期値: 5.0%)
+  final double personalEstimatedTaxThreshold; // 予定納税判定基準額 (初期値: 150,000円)
+  final double simplifiedConsumptionRatio; // 簡易課税 みなし仕入率 (初期値: 50.0%)
+
+  const TaxPaymentSettings({
+    this.autoPrefix = 'TAX-',
+    this.isSpecialWithholdingProvision = true,
+    this.autoReflectToAccounting = true,
+    this.reminderBusinessDaysBefore = 10,
+    this.corporateTaxRateUnder8M = 15.0,
+    this.corporateTaxRateOver8M = 23.2,
+    this.corporateInhabitantTaxRate = 7.0,
+    this.corporateEqualizationTax = 70000.0,
+    this.corporateInterimThreshold = 200000.0,
+    this.personalBlueReturnDeduction = 650000.0,
+    this.personalBusinessTaxRate = 5.0,
+    this.personalEstimatedTaxThreshold = 150000.0,
+    this.simplifiedConsumptionRatio = 50.0,
+  });
+
+  TaxPaymentSettings copyWith({
+    String? autoPrefix,
+    bool? isSpecialWithholdingProvision,
+    bool? autoReflectToAccounting,
+    int? reminderBusinessDaysBefore,
+    double? corporateTaxRateUnder8M,
+    double? corporateTaxRateOver8M,
+    double? corporateInhabitantTaxRate,
+    double? corporateEqualizationTax,
+    double? corporateInterimThreshold,
+    double? personalBlueReturnDeduction,
+    double? personalBusinessTaxRate,
+    double? personalEstimatedTaxThreshold,
+    double? simplifiedConsumptionRatio,
+  }) {
+    return TaxPaymentSettings(
+      autoPrefix: autoPrefix ?? this.autoPrefix,
+      isSpecialWithholdingProvision:
+          isSpecialWithholdingProvision ?? this.isSpecialWithholdingProvision,
+      autoReflectToAccounting:
+          autoReflectToAccounting ?? this.autoReflectToAccounting,
+      reminderBusinessDaysBefore:
+          reminderBusinessDaysBefore ?? this.reminderBusinessDaysBefore,
+      corporateTaxRateUnder8M:
+          corporateTaxRateUnder8M ?? this.corporateTaxRateUnder8M,
+      corporateTaxRateOver8M:
+          corporateTaxRateOver8M ?? this.corporateTaxRateOver8M,
+      corporateInhabitantTaxRate:
+          corporateInhabitantTaxRate ?? this.corporateInhabitantTaxRate,
+      corporateEqualizationTax:
+          corporateEqualizationTax ?? this.corporateEqualizationTax,
+      corporateInterimThreshold:
+          corporateInterimThreshold ?? this.corporateInterimThreshold,
+      personalBlueReturnDeduction:
+          personalBlueReturnDeduction ?? this.personalBlueReturnDeduction,
+      personalBusinessTaxRate:
+          personalBusinessTaxRate ?? this.personalBusinessTaxRate,
+      personalEstimatedTaxThreshold:
+          personalEstimatedTaxThreshold ?? this.personalEstimatedTaxThreshold,
+      simplifiedConsumptionRatio:
+          simplifiedConsumptionRatio ?? this.simplifiedConsumptionRatio,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'autoPrefix': autoPrefix,
+    'isSpecialWithholdingProvision': isSpecialWithholdingProvision,
+    'autoReflectToAccounting': autoReflectToAccounting,
+    'reminderBusinessDaysBefore': reminderBusinessDaysBefore,
+    'corporateTaxRateUnder8M': corporateTaxRateUnder8M,
+    'corporateTaxRateOver8M': corporateTaxRateOver8M,
+    'corporateInhabitantTaxRate': corporateInhabitantTaxRate,
+    'corporateEqualizationTax': corporateEqualizationTax,
+    'corporateInterimThreshold': corporateInterimThreshold,
+    'personalBlueReturnDeduction': personalBlueReturnDeduction,
+    'personalBusinessTaxRate': personalBusinessTaxRate,
+    'personalEstimatedTaxThreshold': personalEstimatedTaxThreshold,
+    'simplifiedConsumptionRatio': simplifiedConsumptionRatio,
+  };
+
+  factory TaxPaymentSettings.fromJson(Map<String, dynamic> json) {
+    return TaxPaymentSettings(
+      autoPrefix: json['autoPrefix'] as String? ?? 'TAX-',
+      isSpecialWithholdingProvision:
+          json['isSpecialWithholdingProvision'] as bool? ?? true,
+      autoReflectToAccounting: json['autoReflectToAccounting'] as bool? ?? true,
+      reminderBusinessDaysBefore:
+          (json['reminderBusinessDaysBefore'] as num?)?.toInt() ?? 10,
+      corporateTaxRateUnder8M:
+          (json['corporateTaxRateUnder8M'] as num?)?.toDouble() ?? 15.0,
+      corporateTaxRateOver8M:
+          (json['corporateTaxRateOver8M'] as num?)?.toDouble() ?? 23.2,
+      corporateInhabitantTaxRate:
+          (json['corporateInhabitantTaxRate'] as num?)?.toDouble() ?? 7.0,
+      corporateEqualizationTax:
+          (json['corporateEqualizationTax'] as num?)?.toDouble() ?? 70000.0,
+      corporateInterimThreshold:
+          (json['corporateInterimThreshold'] as num?)?.toDouble() ?? 200000.0,
+      personalBlueReturnDeduction:
+          (json['personalBlueReturnDeduction'] as num?)?.toDouble() ?? 650000.0,
+      personalBusinessTaxRate:
+          (json['personalBusinessTaxRate'] as num?)?.toDouble() ?? 5.0,
+      personalEstimatedTaxThreshold:
+          (json['personalEstimatedTaxThreshold'] as num?)?.toDouble() ??
+          150000.0,
+      simplifiedConsumptionRatio:
+          (json['simplifiedConsumptionRatio'] as num?)?.toDouble() ?? 50.0,
+    );
+  }
+}
+
+/// 🏛️ 納税明細モデル (`TaxPaymentRecord` - BaseRecord V3 準拠)
+class TaxPaymentRecord implements BaseRecord {
+  @override
+  final String id; // 内部UUID
+  @override
+  final String displayCode; // 管理コード (例: TAX-2026-01)
+  @override
+  final String tenantId; // 組織ID
+  @override
+  final String userId; // 対象ユーザーID (UI完全非表示)
+  @override
+  final ApprovalStatus status; // 承認ステータス
+  @override
+  final String createdBy; // 作成者ID
+  @override
+  final String updatedBy; // 最終更新者ID
+  @override
+  final DateTime createdAt; // 作成日時
+  @override
+  final DateTime updatedAt; // 最終更新日時
+  @override
+  final int version; // バージョン番号
+  @override
+  final bool isDeleted; // 論理削除フラグ
+
+  final int targetFiscalYear; // 対象会計年度 (例: 2026)
+  final TaxCategory taxCategory; // 税目区分
+  final TaxPaymentType paymentType; // 納付区分 (interim / finalReturn / periodic)
+  final bool isApplicable; // 対象有無 (false時は「該当なし」グレーアウト表示)
+  final String targetPeriod; // 対象期間ラベル (例: "2026年度 中間納付" / "2026年度 期末確定")
+  final DateTime dueDate; // 法定納付期限日 (土日祝後ろ倒し補正済)
+  final DateTime? fiscalClosingDate; // 決算期末日 (決算未払計上仕訳の発生日基準)
+
+  // 税額・中間控除・確定額
+  final double estimatedTaxAmount; // システム仮算出税額 (前年確定額または800万2段階税率試算値)
+  final double annualConfirmedTax; // 申告書確定 年税額総額
+  final double interimDeductedTax; // 控除済み中間納付額
+  final double actualTaxAmount; // 確定・実納付税額 (通帳一致用)
+  final bool isTaxConfirmed; // 申告書確定フラグ (true時に決算未払計上仕訳を合成)
+
+  // 納付実行ステータス
+  final bool isPaid; // 納付完了フラグ (true時に預金出金仕訳を合成)
+  final DateTime? paidDate; // 実際納付日
+  final String? memo; // メモ
+
+  TaxPaymentRecord({
+    required this.id,
+    required this.displayCode,
+    this.tenantId = 'default-tenant',
+    this.userId = 'owner',
+    this.status = ApprovalStatus.approved,
+    this.createdBy = 'owner',
+    this.updatedBy = 'owner',
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    this.version = 1,
+    this.isDeleted = false,
+    required this.targetFiscalYear,
+    required this.taxCategory,
+    this.paymentType = TaxPaymentType.periodic,
+    this.isApplicable = true,
+    required this.targetPeriod,
+    required this.dueDate,
+    this.fiscalClosingDate,
+    this.estimatedTaxAmount = 0.0,
+    this.annualConfirmedTax = 0.0,
+    this.interimDeductedTax = 0.0,
+    this.actualTaxAmount = 0.0,
+    this.isTaxConfirmed = false,
+    this.isPaid = false,
+    this.paidDate,
+    this.memo,
+  }) : createdAt = createdAt ?? DateTime.now(),
+       updatedAt = updatedAt ?? DateTime.now();
+
+  /// 乖離額 (参考値 vs 確定・実納付額)
+  double get varianceAmount => actualTaxAmount - estimatedTaxAmount;
+
+  /// 有効な納付見込額（確定済なら actualTaxAmount、未確定なら estimatedTaxAmount）
+  double get effectiveAmount =>
+      (isTaxConfirmed || isPaid || actualTaxAmount > 0)
+      ? actualTaxAmount
+      : estimatedTaxAmount;
+  TaxPaymentRecord copyWith({
+    String? displayCode,
+    ApprovalStatus? status,
+    String? updatedBy,
+    DateTime? updatedAt,
+    int? version,
+    bool? isDeleted,
+    int? targetFiscalYear,
+    TaxCategory? taxCategory,
+    TaxPaymentType? paymentType,
+    bool? isApplicable,
+    String? targetPeriod,
+    DateTime? dueDate,
+    DateTime? fiscalClosingDate,
+    double? estimatedTaxAmount,
+    double? annualConfirmedTax,
+    double? interimDeductedTax,
+    double? actualTaxAmount,
+    bool? isTaxConfirmed,
+    bool? isPaid,
+    DateTime? paidDate,
+    bool clearPaidDate = false,
+    String? memo,
+  }) {
+    return TaxPaymentRecord(
+      id: id,
+      displayCode: displayCode ?? this.displayCode,
+      tenantId: tenantId,
+      userId: userId,
+      status: status ?? this.status,
+      createdBy: createdBy,
+      updatedBy: updatedBy ?? this.updatedBy,
+      createdAt: createdAt,
+      updatedAt: updatedAt ?? DateTime.now(),
+      version: version ?? (this.version + 1),
+      isDeleted: isDeleted ?? this.isDeleted,
+      targetFiscalYear: targetFiscalYear ?? this.targetFiscalYear,
+      taxCategory: taxCategory ?? this.taxCategory,
+      paymentType: paymentType ?? this.paymentType,
+      isApplicable: isApplicable ?? this.isApplicable,
+      targetPeriod: targetPeriod ?? this.targetPeriod,
+      dueDate: dueDate ?? this.dueDate,
+      fiscalClosingDate: fiscalClosingDate ?? this.fiscalClosingDate,
+      estimatedTaxAmount: estimatedTaxAmount ?? this.estimatedTaxAmount,
+      annualConfirmedTax: annualConfirmedTax ?? this.annualConfirmedTax,
+      interimDeductedTax: interimDeductedTax ?? this.interimDeductedTax,
+      actualTaxAmount: actualTaxAmount ?? this.actualTaxAmount,
+      isTaxConfirmed: isTaxConfirmed ?? this.isTaxConfirmed,
+      isPaid: isPaid ?? this.isPaid,
+      paidDate: clearPaidDate ? null : (paidDate ?? this.paidDate),
+      memo: memo ?? this.memo,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'displayCode': displayCode,
+    'tenantId': tenantId,
+    'userId': userId,
+    'status': status.code,
+    'createdBy': createdBy,
+    'updatedBy': updatedBy,
+    'createdAt': createdAt.toIso8601String(),
+    'updatedAt': updatedAt.toIso8601String(),
+    'version': version,
+    'isDeleted': isDeleted,
+    'targetFiscalYear': targetFiscalYear,
+    'taxCategory': taxCategory.code,
+    'paymentType': paymentType.code,
+    'isApplicable': isApplicable,
+    'targetPeriod': targetPeriod,
+    'dueDate': dueDate.toIso8601String(),
+    'fiscalClosingDate': fiscalClosingDate?.toIso8601String(),
+    'estimatedTaxAmount': estimatedTaxAmount,
+    'annualConfirmedTax': annualConfirmedTax,
+    'interimDeductedTax': interimDeductedTax,
+    'actualTaxAmount': actualTaxAmount,
+    'isTaxConfirmed': isTaxConfirmed,
+    'isPaid': isPaid,
+    'paidDate': paidDate?.toIso8601String(),
+    'memo': memo,
+  };
+  factory TaxPaymentRecord.fromJson(Map<String, dynamic> json) {
+    return TaxPaymentRecord(
+      id: json['id'] as String? ?? '',
+      displayCode: json['displayCode'] as String? ?? 'TAX-0000-01',
+      tenantId: json['tenantId'] as String? ?? 'default-tenant',
+      userId: json['userId'] as String? ?? 'owner',
+      status: ApprovalStatus.fromCode(json['status'] as String?),
+      createdBy: json['createdBy'] as String? ?? 'owner',
+      updatedBy: json['updatedBy'] as String? ?? 'owner',
+      createdAt: DateTime.tryParse(json['createdAt'] as String? ?? ''),
+      updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? ''),
+      version: (json['version'] as num?)?.toInt() ?? 1,
+      isDeleted: json['isDeleted'] as bool? ?? false,
+      targetFiscalYear:
+          (json['targetFiscalYear'] as num?)?.toInt() ?? DateTime.now().year,
+      taxCategory: TaxCategory.fromCode(json['taxCategory'] as String?),
+      paymentType: TaxPaymentType.fromCode(json['paymentType'] as String?),
+      isApplicable: json['isApplicable'] as bool? ?? true,
+      targetPeriod: json['targetPeriod'] as String? ?? '',
+      dueDate:
+          DateTime.tryParse(json['dueDate'] as String? ?? '') ?? DateTime.now(),
+      fiscalClosingDate: DateTime.tryParse(
+        json['fiscalClosingDate'] as String? ?? '',
+      ),
+      estimatedTaxAmount:
+          (json['estimatedTaxAmount'] as num?)?.toDouble() ?? 0.0,
+      annualConfirmedTax:
+          (json['annualConfirmedTax'] as num?)?.toDouble() ?? 0.0,
+      interimDeductedTax:
+          (json['interimDeductedTax'] as num?)?.toDouble() ?? 0.0,
+      actualTaxAmount: (json['actualTaxAmount'] as num?)?.toDouble() ?? 0.0,
+      isTaxConfirmed: json['isTaxConfirmed'] as bool? ?? false,
+      isPaid: json['isPaid'] as bool? ?? false,
+      paidDate: DateTime.tryParse(json['paidDate'] as String? ?? ''),
+      memo: json['memo'] as String?,
+    );
+  }
+}
+
+
+================================================================================
+FILE: lib\features\tax_payment\tax_payment_module.dart
+================================================================================
+import 'package:flutter/cupertino.dart';
+
+import '../../core/constants/module_type.dart';
+import '../../core/module/soho_module.dart';
+import '../settings/settings_provider.dart';
+import 'tax_payment_detail_page.dart';
+import 'tax_payment_home_card.dart';
+import 'tax_payment_settings_section.dart';
+
+/// 🏛️ 納税管理プラグインモジュール (`ModuleType.taxPayment`)
+class TaxPaymentModule implements SohoModule {
+  const TaxPaymentModule();
+
+  @override
+  ModuleType get type => ModuleType.taxPayment;
+
+  @override
+  Widget buildDashboardCard(BuildContext context) {
+    return const TaxPaymentHomeCard();
+  }
+
+  @override
+  void openDetailPage(BuildContext context) {
+    Navigator.of(context)
+        .push(CupertinoPageRoute(builder: (_) => const TaxPaymentDetailPage()));
+  }
+
+  @override
+  Widget? buildSettingsSection(BuildContext context) {
+    return const TaxPaymentSettingsSection();
+  }
+
+  @override
+  List<NotificationRuleDescriptor> getNotificationRules(AppSettings settings) {
+    if (settings.isMember) return const [];
+    return type.defaultNotificationDescriptors;
+  }
+}
+
+
+================================================================================
+FILE: lib\features\tax_payment\tax_payment_notification_handler.dart
+================================================================================
+import '../../core/services/notification_service.dart';
+import '../../core/utils/business_day_helper.dart';
+import '../settings/settings_provider.dart';
+import 'tax_payment_model.dart';
+
+/// 🔔 納税リマインド OS ローカル通知ハンドラ (`Notification ID: 5001` 系統)
+class TaxPaymentNotificationHandler {
+  final NotificationService _notificationService;
+
+  const TaxPaymentNotificationHandler(this._notificationService);
+
+  static const int baseNotificationId = 5001;
+
+  /// 有効・未納付の納税スケジュールに対して期限前営業日リマインドを同期
+  Future<void> syncReminders({
+    required List<TaxPaymentRecord> records,
+    required NotificationRuleConfig rule,
+  }) async {
+    // 既存予約スロット（最大24件分）をクリアして再計算
+    for (int i = 0; i < 24; i++) {
+      await _notificationService.cancelNotification(baseNotificationId + i);
+    }
+
+    if (!rule.isEnabled) return;
+
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+
+    final pending = records.where((r) {
+      if (r.isDeleted || !r.isApplicable || r.isPaid) return false;
+      final dueDay = DateTime(r.dueDate.year, r.dueDate.month, r.dueDate.day);
+      if (dueDay.isBefore(today)) return false;
+
+      final notifyStart = BusinessDayHelper.subtractBusinessDays(
+        dueDay,
+        rule.daysBefore,
+      );
+      return !today.isBefore(notifyStart);
+    }).toList()..sort((a, b) => a.dueDate.compareTo(b.dueDate));
+
+    for (int i = 0; i < pending.length && i < 24; i++) {
+      final target = pending[i];
+      final triggerDate = DateTime(
+        now.year,
+        now.month,
+        now.day,
+        rule.notifyHour,
+        rule.notifyMinute,
+      );
+      final scheduledAt = triggerDate.isAfter(now)
+          ? triggerDate
+          : triggerDate.add(const Duration(days: 1));
+
+      await _notificationService.scheduleNotification(
+        id: baseNotificationId + i,
+        title: '🏛️ 納税期限のお知らせ',
+        body:
+            '${target.taxCategory.label}（${target.targetPeriod}）の納付期限（${target.dueDate.month}/${target.dueDate.day}）が近づいています。',
+        scheduledDate: scheduledAt,
+      );
+    }
+  }
+}
+
+
+================================================================================
+FILE: lib\features\tax_payment\tax_payment_provider.dart
+================================================================================
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/services/notification_service.dart';
+import '../../core/utils/soho_domain_guard.dart';
+import '../../core/utils/business_day_helper.dart';
+import '../../core/widgets/fiscal_period_selector.dart';
+import '../accounting/accounting_provider.dart';
+import '../payroll/payroll_provider.dart';
+import '../settings/settings_provider.dart';
+import '../year_end_tax/year_end_tax_provider.dart';
+import 'tax_payment_calculator.dart';
+import 'tax_payment_model.dart';
+import 'tax_payment_notification_handler.dart';
+import 'tax_payment_repository.dart';
+
+final taxCalculationServiceProvider = Provider<TaxPaymentCalculator>((ref) {
+  return const TaxPaymentCalculator();
+});
+
+final taxPaymentNotificationHandlerProvider =
+    Provider<TaxPaymentNotificationHandler>((ref) {
+      final service = ref.watch(notificationServiceProvider);
+      return TaxPaymentNotificationHandler(service);
+    });
+
+/// 🏛️ 選択中の納税対象年度 Provider
+final selectedTaxFiscalYearProvider = StateProvider<int>((ref) {
+  final endMonth = ref.watch(
+    settingsProvider.select((s) => s.effectiveFiscalEndMonth),
+  );
+  return FiscalYearHelper.getCurrentFiscalYear(
+    now: DateTime.now(),
+    fiscalEndMonth: endMonth,
+  );
+});
+
+class TaxPaymentState {
+  final TaxPaymentSettings settings;
+  final List<TaxPaymentRecord> records;
+
+  const TaxPaymentState({
+    this.settings = const TaxPaymentSettings(),
+    this.records = const [],
+  });
+
+  TaxPaymentState copyWith({
+    TaxPaymentSettings? settings,
+    List<TaxPaymentRecord>? records,
+  }) {
+    return TaxPaymentState(
+      settings: settings ?? this.settings,
+      records: records ?? this.records,
+    );
+  }
+}
+
+class TaxPaymentNotifier extends StateNotifier<TaxPaymentState> {
+  final TaxPaymentRepository _repo;
+  final Ref _ref;
+  bool _isLoaded = false;
+
+  TaxPaymentNotifier(this._repo, this._ref) : super(const TaxPaymentState()) {
+    load();
+  }
+
+  Future<void> load() async {
+    final loaded = await _repo.loadAll();
+    state = TaxPaymentState(settings: loaded.settings, records: loaded.records);
+    _isLoaded = true;
+    await syncYearSchedules(_ref.read(selectedTaxFiscalYearProvider));
+  }
+
+  Future<void> _persist(TaxPaymentState nextState) async {
+    state = nextState;
+    await _repo.saveAll((
+      settings: nextState.settings,
+      records: nextState.records,
+    ));
+  }
+
+  Future<void> updateSettings(TaxPaymentSettings settings) async {
+    await _persist(state.copyWith(settings: settings));
+    await syncYearSchedules(_ref.read(selectedTaxFiscalYearProvider));
+  }
+
+  /// 指定年度のスケジュールを生成・最新会計・給与・年調データと同期
+  /// - 閲覧や自動再計算では `updatedAt` を現在時刻で上書きしない
+  /// - 実質的な内容差分がない場合はストレージ書き込みをスキップする
+  Future<void> syncYearSchedules(int fiscalYear) async {
+    if (!_isLoaded) return;
+    final calc = _ref.read(taxCalculationServiceProvider);
+    final isCorporate = _ref.read(isCorporateBusinessModeProvider);
+    final endMonth = _ref.read(settingsProvider).effectiveFiscalEndMonth;
+    final statements = _ref.read(
+      preTaxFinancialStatementsByYearProvider(fiscalYear),
+    );
+    final accSettings = _ref.read(accountingSettingsProvider);
+    final isEffectiveTaxable = _ref.read(effectiveIsTaxableBusinessProvider);
+    final payrolls = _ref.read(payrollProvider).records;
+    final yearEndTaxes = _ref.read(yearEndTaxProvider).records;
+
+    final prevById = {for (final r in state.records) r.id: r};
+    final epoch = DateTime.fromMillisecondsSinceEpoch(0);
+
+    final rawSynced = calc.generateOrSyncSchedulesForYear(
+      fiscalYear: fiscalYear,
+      isCorporate: isCorporate,
+      fiscalEndMonth: endMonth,
+      settings: state.settings,
+      existingRecords: state.records,
+      statements: statements,
+      taxableType: accSettings.taxableType,
+      isEffectiveTaxable: isEffectiveTaxable,
+      payrollRecords: payrolls,
+      yearEndTaxRecords: yearEndTaxes,
+    );
+
+    // 自動同期時は既存の updatedAt を維持（新規自動生成レコードはエポック基準日時）
+    final synced = rawSynced.map((rec) {
+      final prev = prevById[rec.id];
+      return rec.copyWith(
+        updatedAt: prev?.updatedAt ?? epoch,
+        version: prev?.version ?? 1,
+      );
+    }).toList();
+
+    final others = state.records
+        .where((r) => r.isDeleted || r.targetFiscalYear != fiscalYear)
+        .toList();
+    final nextRecords = [...others, ...synced];
+
+    // 変更前と全件 JSON が完全一致する場合はストレージ保存・state更新を行わない
+    final prevJson = jsonEncode(state.records.map((e) => e.toJson()).toList());
+    final nextJson = jsonEncode(nextRecords.map((e) => e.toJson()).toList());
+    if (prevJson == nextJson) {
+      return;
+    }
+
+    await _persist(state.copyWith(records: nextRecords));
+  }
+
+  /// 申告書確定税額・納付完了登録（過年度ロック時は拒否）
+  Future<bool> saveTaxRecord(TaxPaymentRecord updated) async {
+    if (_isLocked(updated)) return false;
+    final idx = state.records.indexWhere((r) => r.id == updated.id);
+    if (idx != -1 && _isLocked(state.records[idx])) return false;
+
+    final nextRecords = List<TaxPaymentRecord>.from(state.records);
+    final savedRecord = updated.copyWith(updatedAt: DateTime.now());
+    if (idx == -1) {
+      nextRecords.add(savedRecord);
+    } else {
+      nextRecords[idx] = savedRecord;
+    }
+    await _persist(state.copyWith(records: nextRecords));
+    await syncYearSchedules(updated.targetFiscalYear);
+    return true;
+  }
+
+  /// 「該当なし」スイッチ切替（過年度ロック時は拒否）
+  Future<bool> toggleApplicable(String recordId, bool isApplicable) async {
+    final idx = state.records.indexWhere((r) => r.id == recordId);
+    if (idx == -1) return false;
+    final target = state.records[idx];
+    if (_isLocked(target)) return false;
+
+    final nextRecords = List<TaxPaymentRecord>.from(state.records);
+    nextRecords[idx] = target.copyWith(
+      isApplicable: isApplicable,
+      updatedAt: DateTime.now(),
+    );
+    await _persist(state.copyWith(records: nextRecords));
+    return true;
+  }
+
+  bool _isLocked(TaxPaymentRecord record) {
+    final checkDate =
+        record.paidDate ?? record.fiscalClosingDate ?? record.dueDate;
+    return _ref.isDateClosed(checkDate);
+  }
+}
+
+final taxPaymentProvider =
+    StateNotifierProvider<TaxPaymentNotifier, TaxPaymentState>((ref) {
+      final repo = ref.watch(taxPaymentRepositoryProvider);
+      final notifier = TaxPaymentNotifier(repo, ref);
+
+      ref.listen(
+        settingsProvider.select(
+          (s) => (s.businessMode, s.effectiveFiscalEndMonth),
+        ),
+        (_, _) =>
+            notifier.syncYearSchedules(ref.read(selectedTaxFiscalYearProvider)),
+      );
+      ref.listen(payrollProvider, (_, _) {
+        notifier.syncYearSchedules(ref.read(selectedTaxFiscalYearProvider));
+      });
+      ref.listen(yearEndTaxProvider, (_, _) {
+        notifier.syncYearSchedules(ref.read(selectedTaxFiscalYearProvider));
+      });
+      ref.listen(accountingSettingsProvider, (_, _) {
+        notifier.syncYearSchedules(ref.read(selectedTaxFiscalYearProvider));
+      });
+
+      return notifier;
+    });
+
+/// 🏛️ 選択年度の納税スケジュール一覧 Provider
+final currentYearTaxRecordsProvider = Provider<List<TaxPaymentRecord>>((ref) {
+  final fiscalYear = ref.watch(selectedTaxFiscalYearProvider);
+  final records = ref.watch(taxPaymentProvider).records;
+  return records
+      .where((r) => !r.isDeleted && r.targetFiscalYear == fiscalYear)
+      .toList()
+    ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
+});
+
+/// 🚨 納税ホームカード未完了タスク判定 Provider
+final taxPaymentPendingTaskProvider =
+    Provider<({bool hasTask, TaxPaymentRecord? nextRecord})>((ref) {
+      final records = ref.watch(taxPaymentProvider).records;
+      final taxRule = ref.watch(settingsProvider).getNotificationRule('5001');
+
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+
+      final upcoming =
+          records
+              .where((r) => !r.isDeleted && r.isApplicable && !r.isPaid)
+              .toList()
+            ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
+
+      if (upcoming.isEmpty) return (hasTask: false, nextRecord: null);
+
+      final next = upcoming.first;
+      final dueDay = DateTime(
+        next.dueDate.year,
+        next.dueDate.month,
+        next.dueDate.day,
+      );
+      final alertStart = BusinessDayHelper.subtractBusinessDays(
+        dueDay,
+        taxRule.daysBefore,
+      );
+      final hasTask = !today.isBefore(alertStart);
+      return (hasTask: hasTask, nextRecord: next);
+    });
+
+
+================================================================================
+FILE: lib\features\tax_payment\tax_payment_repository.dart
+================================================================================
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/vault/base_repository.dart';
+import '../../core/vault/vault_storage.dart';
+import '../settings/settings_provider.dart';
+import 'tax_payment_model.dart';
+
+/// 納税一括データバンドル型定義
+typedef TaxPaymentBundle = ({
+  TaxPaymentSettings settings,
+  List<TaxPaymentRecord> records,
+});
+
+/// 🏛️ 納税モジュール永続化リポジトリ (SohoAggregateRepository<TaxPaymentBundle> 準拠)
+class TaxPaymentRepository
+    implements SohoAggregateRepository<TaxPaymentBundle> {
+  final VaultStorage _vault;
+  final String _tenantId;
+
+  TaxPaymentRepository(this._vault, {String tenantId = 'default-tenant'})
+    : _tenantId = tenantId;
+
+  @override
+  Future<TaxPaymentBundle> loadAll() async {
+    final raw = await _vault.readVaultForTenant(
+      baseVaultKey: VaultStorage.vaultTaxPayment,
+      tenantId: _tenantId,
+    );
+    if (raw == null) {
+      return (
+        settings: const TaxPaymentSettings(),
+        records: <TaxPaymentRecord>[],
+      );
+    }
+
+    final settingsRaw = raw['settings'];
+    final settings = settingsRaw is Map
+        ? TaxPaymentSettings.fromJson(Map<String, dynamic>.from(settingsRaw))
+        : const TaxPaymentSettings();
+
+    final records = <TaxPaymentRecord>[];
+    final recordsRaw = raw['records'];
+    if (recordsRaw is Map) {
+      recordsRaw.forEach((_, value) {
+        if (value is Map) {
+          final rec = TaxPaymentRecord.fromJson(
+            Map<String, dynamic>.from(value),
+          );
+          if (!rec.isDeleted) {
+            records.add(rec);
+          }
+        }
+      });
+    } else if (recordsRaw is List) {
+      for (final value in recordsRaw) {
+        if (value is Map) {
+          final rec = TaxPaymentRecord.fromJson(
+            Map<String, dynamic>.from(value),
+          );
+          if (!rec.isDeleted) {
+            records.add(rec);
+          }
+        }
+      }
+    }
+
+    records.sort((a, b) => a.dueDate.compareTo(b.dueDate));
+    return (settings: settings, records: records);
+  }
+
+  @override
+  Future<void> saveAll(TaxPaymentBundle bundle) async {
+    final recordsMap = <String, dynamic>{};
+    for (final rec in bundle.records) {
+      recordsMap[rec.id] = rec.toJson();
+    }
+
+    await _vault.writeVaultForTenant(
+      baseVaultKey: VaultStorage.vaultTaxPayment,
+      tenantId: _tenantId,
+      data: {'settings': bundle.settings.toJson(), 'records': recordsMap},
+    );
+  }
+}
+
+final taxPaymentRepositoryProvider = Provider<TaxPaymentRepository>((ref) {
+  final vault = ref.watch(vaultStorageProvider);
+  final tenantId = ref.watch(settingsProvider.select((s) => s.tenantId));
+  return TaxPaymentRepository(vault, tenantId: tenantId);
+});
+
+
+================================================================================
+FILE: lib\features\tax_payment\tax_payment_settings_section.dart
+================================================================================
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
+import '../../core/widgets/soho_responsive_widgets.dart';
+import '../accounting/accounting_provider.dart';
+import '../settings/settings_provider.dart';
+import 'tax_payment_provider.dart';
+
+/// 🏛️ 設定画面アコーディオン挿入用・納税管理専用設定セクション
+class TaxPaymentSettingsSection extends ConsumerStatefulWidget {
+  const TaxPaymentSettingsSection({super.key});
+
+  @override
+  ConsumerState<TaxPaymentSettingsSection> createState() =>
+      _TaxPaymentSettingsSectionState();
+}
+
+class _TaxPaymentSettingsSectionState
+    extends ConsumerState<TaxPaymentSettingsSection> {
+  bool _isExpanded = true;
+
+  @override
+  Widget build(BuildContext context) {
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
+      context,
+    );
+    final taxState = ref.watch(taxPaymentProvider);
+    final settings = taxState.settings;
+    final notifier = ref.read(taxPaymentProvider.notifier);
+    final isCorporate = ref.watch(isCorporateBusinessModeProvider);
+
+    return SohoResponsiveContainer(
+      maxWidth: 840.0,
+      padding: EdgeInsets.zero,
+      child: Card(
+        margin: EdgeInsets.zero,
+        color: palette.card,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(
+            color: _isExpanded ? palette.primary : palette.border,
+            width: _isExpanded ? 1.4 : 1.0,
+          ),
+        ),
+        child: Column(
+          children: [
+            InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => setState(() => _isExpanded = !_isExpanded),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.account_balance_outlined,
+                      size: 18,
+                      color: palette.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '納税管理・仮試算税率設定',
+                        style: typo.bodyMedium.copyWith(
+                          fontFamily: 'Monospace',
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      _isExpanded ? Icons.expand_less : Icons.expand_more,
+                      size: 20,
+                      color: palette.textSecondary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (_isExpanded) ...[
+              Divider(height: 1, color: palette.border),
+              Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (isCorporate) ...[
+                      SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          '源泉所得税 納期の特例（年2回納付）',
+                          style: typo.bodySmall.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'ON: 7/10・翌1/20 ／ OFF: 毎月翌月10日納付',
+                          style: typo.caption.copyWith(
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                        value: settings.isSpecialWithholdingProvision,
+                        activeTrackColor: palette.primary,
+                        onChanged: (v) => notifier.updateSettings(
+                          settings.copyWith(isSpecialWithholdingProvision: v),
+                        ),
+                      ),
+                      Divider(color: palette.border),
+                      _DoubleDropdownTile(
+                        palette: palette,
+                        typo: typo,
+                        label: '法人税 年800万円以下（軽減税率）',
+                        value: settings.corporateTaxRateUnder8M,
+                        options: const [15.0, 19.0],
+                        suffix: '%',
+                        onChanged: (v) => notifier.updateSettings(
+                          settings.copyWith(corporateTaxRateUnder8M: v),
+                        ),
+                      ),
+                      _DoubleDropdownTile(
+                        palette: palette,
+                        typo: typo,
+                        label: '法人税 年800万円超（本則税率）',
+                        value: settings.corporateTaxRateOver8M,
+                        options: const [23.2, 23.4],
+                        suffix: '%',
+                        onChanged: (v) => notifier.updateSettings(
+                          settings.copyWith(corporateTaxRateOver8M: v),
+                        ),
+                      ),
+                      _DoubleDropdownTile(
+                        palette: palette,
+                        typo: typo,
+                        label: '法人住民税 法人税割標準率',
+                        value: settings.corporateInhabitantTaxRate,
+                        options: const [7.0, 10.4],
+                        suffix: '%',
+                        onChanged: (v) => notifier.updateSettings(
+                          settings.copyWith(corporateInhabitantTaxRate: v),
+                        ),
+                      ),
+                      _NumberTile(
+                        palette: palette,
+                        typo: typo,
+                        label: '法人住民税 均等割年額（円）',
+                        value: settings.corporateEqualizationTax.round(),
+                        items: const <int>[70000, 71000, 72000, 75000, 80000],
+                        onChanged: (v) => notifier.updateSettings(
+                          settings.copyWith(
+                            corporateEqualizationTax: v.toDouble(),
+                          ),
+                        ),
+                      ),
+                      _NumberTile(
+                        palette: palette,
+                        typo: typo,
+                        label: '法人税 中間申告判定基準額（円）',
+                        value: settings.corporateInterimThreshold.round(),
+                        items: const <int>[200000, 300000, 500000],
+                        onChanged: (v) => notifier.updateSettings(
+                          settings.copyWith(
+                            corporateInterimThreshold: v.toDouble(),
+                          ),
+                        ),
+                      ),
+                    ] else ...[
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          '青色申告特別控除額',
+                          style: typo.bodySmall.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        trailing: DropdownButton<int>(
+                          value: settings.personalBlueReturnDeduction.round(),
+                          dropdownColor: palette.card,
+                          style: typo.bodySmall.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                              value: 650000,
+                              child: Text('65万円'),
+                            ),
+                            DropdownMenuItem(
+                              value: 550000,
+                              child: Text('55万円'),
+                            ),
+                            DropdownMenuItem(
+                              value: 100000,
+                              child: Text('10万円'),
+                            ),
+                            DropdownMenuItem(value: 0, child: Text('0円（白色）')),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) {
+                              notifier.updateSettings(
+                                settings.copyWith(
+                                  personalBlueReturnDeduction: v.toDouble(),
+                                ),
+                              );
+                            }
+                          },
+                        ),
+                      ),
+                      _DoubleDropdownTile(
+                        palette: palette,
+                        typo: typo,
+                        label: '個人事業税 業種別標準税率',
+                        value: settings.personalBusinessTaxRate,
+                        options: const [5.0, 4.0, 3.0],
+                        suffix: '%',
+                        onChanged: (v) => notifier.updateSettings(
+                          settings.copyWith(personalBusinessTaxRate: v),
+                        ),
+                      ),
+                      _NumberTile(
+                        palette: palette,
+                        typo: typo,
+                        label: '申告所得税 予定納税基準額（円）',
+                        value: settings.personalEstimatedTaxThreshold.round(),
+                        items: const [150000, 200000, 300000],
+                        onChanged: (v) => notifier.updateSettings(
+                          settings.copyWith(
+                            personalEstimatedTaxThreshold: v.toDouble(),
+                          ),
+                        ),
+                      ),
+                    ],
+                    Divider(color: palette.border),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        '消費税 簡易課税みなし仕入率',
+                        style: typo.bodySmall.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      subtitle: Text(
+                        '第5種サービス業・IT開発: 50% ／ 第4種: 60%',
+                        style: typo.caption.copyWith(
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                      trailing: DropdownButton(
+                        value: settings.simplifiedConsumptionRatio.round(),
+                        dropdownColor: palette.card,
+                        style: typo.bodySmall.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                        items: const [
+                          DropdownMenuItem(value: 90, child: Text('第1種 90%')),
+                          DropdownMenuItem(value: 80, child: Text('第2種 80%')),
+                          DropdownMenuItem(value: 70, child: Text('第3種 70%')),
+                          DropdownMenuItem(value: 60, child: Text('第4種 60%')),
+                          DropdownMenuItem(value: 50, child: Text('第5種 50%')),
+                          DropdownMenuItem(value: 40, child: Text('第6種 40%')),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) {
+                            notifier.updateSettings(
+                              settings.copyWith(
+                                simplifiedConsumptionRatio: v.toDouble(),
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NumberTile extends StatelessWidget {
+  final AppThemePalette palette;
+  final SohoTypography typo;
+  final String label;
+  final int value;
+  final List<int> items;
+  final ValueChanged<int> onChanged;
+
+  const _NumberTile({
+    required this.palette,
+    required this.typo,
+    required this.label,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final safeVal = items.contains(value) ? value : items.first;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(
+        label,
+        style: typo.bodySmall.copyWith(fontWeight: FontWeight.bold),
+      ),
+      trailing: DropdownButton<int>(
+        value: safeVal,
+        dropdownColor: palette.card,
+        style: typo.bodySmall.copyWith(
+          fontFamily: 'Monospace',
+          fontWeight: FontWeight.bold,
+        ),
+        items: items
+            .map(
+              (v) => DropdownMenuItem<int>(
+                value: v,
+                child: Text(
+                  '¥${v.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]},')}',
+                ),
+              ),
+            )
+            .toList(),
+        onChanged: (v) {
+          if (v != null) onChanged(v);
+        },
+      ),
+    );
+  }
+}
+
+class _DoubleDropdownTile extends StatelessWidget {
+  final AppThemePalette palette;
+  final SohoTypography typo;
+  final String label;
+  final double value;
+  final List<double> options;
+  final String suffix;
+  final ValueChanged<double> onChanged;
+
+  const _DoubleDropdownTile({
+    required this.palette,
+    required this.typo,
+    required this.label,
+    required this.value,
+    required this.options,
+    required this.suffix,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final safeVal = options.contains(value) ? value : options.first;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(
+        label,
+        style: typo.bodySmall.copyWith(fontWeight: FontWeight.bold),
+      ),
+      trailing: DropdownButton<double>(
+        value: safeVal,
+        dropdownColor: palette.card,
+        style: typo.bodySmall.copyWith(
+          fontFamily: 'Monospace',
+          fontWeight: FontWeight.bold,
+        ),
+        items: options
+            .map(
+              (v) => DropdownMenuItem<double>(
+                value: v,
+                child: Text('${v.toStringAsFixed(1)}$suffix'),
+              ),
+            )
+            .toList(),
+        onChanged: (v) {
+          if (v != null) onChanged(v);
+        },
+      ),
+    );
+  }
+}
+
