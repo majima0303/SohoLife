@@ -4260,7 +4260,7 @@ class _FiscalPeriodSelectorState extends ConsumerState<FiscalPeriodSelector> {
               children: [
                 Expanded(
                   child: Text(
-                    '■ 期間指定（単月・複数範囲選択）',
+                    '期間指定（単月・複数範囲選択）',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: typo.caption.copyWith(fontWeight: FontWeight.bold),
@@ -5992,19 +5992,18 @@ class SohoGroupedCard extends StatelessWidget {
   }
 }
 
-// ==========================================
-// FILE: lib/core/widgets/soho_responsive_widgets.dart (5/5)
-// ==========================================
 /// 📑 共通セクション見出し行
 class SohoSectionHeader extends ConsumerWidget {
   final AppThemePalette palette;
   final String title;
+  final IconData? icon;
   final Widget? trailing;
 
   const SohoSectionHeader({
     super.key,
     required this.palette,
     required this.title,
+    this.icon,
     this.trailing,
   });
 
@@ -6018,6 +6017,10 @@ class SohoSectionHeader extends ConsumerWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
+          if (icon != null) ...[
+            Icon(icon, size: 15, color: palette.primary),
+            const SizedBox(width: 6),
+          ],
           Expanded(
             child: Text(
               title,
@@ -6237,7 +6240,7 @@ class MemberSelectorStatusInfo {
   const MemberSelectorStatusInfo({required this.dotColor, this.statusLabel});
 }
 
-/// 👥 全業務画面共通・対象者切替バー（2名以上 ＆ admin/accountant操作時のみ表示）
+/// 全業務画面共通・対象者切替バー（2名以上 ＆ admin/accountant操作時のみ表示）
 /// ※ 内部 userId は一切表示せず、displayName のみ描画する
 class SohoTargetUserSelectorPill extends ConsumerWidget {
   final AppThemePalette palette;
@@ -6461,10 +6464,23 @@ class SohoTargetUserSelectorPill extends ConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  '👥 対象メンバーを選択 (${activeMembers.length}名)',
-                  style: typo.titleMedium,
+                Row(
+                  children: [
+                    Icon(
+                      Icons.people_alt_outlined,
+                      size: 18,
+                      color: palette.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '対象メンバーを選択 (${activeMembers.length}名)',
+                        style: typo.titleMedium,
+                      ),
+                    ),
+                  ],
                 ),
+
                 const SizedBox(height: 10),
                 TextField(
                   autofocus: true,
@@ -6508,9 +6524,6 @@ class SohoTargetUserSelectorPill extends ConsumerWidget {
                           },
                         ),
 
-                      // ==========================================
-                      // FILE: lib/core/widgets/soho_target_user_selector_pill.dart (3/3)
-                      // ==========================================
                       ...filtered.map((m) {
                         final isSel = effectiveSelected == m.userId;
                         final st = memberStatusBuilder?.call(m);
@@ -6908,10 +6921,25 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                '📊 $fiscalYear年度 決算クイック指標',
-                style: typo.bodyMedium.copyWith(fontWeight: FontWeight.bold),
+              Row(
+                children: [
+                  Icon(
+                    Icons.analytics_rounded,
+                    size: 18,
+                    color: palette.primary,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '$fiscalYear年度 決算クイック指標',
+                      style: typo.bodyMedium.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
               ),
+
               Divider(height: 18, color: palette.border),
               _buildAccountRow(palette, typo, '売上高', statements.totalSales),
               _buildAccountRow(
@@ -7130,7 +7158,8 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     required bool isClosed,
   }) {
     final statusColor = isClosed ? palette.success : palette.primary;
-    final statusText = isClosed ? '🔒 決算確定・繰越済' : '📝 期中進行中（リアルタイム合成）';
+    final statusIcon = isClosed ? Icons.lock_rounded : Icons.edit_note_rounded;
+    final statusText = isClosed ? '決算確定・繰越済' : '期中進行中（リアルタイム合成）';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -7171,12 +7200,19 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                   width: 1.0,
                 ),
               ),
-              child: Text(
-                statusText,
-                style: typo.bodySmall.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: statusColor,
-                ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(statusIcon, size: 14, color: statusColor),
+                  const SizedBox(width: 5),
+                  Text(
+                    statusText,
+                    style: typo.bodySmall.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: statusColor,
+                    ),
+                  ),
+                ],
               ),
             ),
             Container(
@@ -7259,10 +7295,25 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                '📈 損益計算書 (P/L) サマリー',
-                style: typo.titleMedium.copyWith(fontWeight: FontWeight.bold),
+              Row(
+                children: [
+                  Icon(
+                    Icons.trending_up_rounded,
+                    size: 18,
+                    color: palette.primary,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '損益計算書 (P/L) サマリー',
+                      style: typo.titleMedium.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
               ),
+
               Divider(color: palette.border),
               _buildAccountRow(palette, typo, '売上高', statements.totalSales),
               _buildAccountRow(
@@ -7316,12 +7367,28 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    '⚖️ 貸借対照表 (B/S) 期末残高',
-                    style: typo.titleMedium.copyWith(
-                      fontWeight: FontWeight.bold,
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.balance_rounded,
+                          size: 18,
+                          color: palette.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            '貸借対照表 (B/S) 期末残高',
+                            style: typo.titleMedium.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
+                  const SizedBox(width: 8),
                   SohoStatusBadge(
                     label: statements.isBalanced ? '貸借一致 OK' : '貸借不一致',
                     color: statements.isBalanced
@@ -7950,12 +8017,25 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    '📤 決算書 PDF ＆ 会計データ出力',
-                    style: typo.titleMedium.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.ios_share_rounded,
+                        size: 18,
+                        color: palette.primary,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          '決算書 PDF ＆ 会計データ出力',
+                          style: typo.titleMedium.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
+
                   const SizedBox(height: 12),
                   Text(
                     '■ PDF レポート出力（印刷・保存・共有）',
@@ -11209,13 +11289,24 @@ class _AccountingSettingsSectionState
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      '🔒 $y年度（確定ロック済）',
-                      style: typo.bodySmall.copyWith(
-                        color: palette.textPrimary,
-                        fontWeight: FontWeight.bold,
-                        fontFamily: 'Monospace',
-                      ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.lock_rounded,
+                          size: 15,
+                          color: palette.success,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          '$y年度（確定ロック済）',
+                          style: typo.bodySmall.copyWith(
+                            color: palette.textPrimary,
+                            fontWeight: FontWeight.bold,
+                            fontFamily: 'Monospace',
+                          ),
+                        ),
+                      ],
                     ),
                     if (isAdmin)
                       TextButton(
@@ -12820,7 +12911,7 @@ import '../settings/settings_provider.dart';
 import 'attendance_model.dart';
 import 'attendance_provider.dart';
 
-/// ⚡ 平日予定一括セットモーダルダイアログ (BatchScheduleDialog)
+///  平日予定一括セットモーダルダイアログ (BatchScheduleDialog)
 ///
 /// `spec_attendance-v7.md` & `spec_core-v5.md` 確定仕様に100%準拠。
 /// - 対象月の全日程 (1日〜末日) に対し、平日の予定工数を一括設定。
@@ -12920,7 +13011,7 @@ class _BatchScheduleDialogState
                           ),
                           const SizedBox(width: 8),
                           Text(
-                            '⚡ 平日予定一括セット',
+                            '平日予定一括セット',
                             style: typo.titleMedium.copyWith(
                               fontWeight: FontWeight.bold,
                             ),
@@ -13766,12 +13857,23 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              '📅 日別勤怠明細一覧',
-              style: typo.bodyMedium.copyWith(
-                fontWeight: FontWeight.bold,
-                fontFamily: 'Monospace',
-              ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.calendar_month_rounded,
+                  size: 16,
+                  color: palette.primary,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '日別勤怠明細一覧',
+                  style: typo.bodyMedium.copyWith(
+                    fontWeight: FontWeight.bold,
+                    fontFamily: 'Monospace',
+                  ),
+                ),
+              ],
             ),
             Text(
               '全 $daysInMonth 日間',
@@ -14255,11 +14357,23 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    '📊 案件別工数配分 (${record.allocations.length}件)',
-                    style: typo.bodyMedium.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.pie_chart_outline_rounded,
+                        size: 18,
+                        color: palette.primary,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          '案件別工数配分 (${record.allocations.length}件)',
+                          style: typo.bodyMedium.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   Divider(height: 18, color: palette.border),
                   ...record.allocations.map((alloc) {
@@ -14509,7 +14623,22 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('📄 月次勤務表・作業報告書PDF ($ymLabel)', style: typo.titleMedium),
+            Row(
+              children: [
+                Icon(
+                  Icons.picture_as_pdf_rounded,
+                  size: 18,
+                  color: palette.primary,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    '月次勤務表・作業報告書PDF ($ymLabel)',
+                    style: typo.titleMedium,
+                  ),
+                ),
+              ],
+            ),
             const SizedBox(height: 8),
             Text(
               '出力する対象を選択してください（取引先提出用は案件別抽出が便利です）。',
@@ -15006,8 +15135,14 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceEditSheet> {
                         children: [
                           Row(
                             children: [
+                              Icon(
+                                ModuleType.attendance.icon,
+                                color: palette.primary,
+                                size: 18,
+                              ),
+                              const SizedBox(width: 8),
                               Text(
-                                '✈️ 勤怠打刻・詳細編集',
+                                '勤怠打刻・詳細編集',
                                 style: typo.titleMedium.copyWith(
                                   fontFamily: 'Monospace',
                                   fontWeight: FontWeight.bold,
@@ -15661,7 +15796,7 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceEditSheet> {
                                         }
                                       : null,
                                   child: Text(
-                                    '⚡ 100%',
+                                    '100%',
                                     style: typo.caption.copyWith(
                                       color: palette.primary,
                                       fontFamily: 'Monospace',
@@ -20434,9 +20569,6 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
 ================================================================================
 FILE: lib\features\expense\expense_edit_sheet.dart
 ================================================================================
-// ==========================================
-// FILE: lib/features/expense/expense_edit_sheet.dart (1/4)
-// ==========================================
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -20796,10 +20928,23 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
         context: context,
         builder: (ctx) => AlertDialog(
           backgroundColor: palette.card,
-          title: Text(
-            '⚠️ 重複登録の可能性',
-            style: typo.titleMedium.copyWith(fontWeight: FontWeight.bold),
+          title: Row(
+            children: [
+              Icon(
+                Icons.warning_amber_rounded,
+                color: palette.warning,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '重複登録の可能性',
+                  style: typo.titleMedium.copyWith(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
           ),
+
           content: Text(
             '同一日付・同一金額・同一支払先の経費がすでに存在します。二重保存しますか？',
             style: typo.bodySmall.copyWith(color: palette.textSecondary),
@@ -21142,7 +21287,7 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
                                     const SizedBox(width: 10),
                                     Expanded(
                                       child: Text(
-                                        '🤖 AIがレシートの内容を読み取っています...（数秒で自動入力されます）',
+                                        'AIがレシートの内容を読み取っています...（数秒で自動入力されます）',
                                         style: typo.caption.copyWith(
                                           fontWeight: FontWeight.bold,
                                         ),
@@ -25273,7 +25418,7 @@ import '../settings/settings_provider.dart';
 import 'expense_model.dart';
 import 'expense_provider.dart';
 
-/// ⚙️ 経費モジュール専用設定セクション (ExpenseSettingsSection - spec_expense-v8.md 準拠)
+/// 経費モジュール専用設定セクション (ExpenseSettingsSection - spec_expense-v8.md 準拠)
 class ExpenseSettingsSection extends ConsumerStatefulWidget {
   const ExpenseSettingsSection({super.key});
 
@@ -25328,14 +25473,23 @@ class _ExpenseSettingsSectionState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '⚙️ 基本識別 ＆ 優先精算設定',
-                  style: typo.bodyMedium.copyWith(
-                    color: palette.primary,
-                    fontWeight: FontWeight.bold,
-                    fontFamily: 'Monospace',
-                  ),
+                Row(
+                  children: [
+                    Icon(Icons.tune_rounded, size: 18, color: palette.primary),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '基本識別 ＆ 優先精算設定',
+                        style: typo.bodyMedium.copyWith(
+                          color: palette.primary,
+                          fontWeight: FontWeight.bold,
+                          fontFamily: 'Monospace',
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
+
                 const SizedBox(height: 10),
                 Row(
                   children: [
@@ -25419,15 +25573,29 @@ class _ExpenseSettingsSectionState
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Expanded(
-                      child: Text(
-                        '🏢 定額固定費マスタ (自動起票設定)',
-                        style: typo.bodyMedium.copyWith(
-                          color: palette.primary,
-                          fontWeight: FontWeight.bold,
-                          fontFamily: 'Monospace',
-                        ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.business_rounded,
+                            size: 18,
+                            color: palette.primary,
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              '定額固定費マスタ (自動起票設定)',
+                              style: typo.bodyMedium.copyWith(
+                                color: palette.primary,
+                                fontWeight: FontWeight.bold,
+                                fontFamily: 'Monospace',
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
+
                     IconButton(
                       icon: Icon(
                         Icons.add_circle_outline,
@@ -25544,14 +25712,27 @@ class _ExpenseSettingsSectionState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '📋 勘定科目マスタ管理 (参照整合性ガード付き)',
-                  style: typo.bodyMedium.copyWith(
-                    color: palette.primary,
-                    fontWeight: FontWeight.bold,
-                    fontFamily: 'Monospace',
-                  ),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.list_alt_rounded,
+                      size: 18,
+                      color: palette.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '勘定科目マスタ管理 (参照整合性ガード付き)',
+                        style: typo.bodyMedium.copyWith(
+                          color: palette.primary,
+                          fontWeight: FontWeight.bold,
+                          fontFamily: 'Monospace',
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
+
                 const SizedBox(height: 8),
                 Text(
                   '※使用実績のある科目は誤消去防止のため物理削除がロックされます。非表示切り替えを活用してください。',
@@ -25714,12 +25895,27 @@ class _ExpenseSettingsSectionState
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    initial == null ? '🏢 定額固定費マスタ追加' : '✏️ 定額固定費マスタ編集',
-                    style: typo.titleMedium.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                  Row(
+                    children: [
+                      Icon(
+                        initial == null
+                            ? Icons.business_rounded
+                            : Icons.edit_rounded,
+                        size: 18,
+                        color: palette.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          initial == null ? '定額固定費マスタ追加' : '定額固定費マスタ編集',
+                          style: typo.titleMedium.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
+
                   const SizedBox(height: 14),
                   TextField(
                     controller: titleCtrl,
@@ -25961,7 +26157,7 @@ class _ExpenseSettingsSectionState
   }
 }
 
-/// 🤖 Gemini APIキー設定 ＆ 接続テストカード
+/// Gemini APIキー設定 ＆ 接続テストカード
 class GeminiOcrSettingsCard extends ConsumerStatefulWidget {
   final AppThemePalette palette;
 
@@ -26085,14 +26281,26 @@ class _GeminiOcrSettingsCardState extends ConsumerState<GeminiOcrSettingsCard> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  '🤖 領収書OCR・Gemini API設定',
-                  style: typo.bodyMedium.copyWith(
-                    color: palette.primary,
-                    fontWeight: FontWeight.bold,
-                    fontFamily: 'Monospace',
-                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.auto_awesome_rounded,
+                      size: 18,
+                      color: palette.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '領収書OCR・Gemini API設定',
+                      style: typo.bodyMedium.copyWith(
+                        color: palette.primary,
+                        fontWeight: FontWeight.bold,
+                        fontFamily: 'Monospace',
+                      ),
+                    ),
+                  ],
                 ),
+
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
@@ -32779,7 +32987,12 @@ class _PayrollSettingsSectionState
           // =================================================================
           // 🏢 会社単位の設定（全社員・役員共通の支払日ルール・源泉税計算方式）
           // =================================================================
-          SohoSectionHeader(palette: palette, title: '🏢 会社単位の設定（支給ルール・税計算方式）'),
+          SohoSectionHeader(
+            palette: palette,
+            icon: Icons.business_rounded,
+            title: '会社単位の設定（支給ルール・税計算方式）',
+          ),
+
           SohoGroupedCard(
             palette: palette,
             child: Column(
@@ -33024,7 +33237,8 @@ class _PayrollSettingsSectionState
           ],
           SohoSectionHeader(
             palette: palette,
-            title: '👤 個人単位の設定（$displayRecipientLabel）',
+            icon: Icons.person_outline_rounded,
+            title: '個人単位の設定（$displayRecipientLabel）',
             trailing: canManagePayroll
                 ? Row(
                     mainAxisSize: MainAxisSize.min,
@@ -34475,14 +34689,18 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
         _buildSearchAndFilterSection(palette, typo),
         const SizedBox(height: 12),
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              '📋 販売・売上明細一覧 (${filteredRecords.length}件)',
-              style: typo.bodyMedium.copyWith(fontWeight: FontWeight.bold),
+            Icon(Icons.list_alt_rounded, size: 16, color: palette.primary),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                '販売・売上明細一覧 (${filteredRecords.length}件)',
+                style: typo.bodyMedium.copyWith(fontWeight: FontWeight.bold),
+              ),
             ),
           ],
         ),
+
         const SizedBox(height: 8),
         if (filteredRecords.isEmpty)
           Container(
@@ -35206,13 +35424,26 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    '✅ 入金消込履歴',
-                    style: typo.bodyMedium.copyWith(
-                      color: palette.success,
-                      fontWeight: FontWeight.bold,
-                    ),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.check_circle_outline_rounded,
+                        size: 16,
+                        color: palette.success,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          '入金消込履歴',
+                          style: typo.bodyMedium.copyWith(
+                            color: palette.success,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
+
                   Divider(height: 18, color: palette.border),
                   ...record.paymentHistory.map((p) {
                     return Padding(
@@ -35340,9 +35571,21 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  '💰 入金登録・消込 (${record.displayCode})',
-                  style: typo.titleMedium,
+                Row(
+                  children: [
+                    Icon(
+                      ModuleType.sales.icon,
+                      size: 18,
+                      color: palette.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '入金登録・消込 (${record.displayCode})',
+                        style: typo.titleMedium,
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 8),
                 Text(
@@ -36916,11 +37159,21 @@ class _SalesQuickSheetState extends ConsumerState<SalesEditSheet> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          '📅 日付・期間設定',
-                          style: typo.bodySmall.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.calendar_today_rounded,
+                              size: 15,
+                              color: palette.primary,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              '日付・期間設定',
+                              style: typo.bodySmall.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 8),
                         Row(
@@ -37465,7 +37718,11 @@ class _SalesQuickSheetState extends ConsumerState<SalesEditSheet> {
         children: [
           Row(
             children: [
-              Icon(ModuleType.expense.icon, size: 15, color: palette.primary),
+              Icon(
+                Icons.receipt_long_rounded,
+                size: 15,
+                color: palette.primary,
+              ),
               const SizedBox(width: 6),
               Text(
                 '紐づく請求書状況 (${validInvoices.length} / $contractMonths件)',
@@ -39835,9 +40092,23 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  editPreset != null ? '🏢 取引先マスタ編集' : '🏢 取引先マスタ新規登録',
-                  style: typo.titleMedium.copyWith(fontWeight: FontWeight.bold),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.business_rounded,
+                      size: 18,
+                      color: palette.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        editPreset != null ? '取引先マスタ編集' : '取引先マスタ新規登録',
+                        style: typo.titleMedium.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 14),
                 TextField(
@@ -40082,12 +40353,12 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: 8),
-        Text(
-          '💰 販売・売上管理 詳細設定',
-          style: typo.titleMedium.copyWith(fontFamily: 'Monospace'),
-        ),
-        const SizedBox(height: 12),
+        // const SizedBox(height: 8),
+        // Text(
+        //   '販売・売上管理 詳細設定',
+        //   style: typo.titleMedium.copyWith(fontFamily: 'Monospace'),
+        // ),
+        // const SizedBox(height: 12),
 
         // 1. 自動採番プレフィックス設定 (見積 / 請求)
         Container(
@@ -40176,12 +40447,28 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    '🏢 取引先マスタ一覧 (${salesSettings.clientPresets.length}件)',
-                    style: typo.bodyMedium.copyWith(
-                      fontWeight: FontWeight.bold,
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.business_rounded,
+                          size: 18,
+                          color: palette.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            '取引先マスタ一覧 (${salesSettings.clientPresets.length}件)',
+                            style: typo.bodyMedium.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
+
                   IconButton(
                     icon: Icon(
                       Icons.add_circle_outline_rounded,
@@ -43321,7 +43608,7 @@ class _ThemeCatalogPreviewPageState
         elevation: 0,
         iconTheme: IconThemeData(color: palette.textPrimary),
         title: Text(
-          '🎨 テーマ・文字サイズ プレビュー',
+          'テーマ・文字サイズ プレビュー',
           style: typo.titleMedium.copyWith(fontFamily: 'Monospace'),
         ),
         flexibleSpace: ClipRect(
@@ -44465,7 +44752,7 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
 
         final proceed = await SohoConfirmDeleteDialog.show(
           context,
-          title: '⚠️ この端末のデータの方が新しいです（先祖返り防止）',
+          title: 'この端末のデータの方が新しいです（先祖返り防止）',
           itemName: '読込ファイル更新日時: $fileDateStr ／ この端末の最新日時: $localDateStr',
           message:
               '選択されたファイルは、現在この端末内にあるデータよりも古い日時のデータです。\n'
@@ -45022,9 +45309,15 @@ class DeploymentModeSection extends ConsumerWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
+                Icon(
+                  Icons.cloud_sync_rounded,
+                  color: palette.primary,
+                  size: 18,
+                ),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '🧭 運用スタイル・データ保存先',
+                    '運用スタイル・データ保存先',
                     style: typo.titleMedium.copyWith(
                       color: palette.primary,
                       fontWeight: FontWeight.bold,
@@ -45170,18 +45463,24 @@ class DeploymentModeSection extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        '🛠️【開発検証用】契約プラン状態',
-                        style: typo.bodySmall.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: palette.textPrimary,
-                        ),
-                      ),
-                      Text(
-                        '現在: ${deployment.subscriptionPlan.label}',
-                        style: typo.caption.copyWith(
-                          color: palette.textSecondary,
-                        ),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.build_outlined,
+                            size: 14,
+                            color: palette.textSecondary,
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              '【開発検証用】契約プラン状態',
+                              style: typo.bodySmall.copyWith(
+                                fontWeight: FontWeight.bold,
+                                color: palette.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -51121,9 +51420,11 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
             const SizedBox(height: 14),
             SohoSectionHeader(
               palette: palette,
+              icon: Icons.attach_file_rounded,
               title:
-                  '📎 添付された控除証明書・源泉徴収票 (${selectedRecord.certificateImageIds.length}件)',
+                  '添付された控除証明書・源泉徴収票 (${selectedRecord.certificateImageIds.length}件)',
             ),
+
             SohoGroupedCard(
               palette: palette,
               child: Column(
@@ -51164,8 +51465,9 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
           const SizedBox(height: 14),
           SohoSectionHeader(
             palette: palette,
+            icon: Icons.calendar_month_rounded,
             title:
-                '📅 ${selectedRecord.yearKey}年中 支給給与明細の集計根拠 (${targetYearPayrolls.length}ヶ月分)',
+                '${selectedRecord.yearKey}年中 支給給与明細の集計根拠 (${targetYearPayrolls.length}ヶ月分)',
             trailing: canEdit
                 ? GestureDetector(
                     onTap: () async {
@@ -51179,16 +51481,28 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
                         ),
                       );
                     },
-                    child: Text(
-                      '[ 🔄 給与台帳から再集計 ]',
-                      style: typo.caption.copyWith(
-                        color: palette.primary,
-                        fontWeight: FontWeight.bold,
-                      ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.refresh_rounded,
+                          size: 13,
+                          color: palette.primary,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          '給与台帳から再集計',
+                          style: typo.caption.copyWith(
+                            color: palette.primary,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
                     ),
                   )
                 : null,
           ),
+
           SohoGroupedCard(
             palette: palette,
             child: targetYearPayrolls.isEmpty
@@ -53918,7 +54232,7 @@ import 'year_end_tax_detail_page.dart';
 import 'year_end_tax_model.dart';
 import 'year_end_tax_provider.dart';
 
-/// 📑 年末調整モジュール詳細設定UIセクション (`YearEndTaxSettingsSection`)
+///  年末調整モジュール詳細設定UIセクション (`YearEndTaxSettingsSection`)
 class YearEndTaxSettingsSection extends ConsumerWidget {
   const YearEndTaxSettingsSection({super.key});
 
@@ -53953,7 +54267,7 @@ class YearEndTaxSettingsSection extends ConsumerWidget {
         const SizedBox(height: 8),
         SohoSectionHeader(
           palette: palette,
-          title: '📑 年末調整・源泉徴収還付設定',
+          title: '年末調整・源泉徴収還付設定',
           trailing: GestureDetector(
             onTap: () {
               Navigator.push(

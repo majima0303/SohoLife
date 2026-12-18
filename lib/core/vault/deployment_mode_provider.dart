@@ -4,15 +4,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/settings/settings_provider.dart';
-import '../../features/settings/tenant_member_model.dart';
 import 'local_device_settings_storage.dart';
 
 /// 🧭 4つの運用パターン定義（11_deployment_and_sync_modes.md 第1章準拠）
 enum DeploymentPattern {
-  pattern1SingleLocal('① 1人1端末（ローカル）'),
-  pattern2aCloudDrive('②-1 1人複数端末（ドライブ）'),
-  pattern2bSingleCloudDb('②-2 1人複数端末（クラウドDB）'),
-  pattern3MultiUserCloudDb('③ 複数人チーム（クラウドDB）');
+  pattern1SingleLocal('1人1端末（ローカル）'),
+  pattern2aCloudDrive('1人複数端末（ドライブ）'),
+  pattern2bSingleCloudDb('1人複数端末（クラウドDB）'),
+  pattern3MultiUserCloudDb('複数人チーム（クラウドDB）');
 
   final String badgeLabel;
   const DeploymentPattern(this.badgeLabel);

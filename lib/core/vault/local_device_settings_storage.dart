@@ -6,13 +6,13 @@ import 'package:path_provider/path_provider.dart';
 
 /// 🗄️ データ保存先・同期モード（第3階層 端末ローカル設定）
 enum StorageLocationMode {
-  local('local', '① 1人1端末（ローカル完結）', '端末内にのみ保存。シンプル運用向け'),
+  local('local', '端末内に保存（ローカル完結）', '1台の端末内にのみデータを保存するシンプル運用向け'),
   cloudDrive(
     'cloudDrive',
-    '②-1 1人複数端末（ドライブ連携）',
-    'iCloud / Google Drive等で統合JSON手動連携',
+    'クラウドドライブ連携（手動同期）',
+    'iCloud / Google Drive 等の共有フォルダ経由で複数端末と連携',
   ),
-  cloudDb('cloudDb', '②-2 / ③ クラウドDB（自動同期）', '複数端末・チームでのリアルタイム自動同期');
+  cloudDb('cloudDb', 'クラウドDB（自動同期）', '1人での複数端末利用や、複数人チームでのリアルタイム同期');
 
   final String code;
   final String label;

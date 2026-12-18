@@ -5,7 +5,7 @@ import '../../../core/theme/soho_theme_extension.dart';
 import '../../../core/vault/deployment_mode_provider.dart';
 import '../../../core/vault/local_device_settings_storage.dart';
 
-/// 🧭 グループA-0：運用スタイル・保存先設定（① / ②-1 / ②-2 / ③ 切替入口カード）
+/// 運用スタイル・保存先設定（切替入口カード）
 class DeploymentModeSection extends ConsumerWidget {
   const DeploymentModeSection({super.key});
 
@@ -30,20 +30,27 @@ class DeploymentModeSection extends ConsumerWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Icon(
-                  Icons.cloud_sync_rounded,
-                  color: palette.primary,
-                  size: 18,
-                ),
-                const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    '運用スタイル・データ保存先',
-                    style: typo.titleMedium.copyWith(
-                      color: palette.primary,
-                      fontWeight: FontWeight.bold,
-                      fontFamily: 'Monospace',
-                    ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.cloud_sync_rounded,
+                        color: palette.primary,
+                        size: 18,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          '運用スタイル・データ保存先',
+                          style: typo.bodyMedium.copyWith(
+                            color: palette.primary,
+                            fontWeight: FontWeight.bold,
+                            fontFamily: 'Monospace',
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -176,6 +183,44 @@ class DeploymentModeSection extends ConsumerWidget {
                 ),
               );
             }),
+            const SizedBox(height: 4),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: palette.background,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: palette.border),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.info_outline_rounded,
+                    size: 16,
+                    color: palette.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      switch (deployment.storageMode) {
+                        StorageLocationMode.local =>
+                          'データは外部サーバーへ送信されず、この端末内のみに安全に保存されます。',
+                        StorageLocationMode.cloudDrive => '「データ管理・バックアップ」から統合バックアップJSONを書き出し、iCloud Drive や Google Drive に保存して別端末で読み込んでください。',
+                        StorageLocationMode.cloudDb =>
+                          deployment.isMultiUserMode
+                              ? '現在、複数人チームモード（有効メンバー ${settings.activeMembers.length}名）で稼働中です。権限管理は「基本・事業者情報」から行えます。'
+                              : '現在は1名（管理者）でのクラウドDB利用中です。「基本・事業者情報」で有効メンバーを2名以上にすると自動でチーム運用に切り替わります。',
+                      },
+                      style: typo.caption.copyWith(
+                        color: palette.textSecondary,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
             Divider(height: 20, color: palette.border),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
