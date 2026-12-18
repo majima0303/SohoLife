@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/vault/receipt_storage_repository.dart';
@@ -267,13 +268,9 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
   // ==========================================
   @override
   Widget build(BuildContext context) {
-    final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final notifier = ref.read(yearEndTaxProvider.notifier);
 
     return SohoGlassBottomSheet(

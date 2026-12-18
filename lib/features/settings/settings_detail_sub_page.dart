@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
 import 'settings_provider.dart';
 
@@ -21,13 +22,7 @@ class SettingsDetailSubPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
 
     return Scaffold(
       backgroundColor: palette.background,

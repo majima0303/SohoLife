@@ -136,3 +136,168 @@ class SohoSingleMonthBar extends ConsumerWidget {
     );
   }
 }
+
+/// 📝 全画面・全シート共通 入力フォーム装飾ヘルパー
+InputDecoration sohoInputDecoration(
+  AppThemePalette palette,
+  SohoTypography typo, {
+  String? labelText,
+  String? hintText,
+  String? prefixText,
+  String? suffixText,
+  Widget? prefixIcon,
+  Widget? suffixIcon,
+  bool isDense = true,
+  bool readOnly = false,
+}) {
+  return InputDecoration(
+    labelText: labelText,
+    labelStyle: typo.bodySmall.copyWith(color: palette.textSecondary),
+    hintText: hintText,
+    hintStyle: typo.bodySmall.copyWith(
+      color: palette.textSecondary.withValues(alpha: 0.65),
+    ),
+    prefixText: prefixText,
+    prefixStyle: typo.bodyMedium.copyWith(
+      color: palette.textSecondary,
+      fontFamily: 'Monospace',
+    ),
+    suffixText: suffixText,
+    suffixStyle: typo.bodySmall.copyWith(color: palette.textSecondary),
+    prefixIcon: prefixIcon,
+    suffixIcon: suffixIcon,
+    isDense: isDense,
+    filled: true,
+    fillColor: readOnly
+        ? palette.background.withValues(alpha: 0.45)
+        : palette.background,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: BorderSide(color: palette.border),
+    ),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: BorderSide(color: palette.border),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: BorderSide(color: palette.primary, width: 1.4),
+    ),
+  );
+}
+
+/// 🔍 全詳細画面・設定画面共通 キーワード検索バー（クリアボタン標準装備）
+class SohoSearchField extends StatelessWidget {
+  final AppThemePalette palette;
+  final SohoTypography typo;
+  final TextEditingController controller;
+  final String hintText;
+  final ValueChanged<String>? onChanged;
+  final VoidCallback? onClear;
+
+  const SohoSearchField({
+    super.key,
+    required this.palette,
+    required this.typo,
+    required this.controller,
+    this.hintText = 'キーワードで検索...',
+    this.onChanged,
+    this.onClear,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: controller,
+      builder: (context, value, _) {
+        return TextField(
+          controller: controller,
+          style: typo.bodyMedium,
+          onChanged: onChanged,
+          decoration: sohoInputDecoration(
+            palette,
+            typo,
+            hintText: hintText,
+            prefixIcon: Icon(
+              Icons.search_rounded,
+              size: 18,
+              color: palette.textSecondary,
+            ),
+            suffixIcon: value.text.isNotEmpty
+                ? IconButton(
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 16,
+                      color: palette.textSecondary,
+                    ),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    onPressed: () {
+                      controller.clear();
+                      onChanged?.call('');
+                      onClear?.call();
+                    },
+                  )
+                : null,
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 📑 全編集シート共通 モーダルヘッダー（タイトル ＋ 補助アクション ＋ 閉じるボタン）
+class SohoSheetHeader extends StatelessWidget {
+  final AppThemePalette palette;
+  final SohoTypography typo;
+  final String title;
+  final List<Widget> actions;
+  final VoidCallback? onClose;
+  final bool showDivider;
+
+  const SohoSheetHeader({
+    super.key,
+    required this.palette,
+    required this.typo,
+    required this.title,
+    this.actions = const [],
+    this.onClose,
+    this.showDivider = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: typo.titleMedium.copyWith(
+                  fontWeight: FontWeight.bold,
+                  fontFamily: 'Monospace',
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ...actions,
+                IconButton(
+                  icon: Icon(Icons.close_rounded, color: palette.textSecondary),
+                  onPressed: onClose ?? () => Navigator.pop(context),
+                ),
+              ],
+            ),
+          ],
+        ),
+        if (showDivider) Divider(color: palette.border),
+      ],
+    );
+  }
+}

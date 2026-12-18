@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../settings/settings_provider.dart';
 import 'attendance_model.dart';
 import 'attendance_provider.dart';
@@ -34,15 +35,8 @@ class _BatchScheduleDialogState
 
   @override
   Widget build(BuildContext context) {
-    final settingsState = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: settingsState) = ref.watchSohoTheme(
       context,
-      settingsState.themeMode,
-      colorTheme: settingsState.colorTheme,
-    );
-    final typo = SohoTypography(
-      palette: palette,
-      scale: settingsState.fontScale,
     );
 
     final map = ref.watch(attendanceProvider);

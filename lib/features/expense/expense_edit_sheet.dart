@@ -15,6 +15,7 @@ import 'package:intl/intl.dart';
 import '../../core/models/base_record.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/vault/local_device_settings_storage.dart';
@@ -474,18 +475,11 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
         }
       });
     }
-    final settingsState = ref.watch(settingsProvider);
-    final isCorporate = settingsState.businessMode == BusinessMode.corporate;
-    final expenseSettings = ref.watch(expenseSettingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      settingsState.themeMode,
-      colorTheme: settingsState.colorTheme,
     );
-    final typo = SohoTypography(
-      palette: palette,
-      scale: settingsState.fontScale,
-    );
+    final isCorporate = appSettings.businessMode == BusinessMode.corporate;
+    final expenseSettings = ref.watch(expenseSettingsProvider);
     final isValidInvoice = validateInvoiceNumber(invoiceController.text);
     final isEditing = widget.initialRecord != null;
     final isDraftRecord =
@@ -598,8 +592,8 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
                                   widget.initialRecord!)
                             : ExpenseRecord(
                                 id: 'temp-preview',
-                                tenantId: settingsState.tenantId,
-                                userId: settingsState.userId,
+                                tenantId: appSettings.tenantId,
+                                userId: appSettings.userId,
                                 date: selectedDate,
                                 title: '',
                                 amount: 0,

@@ -12,6 +12,7 @@ import '../../core/constants/module_type.dart';
 import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../core/widgets/soho_common_widgets.dart' show SohoLockBanner;
@@ -90,12 +91,7 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     final settings = ref.watch(attendanceSettingsProvider);
     final appSettings = ref.watch(settingsProvider);
     final accSettings = ref.watch(accountingSettingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
+    final (:palette, :typo, settings: _) = ref.watchSohoTheme(context);
     final isTwoPane = ResponsiveHelper.isTwoPane(context);
 
     final year = _selectedMonth.year;

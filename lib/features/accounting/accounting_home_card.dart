@@ -4,9 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/cockpit_module_card.dart';
-import '../settings/settings_provider.dart';
 import 'accounting_detail_page.dart';
 import 'accounting_provider.dart';
 import 'accounting_passbook_page.dart';
@@ -17,13 +17,7 @@ class AccountingHomeCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
+    final (:palette, :typo, settings: _) = ref.watchSohoTheme(context);
 
     final statements = ref.watch(fiscalYearFinancialStatementsProvider);
     final isTaxExcluded = ref.watch(effectiveIsTaxExcludedProvider);

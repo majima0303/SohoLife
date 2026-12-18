@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../core/models/base_record.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/widgets/cockpit_module_card.dart';
 import '../settings/settings_provider.dart';
 import 'expense_detail_page.dart';
@@ -21,25 +22,17 @@ class ExpenseHomeCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final expenseMap = ref.watch(expenseProvider);
-    final settingsState = ref.watch(settingsProvider);
-    final effectiveUserId = ref.watch(effectiveTargetUserIdProvider);
-    final isCorporate = settingsState.businessMode == BusinessMode.corporate;
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      settingsState.themeMode,
-      colorTheme: settingsState.colorTheme,
     );
-    final typo = SohoTypography(
-      palette: palette,
-      scale: settingsState.fontScale,
-    );
-
+    final effectiveUserId = ref.watch(effectiveTargetUserIdProvider);
+    final isCorporate = appSettings.businessMode == BusinessMode.corporate;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref
           .read(expenseSettingsProvider.notifier)
           .rollInFixedCosts(
             isCorporateMode: isCorporate,
-            currentUserId: settingsState.userId,
+            currentUserId: appSettings.userId,
           );
     });
 

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/vault/receipt_storage_repository.dart';
 import '../settings/settings_provider.dart';
 import 'expense_model.dart';
@@ -120,14 +121,9 @@ class _ReceiptStoragePreviewBoxState
 
   @override
   Widget build(BuildContext context) {
-    final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
-
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(

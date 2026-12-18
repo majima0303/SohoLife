@@ -8,6 +8,7 @@ import 'package:printing/printing.dart';
 import '../../features/settings/settings_provider.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 
 /// 📄 SOHO LIFE 全帳票共通 PDF プレビュー＆印刷・共有画面（A4固定）
 class SohoDocumentPreviewPage extends ConsumerWidget {
@@ -24,13 +25,7 @@ class SohoDocumentPreviewPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
+    final (:palette, :typo, settings: settings) = ref.watchSohoTheme(context);
 
     return Scaffold(
       backgroundColor: palette.background,

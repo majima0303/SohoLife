@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
 import '../settings/settings_provider.dart';
 import 'attendance_model.dart';
@@ -48,15 +49,7 @@ class _AttendanceSettingsSectionState
     final settings = ref.watch(attendanceSettingsProvider);
     final notifier = ref.read(attendanceSettingsProvider.notifier);
     final settingsState = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      settingsState.themeMode,
-      colorTheme: settingsState.colorTheme,
-    );
-    final typo = SohoTypography(
-      palette: palette,
-      scale: settingsState.fontScale,
-    );
+    final (:palette, :typo, settings: _) = ref.watchSohoTheme(context);
     final labelStyle = typo.bodySmall.copyWith(
       fontFamily: 'Monospace',
       fontWeight: FontWeight.w600,

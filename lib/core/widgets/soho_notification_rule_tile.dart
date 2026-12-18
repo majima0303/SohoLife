@@ -10,6 +10,7 @@ import '../constants/module_type.dart';
 import '../services/notification_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 
 /// 🔔 共通・OSローカル通知ルール設定タイル (SohoNotificationRuleTile)
 /// - 必須モジュールがすべてONの場合のみスイッチ・営業日数の操作を許可する
@@ -21,15 +22,8 @@ class SohoNotificationRuleTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
-
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
     final rule = settings.getNotificationRule(descriptor.ruleId);
     final isModuleActive = descriptor.areRequiredModulesEnabled(
       settings.activeModules,

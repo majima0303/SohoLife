@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/cockpit_module_card.dart';
 import '../settings/settings_provider.dart';
@@ -17,13 +18,7 @@ class SalesHomeCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
+    final (:palette, :typo, settings: settings) = ref.watchSohoTheme(context);
 
     final currentMonthRecords = ref.watch(currentMonthSalesProvider);
     final totalConfirmedSales = ref.watch(

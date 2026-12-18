@@ -600,6 +600,7 @@ import 'package:printing/printing.dart';
 import '../../features/settings/settings_provider.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 
 /// 📄 SOHO LIFE 全帳票共通 PDF プレビュー＆印刷・共有画面（A4固定）
 class SohoDocumentPreviewPage extends ConsumerWidget {
@@ -616,13 +617,7 @@ class SohoDocumentPreviewPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
+    final (:palette, :typo, settings: settings) = ref.watchSohoTheme(context);
 
     return Scaffold(
       backgroundColor: palette.background,
@@ -1560,6 +1555,69 @@ class SohoTypography {
     fontWeight: FontWeight.w700,
     height: 1.1,
   );
+}
+
+
+================================================================================
+FILE: lib\core\theme\soho_theme_extension.dart
+================================================================================
+// ==========================================
+// FILE: lib/core/theme/soho_theme_extension.dart
+// ==========================================
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../features/settings/settings_provider.dart';
+import 'app_colors.dart';
+import 'app_typography.dart';
+
+/// 🎨 解決済みテーマ・タイポグラフィ・設定の統合レコード型
+typedef SohoResolvedTheme = ({
+  AppSettings settings,
+  AppThemePalette palette,
+  SohoTypography typo,
+});
+
+/// 🧩 WidgetRef 拡張：ConsumerWidget / ConsumerState 内でテーマを1行で解決
+extension SohoThemeRefExtension on WidgetRef {
+  /// build() 内で監視 (watch) しながら解決
+  SohoResolvedTheme watchSohoTheme(BuildContext context) {
+    final settings = watch(settingsProvider);
+    final palette = AppThemePalette.of(
+      context,
+      settings.themeMode,
+      colorTheme: settings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
+    return (settings: settings, palette: palette, typo: typo);
+  }
+
+  /// イベントハンドラ内で現在値 (read) を1行で解決
+  SohoResolvedTheme readSohoTheme(BuildContext context) {
+    final settings = read(settingsProvider);
+    final palette = AppThemePalette.of(
+      context,
+      settings.themeMode,
+      colorTheme: settings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
+    return (settings: settings, palette: palette, typo: typo);
+  }
+}
+
+/// 🧩 BuildContext 拡張：WidgetRef が無いトップレベル関数・ダイアログ用
+extension SohoThemeContextExtension on BuildContext {
+  SohoResolvedTheme readSohoThemeFromContext() {
+    final container = ProviderScope.containerOf(this, listen: false);
+    final settings = container.read(settingsProvider);
+    final palette = AppThemePalette.of(
+      this,
+      settings.themeMode,
+      colorTheme: settings.colorTheme,
+    );
+    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
+    return (settings: settings, palette: palette, typo: typo);
+  }
 }
 
 
@@ -3286,6 +3344,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/settings/settings_provider.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 
 /// 🛩️ SOHO LIFE 共通アコーディオン型コックピットモジュールカード UI
 class CockpitModuleCard extends ConsumerStatefulWidget {
@@ -3346,13 +3405,9 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
 
   @override
   Widget build(BuildContext context) {
-    final settings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
 
     // 2段階アラート配色（レベル2: 超過・危険＝critical / レベル1: 要対応＝warning）
     final Color alertAccentColor = widget.isCriticalAlert
@@ -4349,6 +4404,7 @@ import '../../features/settings/settings_provider.dart';
 import '../../features/settings/tenant_member_model.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 
 /// 👤 ホーム画面ヘッダー用：操作ユーザー切替ピル（Stage 2疑似マルチ専用）
 class SimulatedUserSwitcherPill extends ConsumerWidget {
@@ -4367,15 +4423,8 @@ class SimulatedUserSwitcherPill extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider);
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
     if (!settings.isMultiUserMode) return const SizedBox.shrink();
-
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
 
     final current = settings.currentMember;
     final members = settings.activeMembers;
@@ -4607,6 +4656,171 @@ class SohoSingleMonthBar extends ConsumerWidget {
   }
 }
 
+/// 📝 全画面・全シート共通 入力フォーム装飾ヘルパー
+InputDecoration sohoInputDecoration(
+  AppThemePalette palette,
+  SohoTypography typo, {
+  String? labelText,
+  String? hintText,
+  String? prefixText,
+  String? suffixText,
+  Widget? prefixIcon,
+  Widget? suffixIcon,
+  bool isDense = true,
+  bool readOnly = false,
+}) {
+  return InputDecoration(
+    labelText: labelText,
+    labelStyle: typo.bodySmall.copyWith(color: palette.textSecondary),
+    hintText: hintText,
+    hintStyle: typo.bodySmall.copyWith(
+      color: palette.textSecondary.withValues(alpha: 0.65),
+    ),
+    prefixText: prefixText,
+    prefixStyle: typo.bodyMedium.copyWith(
+      color: palette.textSecondary,
+      fontFamily: 'Monospace',
+    ),
+    suffixText: suffixText,
+    suffixStyle: typo.bodySmall.copyWith(color: palette.textSecondary),
+    prefixIcon: prefixIcon,
+    suffixIcon: suffixIcon,
+    isDense: isDense,
+    filled: true,
+    fillColor: readOnly
+        ? palette.background.withValues(alpha: 0.45)
+        : palette.background,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: BorderSide(color: palette.border),
+    ),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: BorderSide(color: palette.border),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: BorderSide(color: palette.primary, width: 1.4),
+    ),
+  );
+}
+
+/// 🔍 全詳細画面・設定画面共通 キーワード検索バー（クリアボタン標準装備）
+class SohoSearchField extends StatelessWidget {
+  final AppThemePalette palette;
+  final SohoTypography typo;
+  final TextEditingController controller;
+  final String hintText;
+  final ValueChanged<String>? onChanged;
+  final VoidCallback? onClear;
+
+  const SohoSearchField({
+    super.key,
+    required this.palette,
+    required this.typo,
+    required this.controller,
+    this.hintText = 'キーワードで検索...',
+    this.onChanged,
+    this.onClear,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: controller,
+      builder: (context, value, _) {
+        return TextField(
+          controller: controller,
+          style: typo.bodyMedium,
+          onChanged: onChanged,
+          decoration: sohoInputDecoration(
+            palette,
+            typo,
+            hintText: hintText,
+            prefixIcon: Icon(
+              Icons.search_rounded,
+              size: 18,
+              color: palette.textSecondary,
+            ),
+            suffixIcon: value.text.isNotEmpty
+                ? IconButton(
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 16,
+                      color: palette.textSecondary,
+                    ),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    onPressed: () {
+                      controller.clear();
+                      onChanged?.call('');
+                      onClear?.call();
+                    },
+                  )
+                : null,
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 📑 全編集シート共通 モーダルヘッダー（タイトル ＋ 補助アクション ＋ 閉じるボタン）
+class SohoSheetHeader extends StatelessWidget {
+  final AppThemePalette palette;
+  final SohoTypography typo;
+  final String title;
+  final List<Widget> actions;
+  final VoidCallback? onClose;
+  final bool showDivider;
+
+  const SohoSheetHeader({
+    super.key,
+    required this.palette,
+    required this.typo,
+    required this.title,
+    this.actions = const [],
+    this.onClose,
+    this.showDivider = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: typo.titleMedium.copyWith(
+                  fontWeight: FontWeight.bold,
+                  fontFamily: 'Monospace',
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ...actions,
+                IconButton(
+                  icon: Icon(Icons.close_rounded, color: palette.textSecondary),
+                  onPressed: onClose ?? () => Navigator.pop(context),
+                ),
+              ],
+            ),
+          ],
+        ),
+        if (showDivider) Divider(color: palette.border),
+      ],
+    );
+  }
+}
+
 
 ================================================================================
 FILE: lib\core\widgets\soho_confirm_delete_dialog.dart
@@ -4758,6 +4972,7 @@ import '../../features/settings/settings_provider.dart';
 import '../constants/module_type.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 
 /// 🧭 全モジュール共通・すりガラス AppBar (SohoGlassAppBar)
 class SohoGlassAppBar extends ConsumerWidget implements PreferredSizeWidget {
@@ -4777,13 +4992,7 @@ class SohoGlassAppBar extends ConsumerWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
 
     return ClipRRect(
       child: BackdropFilter(
@@ -4837,6 +5046,7 @@ import '../constants/module_type.dart';
 import '../services/notification_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 
 /// 🔔 共通・OSローカル通知ルール設定タイル (SohoNotificationRuleTile)
 /// - 必須モジュールがすべてONの場合のみスイッチ・営業日数の操作を許可する
@@ -4848,15 +5058,8 @@ class SohoNotificationRuleTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
-
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
     final rule = settings.getNotificationRule(descriptor.ruleId);
     final isModuleActive = descriptor.areRequiredModulesEnabled(
       settings.activeModules,
@@ -5010,6 +5213,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/settings/settings_provider.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../utils/currency_formatter.dart';
 import '../utils/responsive_helper.dart';
 
@@ -5261,13 +5465,7 @@ class SohoStatusBadge extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
     final bgAlpha = isOutlined ? 0.06 : (palette.isLight ? 0.14 : 0.24);
     final borderAlpha = palette.isLight ? 0.50 : 0.70;
 
@@ -5318,13 +5516,7 @@ class SohoTagBadge extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
     final bgAlpha = palette.isLight ? 0.12 : 0.22;
     final borderAlpha = palette.isLight ? 0.45 : 0.65;
 
@@ -6432,6 +6624,7 @@ import '../../core/constants/module_type.dart';
 import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
@@ -6518,13 +6711,11 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
 
   @override
   Widget build(BuildContext context) {
-    final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
+
+    // final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final fiscalYear = ref.watch(selectedAccountingFiscalYearProvider);
     final fiscalEndMonth = appSettings.effectiveFiscalEndMonth;
     final accSettings = ref.watch(accountingSettingsProvider);
@@ -8037,6 +8228,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
@@ -8206,13 +8398,9 @@ class _ManualJournalSheetState extends ConsumerState<AccountingEditSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final isEdit = widget.editEntry != null;
 
     return ClipRRect(
@@ -8544,9 +8732,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/cockpit_module_card.dart';
-import '../settings/settings_provider.dart';
 import 'accounting_detail_page.dart';
 import 'accounting_provider.dart';
 import 'accounting_passbook_page.dart';
@@ -8557,13 +8745,7 @@ class AccountingHomeCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
+    final (:palette, :typo, settings: _) = ref.watchSohoTheme(context);
 
     final statements = ref.watch(fiscalYearFinancialStatementsProvider);
     final isTaxExcluded = ref.watch(effectiveIsTaxExcludedProvider);
@@ -9462,6 +9644,7 @@ import 'package:intl/intl.dart';
 import '../../core/constants/module_type.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
 import '../../core/widgets/soho_glass_app_bar.dart';
@@ -9518,13 +9701,10 @@ class _AnnualLedgerSheetState extends ConsumerState<AccountingPassbookPage> {
 
   @override
   Widget build(BuildContext context) {
-    final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
+
     final fiscalYear = ref.watch(selectedAccountingFiscalYearProvider);
     final fiscalEndMonth = appSettings.effectiveFiscalEndMonth;
     final passbookRows = ref.watch(fiscalYearPassbookRowsProvider);
@@ -10674,6 +10854,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
 import '../settings/settings_provider.dart';
@@ -10764,13 +10945,7 @@ class _AccountingSettingsSectionState
 
   @override
   Widget build(BuildContext context) {
-    final settings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
+    final (:palette, :typo, settings: settings) = ref.watchSohoTheme(context);
     final invoiceNumber = settings.invoiceNumber;
     final fiscalEndMonth = settings.effectiveFiscalEndMonth;
     final isAdmin = settings.userRole == UserRole.admin;
@@ -12722,6 +12897,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../settings/settings_provider.dart';
 import 'attendance_model.dart';
 import 'attendance_provider.dart';
@@ -12749,15 +12925,8 @@ class _BatchScheduleDialogState
 
   @override
   Widget build(BuildContext context) {
-    final settingsState = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: settingsState) = ref.watchSohoTheme(
       context,
-      settingsState.themeMode,
-      colorTheme: settingsState.colorTheme,
-    );
-    final typo = SohoTypography(
-      palette: palette,
-      scale: settingsState.fontScale,
     );
 
     final map = ref.watch(attendanceProvider);
@@ -13181,6 +13350,7 @@ import '../../core/constants/module_type.dart';
 import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../core/widgets/soho_common_widgets.dart' show SohoLockBanner;
@@ -13259,12 +13429,7 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     final settings = ref.watch(attendanceSettingsProvider);
     final appSettings = ref.watch(settingsProvider);
     final accSettings = ref.watch(accountingSettingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
+    final (:palette, :typo, settings: _) = ref.watchSohoTheme(context);
     final isTwoPane = ResponsiveHelper.isTwoPane(context);
 
     final year = _selectedMonth.year;
@@ -14688,6 +14853,7 @@ import 'package:intl/intl.dart';
 import '../../core/constants/module_type.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/widgets/soho_common_widgets.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
@@ -14826,14 +14992,10 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceEditSheet> {
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(attendanceSettingsProvider);
-    final appSettings = ref.watch(settingsProvider);
     final accSettings = ref.watch(accountingSettingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final isSalesEnabled = appSettings.isModuleEnabled(ModuleType.sales);
     final salesRecords = isSalesEnabled
         ? ref.watch(salesRecordListProvider)
@@ -15791,6 +15953,8 @@ import 'package:intl/intl.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/widgets/cockpit_module_card.dart';
 import '../settings/settings_provider.dart';
 import 'attendance_detail_page.dart';
@@ -15807,13 +15971,9 @@ class AttendanceHomeCard extends ConsumerWidget {
     final attendanceMap = ref.watch(attendanceProvider);
     final settings = ref.watch(attendanceSettingsProvider);
     final notifier = ref.read(attendanceProvider.notifier);
-    final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
 
     // 現在操作中ユーザーID（マルチユーザー複合キー用）
     final activeUserId = appSettings.activeMemberId.isNotEmpty
@@ -17458,6 +17618,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
 import '../settings/settings_provider.dart';
 import 'attendance_model.dart';
@@ -17502,15 +17663,7 @@ class _AttendanceSettingsSectionState
     final settings = ref.watch(attendanceSettingsProvider);
     final notifier = ref.read(attendanceSettingsProvider.notifier);
     final settingsState = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      settingsState.themeMode,
-      colorTheme: settingsState.colorTheme,
-    );
-    final typo = SohoTypography(
-      palette: palette,
-      scale: settingsState.fontScale,
-    );
+    final (:palette, :typo, settings: _) = ref.watchSohoTheme(context);
     final labelStyle = typo.bodySmall.copyWith(
       fontFamily: 'Monospace',
       fontWeight: FontWeight.w600,
@@ -18556,6 +18709,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/vault/local_device_settings_storage.dart';
 import '../settings/settings_provider.dart';
 import 'expense_model.dart';
@@ -18579,18 +18733,9 @@ class _ReceiptBatchImportSheetState
   bool get _isMobilePlatform =>
       !kIsWeb && (Platform.isIOS || Platform.isAndroid);
 
-  AppThemePalette _resolvePalette(BuildContext context) {
-    final appSettings = ref.read(settingsProvider);
-    return AppThemePalette.of(
-      context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
-    );
-  }
-
   /// 1. ファイルピッカーで画像・PDFを複数選択（全OS共通）
   Future<void> _pickFiles() async {
-    final palette = _resolvePalette(context);
+    final (:palette, typo: _, settings: _) = ref.readSohoTheme(context);
     try {
       final result = await FilePicker.platform.pickFiles(
         allowMultiple: true,
@@ -18634,7 +18779,7 @@ class _ReceiptBatchImportSheetState
 
   /// 2. 写真ライブラリから画像を複数選択（iOS / Android）
   Future<void> _pickFromGallery() async {
-    final palette = _resolvePalette(context);
+    final (:palette, typo: _, settings: _) = ref.readSohoTheme(context);
     try {
       final images = await _imagePicker.pickMultiImage(imageQuality: 85);
       if (images.isEmpty) return;
@@ -18670,13 +18815,7 @@ class _ReceiptBatchImportSheetState
 
   /// 3. カメラ連続シャッター撮影（iOS / Android）
   Future<void> _captureFromCameraLoop() async {
-    final appSettings = ref.read(settingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
+    final (:palette, :typo, settings: _) = ref.readSohoTheme(context);
     bool keepCapturing = true;
 
     while (keepCapturing && mounted) {
@@ -18756,7 +18895,7 @@ class _ReceiptBatchImportSheetState
   /// 一括仮登録 ＆ バックグラウンドOCR解析開始
   Future<void> _submitBatch() async {
     if (_pendingFiles.isEmpty || _isSubmitting) return;
-    final palette = _resolvePalette(context);
+    final (:palette, typo: _, settings: _) = ref.readSohoTheme(context);
     setState(() => _isSubmitting = true);
     final messenger = ScaffoldMessenger.of(context);
 
@@ -18794,13 +18933,9 @@ class _ReceiptBatchImportSheetState
 
   @override
   Widget build(BuildContext context) {
-    final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final hasApiKey = ref.watch(geminiApiKeyProvider).trim().isNotEmpty;
 
     return ClipRRect(
@@ -19165,6 +19300,7 @@ import '../../core/constants/module_type.dart';
 import '../../core/models/base_record.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/responsive_helper.dart';
@@ -19264,14 +19400,10 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
   Widget build(BuildContext context) {
     final expensesMap = ref.watch(expenseProvider);
     final expenseSettings = ref.watch(expenseSettingsProvider);
-    final appSettings = ref.watch(settingsProvider);
     final accSettings = ref.watch(accountingSettingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final fiscalEndMonth = appSettings.effectiveFiscalEndMonth;
     final isTwoPane = ResponsiveHelper.isTwoPane(context);
 
@@ -20429,6 +20561,7 @@ import 'package:intl/intl.dart';
 import '../../core/models/base_record.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/vault/local_device_settings_storage.dart';
@@ -20888,18 +21021,11 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
         }
       });
     }
-    final settingsState = ref.watch(settingsProvider);
-    final isCorporate = settingsState.businessMode == BusinessMode.corporate;
-    final expenseSettings = ref.watch(expenseSettingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      settingsState.themeMode,
-      colorTheme: settingsState.colorTheme,
     );
-    final typo = SohoTypography(
-      palette: palette,
-      scale: settingsState.fontScale,
-    );
+    final isCorporate = appSettings.businessMode == BusinessMode.corporate;
+    final expenseSettings = ref.watch(expenseSettingsProvider);
     final isValidInvoice = validateInvoiceNumber(invoiceController.text);
     final isEditing = widget.initialRecord != null;
     final isDraftRecord =
@@ -21012,8 +21138,8 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
                                   widget.initialRecord!)
                             : ExpenseRecord(
                                 id: 'temp-preview',
-                                tenantId: settingsState.tenantId,
-                                userId: settingsState.userId,
+                                tenantId: appSettings.tenantId,
+                                userId: appSettings.userId,
                                 date: selectedDate,
                                 title: '',
                                 amount: 0,
@@ -22138,6 +22264,7 @@ import 'package:intl/intl.dart';
 import '../../core/models/base_record.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/widgets/cockpit_module_card.dart';
 import '../settings/settings_provider.dart';
 import 'expense_detail_page.dart';
@@ -22153,25 +22280,17 @@ class ExpenseHomeCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final expenseMap = ref.watch(expenseProvider);
-    final settingsState = ref.watch(settingsProvider);
-    final effectiveUserId = ref.watch(effectiveTargetUserIdProvider);
-    final isCorporate = settingsState.businessMode == BusinessMode.corporate;
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      settingsState.themeMode,
-      colorTheme: settingsState.colorTheme,
     );
-    final typo = SohoTypography(
-      palette: palette,
-      scale: settingsState.fontScale,
-    );
-
+    final effectiveUserId = ref.watch(effectiveTargetUserIdProvider);
+    final isCorporate = appSettings.businessMode == BusinessMode.corporate;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref
           .read(expenseSettingsProvider.notifier)
           .rollInFixedCosts(
             isCorporateMode: isCorporate,
-            currentUserId: settingsState.userId,
+            currentUserId: appSettings.userId,
           );
     });
 
@@ -24744,6 +24863,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/vault/receipt_storage_repository.dart';
 import '../settings/settings_provider.dart';
 import 'expense_model.dart';
@@ -24858,14 +24978,9 @@ class _ReceiptStoragePreviewBoxState
 
   @override
   Widget build(BuildContext context) {
-    final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
-
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
@@ -25275,6 +25390,7 @@ import 'package:http/http.dart' as http;
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/vault/local_device_settings_storage.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
@@ -25350,14 +25466,10 @@ class _ExpenseSettingsSectionState
     final fixedCostsMap = ref.watch(fixedCostsProvider);
     final fixedCostsNotifier = ref.read(fixedCostsProvider.notifier);
     final expensesMap = ref.watch(expenseProvider);
-    final appSettings = ref.watch(settingsProvider);
-    final isCorporate = appSettings.businessMode == BusinessMode.corporate;
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
+    final isCorporate = appSettings.businessMode == BusinessMode.corporate;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -26301,6 +26413,7 @@ import '../../core/module/module_registry_provider.dart';
 import '../../core/module/soho_module.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../core/vault/cloud_sync_status_provider.dart';
@@ -26519,14 +26632,8 @@ class _HomePageState extends ConsumerState<HomePage> {
   // ==========================================
   @override
   Widget build(BuildContext context) {
-    final settings = ref.watch(settingsProvider);
     final registry = ref.watch(moduleRegistryProvider);
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
     final isCorporate = settings.businessMode == BusinessMode.corporate;
     final isCompact = ResponsiveHelper.isCompact(context);
     final deployment = ref.watch(deploymentStateProvider);
@@ -26832,13 +26939,9 @@ class _CloudSyncUnsavedBadge extends ConsumerWidget {
     final hasUnsynced = ref.watch(hasUnsyncedCloudChangesProvider);
     if (!hasUnsynced) return const SizedBox.shrink();
 
-    final settings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
 
     return Container(
       margin: const EdgeInsets.only(right: 4),
@@ -27526,6 +27629,7 @@ import '../../core/models/base_record.dart';
 import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/responsive_helper.dart';
@@ -28092,15 +28196,10 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
   Widget build(BuildContext context) {
     final payrollState = ref.watch(payrollProvider);
     final notifier = ref.read(payrollProvider.notifier);
-    final appSettings = ref.watch(settingsProvider);
     final accSettings = ref.watch(accountingSettingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
-
     final int effectiveFiscalEnd =
         widget.fiscalEndMonth ?? appSettings.effectiveFiscalEndMonth;
     final int currentFiscalYear = initializedFiscalYear
@@ -29163,6 +29262,7 @@ import '../../core/models/base_record.dart';
 import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/responsive_helper.dart';
@@ -29516,14 +29616,10 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
   Widget build(BuildContext context) {
     final payrollState = ref.watch(payrollProvider);
     final notifier = ref.read(payrollProvider.notifier);
-    final appSettings = ref.watch(settingsProvider);
     final accSettings = ref.watch(accountingSettingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final recordIndex = payrollState.records.indexWhere(
       (r) => r.id == widget.recordId && !r.isDeleted,
     );
@@ -30542,6 +30638,7 @@ import '../../core/constants/module_type.dart';
 import '../../core/models/base_record.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/cockpit_module_card.dart';
 import '../../core/widgets/soho_responsive_widgets.dart' hide SohoStatusBadge;
@@ -30559,18 +30656,14 @@ class PayrollHomeCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final appSettings = ref.watch(settingsProvider);
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
+      context,
+    );
     if (appSettings.businessMode != BusinessMode.corporate) {
       return const SizedBox.shrink();
     }
 
     final payrollState = ref.watch(payrollProvider);
-    final palette = AppThemePalette.of(
-      context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final now = DateTime.now();
     final currentMonthKey =
         '${now.year}-${now.month.toString().padLeft(2, '0')}';
@@ -32655,6 +32748,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models/base_record.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
 import '../../core/widgets/soho_common_widgets.dart';
@@ -32786,7 +32880,9 @@ class _PayrollSettingsSectionState
 
   @override
   Widget build(BuildContext context) {
-    final appSettings = ref.watch(settingsProvider);
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
+      context,
+    );
     if (appSettings.businessMode != BusinessMode.corporate) {
       return const SizedBox.shrink();
     }
@@ -32794,12 +32890,6 @@ class _PayrollSettingsSectionState
     final payrollState = ref.watch(payrollProvider);
     final payrollNotifier = ref.read(payrollProvider.notifier);
     final settingsNotifier = ref.read(settingsProvider.notifier);
-    final palette = AppThemePalette.of(
-      context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
 
     if (payrollState.isLoading) {
       return Center(child: CircularProgressIndicator(color: palette.primary));
@@ -34311,6 +34401,7 @@ import '../../core/constants/module_type.dart';
 import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/record_helper.dart';
@@ -34394,14 +34485,10 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
   // ==========================================
   @override
   Widget build(BuildContext context) {
-    final appSettings = ref.watch(settingsProvider);
     final accSettings = ref.watch(accountingSettingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final fiscalYear = ref.watch(selectedSalesFiscalYearProvider);
     final fiscalEndMonth = ref.watch(effectiveFiscalEndMonthProvider);
     final monthRange = ref.watch(selectedSalesMonthRangeProvider);
@@ -36091,6 +36178,7 @@ import 'package:intl/intl.dart';
 import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/record_helper.dart';
@@ -36286,13 +36374,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesEditSheet> {
   /// ⚠️ 請求済（billed）明細を訂正保存する際の確認ダイアログ（第2版作成）
   Future<({bool confirmed, String reason})?>
   _showRevisionConfirmDialog() async {
-    final appSettings = ref.read(settingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
+    final (:palette, :typo, settings: appSettings) = ref.readSohoTheme(context);
     final nextVersion = (_currentEditRecord?.auditLogs.length ?? 0) + 2;
     final reasonController = TextEditingController();
 
@@ -36376,12 +36458,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesEditSheet> {
 
   /// 現在のフォーム入力値から SalesRecord を組み立てて保存する共通処理
   Future<SalesRecord?> _persistCurrentForm() async {
-    final appSettings = ref.read(settingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
-    );
+    final (:palette, :typo, settings: appSettings) = ref.readSohoTheme(context);
     if (!(_formKey.currentState?.validate() ?? false)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -36638,13 +36715,9 @@ class _SalesQuickSheetState extends ConsumerState<SalesEditSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final settings = ref.watch(salesSettingsProvider);
 
     final isExistingEdit = _currentEditRecord != null && !_isNewFromEstimate;
@@ -37697,6 +37770,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/cockpit_module_card.dart';
 import '../settings/settings_provider.dart';
@@ -37711,13 +37785,7 @@ class SalesHomeCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
+    final (:palette, :typo, settings: settings) = ref.watchSohoTheme(context);
 
     final currentMonthRecords = ref.watch(currentMonthSalesProvider);
     final totalConfirmedSales = ref.watch(
@@ -38973,7 +39041,7 @@ import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import 'sales_model.dart';
 import 'sales_repository.dart';
-import 'services/sales_pdf_generator.dart';
+import 'services/sales_pdf_service.dart';
 
 /// 選択中の対象月 Provider（ホームカード月次集計用）
 final selectedSalesMonthProvider = StateProvider<DateTime>((ref) {
@@ -39908,6 +39976,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
@@ -39980,11 +40049,8 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
   }
 
   void _savePrefixSettings() {
-    final settingsState = ref.read(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: settingsState) = ref.watchSohoTheme(
       context,
-      settingsState.themeMode,
-      colorTheme: settingsState.colorTheme,
     );
     final current = ref.read(salesSettingsProvider);
     final updated = current.copyWith(
@@ -40276,15 +40342,8 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
 
   @override
   Widget build(BuildContext context) {
-    final settingsState = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: settingsState) = ref.watchSohoTheme(
       context,
-      settingsState.themeMode,
-      colorTheme: settingsState.colorTheme,
-    );
-    final typo = SohoTypography(
-      palette: palette,
-      scale: settingsState.fontScale,
     );
     final salesSettings = ref.watch(salesSettingsProvider);
 
@@ -41414,6 +41473,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
 import 'settings_provider.dart';
 
@@ -41430,13 +41490,7 @@ class SettingsDetailSubPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
 
     return Scaffold(
       backgroundColor: palette.background,
@@ -41485,6 +41539,7 @@ import '../../core/constants/module_type.dart';
 import '../../core/module/module_registry_provider.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../core/vault/deployment_mode_provider.dart';
 import '../../core/vault/local_device_settings_storage.dart';
@@ -41544,17 +41599,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final settings = ref.watch(settingsProvider);
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
     final deviceConfig = ref.watch(localDeviceConfigProvider);
     final deployment = ref.watch(deploymentStateProvider);
     final notifier = ref.read(settingsProvider.notifier);
     final registry = ref.watch(moduleRegistryProvider);
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
     final isTwoPane = ResponsiveHelper.isTwoPane(context);
     final isSoleProprietor =
         settings.businessMode == BusinessMode.soleProprietor;
@@ -44212,6 +44261,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/soho_theme_extension.dart';
 import '../settings_provider.dart';
 import '../theme_catalog_preview_page.dart';
 
@@ -44248,14 +44298,8 @@ class AppearanceSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -44524,6 +44568,7 @@ import 'package:intl/intl.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/soho_theme_extension.dart';
 import '../../../core/vault/cloud_sync_status_provider.dart';
 import '../../../core/vault/deployment_mode_provider.dart';
 import '../../../core/vault/local_device_settings_storage.dart';
@@ -44558,15 +44603,6 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
     _refreshLocalLatestTimestamp();
   }
 
-  AppThemePalette _currentPalette() {
-    final settings = ref.read(settingsProvider);
-    return AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-  }
-
   Future<void> _refreshLocalLatestTimestamp() async {
     final notifier = ref.read(settingsProvider.notifier);
     final latest = await notifier.resolveLocalLatestUpdatedAt();
@@ -44582,7 +44618,7 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
 
   /// 統合JSONファイルの保存処理（sync / backup 共通）
   Future<void> _handleExportFile(SingleJsonFileType fileType) async {
-    final palette = _currentPalette();
+    final (:palette, typo: _, settings: _) = ref.readSohoTheme(context);
     if (_isBusy) return;
     setState(() => _isBusy = true);
     try {
@@ -44646,7 +44682,7 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
 
   /// 統合JSONファイルの読込・検証・リストア実行処理
   Future<void> _handleImportFile(SingleJsonFileType expectedType) async {
-    final palette = _currentPalette();
+    final (:palette, typo: _, settings: _) = ref.readSohoTheme(context);
     if (_isBusy) return;
     setState(() => _isBusy = true);
     try {
@@ -44786,16 +44822,10 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
 
   @override
   Widget build(BuildContext context) {
-    final settings = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
     final deviceConfig = ref.watch(localDeviceConfigProvider);
     final deployment = ref.watch(deploymentStateProvider);
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
     final isAdmin = deployment.effectiveRole == UserRole.admin;
 
     final effectiveLocalLatest = ref.watch(latestLocalDataTimestampProvider);
@@ -45244,6 +45274,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/soho_theme_extension.dart';
 import '../../../core/vault/deployment_mode_provider.dart';
 import '../../../core/vault/local_device_settings_storage.dart';
 import '../settings_provider.dart';
@@ -45254,13 +45285,7 @@ class DeploymentModeSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
     final deployment = ref.watch(deploymentStateProvider);
     final configNotifier = ref.read(localDeviceConfigProvider.notifier);
 
@@ -45458,6 +45483,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/soho_theme_extension.dart';
 import '../../../core/widgets/soho_responsive_widgets.dart';
 import '../settings_provider.dart';
 import '../tenant_member_model.dart';
@@ -45518,14 +45544,8 @@ class _GeneralTenantSectionState extends ConsumerState<GeneralTenantSection> {
 
   @override
   Widget build(BuildContext context) {
-    final settings = ref.watch(settingsProvider);
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
     final notifier = ref.read(settingsProvider.notifier);
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
 
     if (!_initialized) {
       _companyNameCtrl.text = settings.companyName;
@@ -45967,6 +45987,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/soho_theme_extension.dart';
 import '../../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../settings_provider.dart';
 
@@ -45982,17 +46003,8 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
   final ImagePicker _picker = ImagePicker();
   bool _isExpanded = true;
 
-  AppThemePalette _currentPalette() {
-    final settings = ref.read(settingsProvider);
-    return AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-  }
-
   Future<void> _pickAndSaveSealImage(SettingsNotifier notifier) async {
-    final palette = _currentPalette();
+    final (:palette, typo: _, settings: _) = ref.readSohoTheme(context);
     try {
       final XFile? picked = await _picker.pickImage(
         source: ImageSource.gallery,
@@ -46026,7 +46038,7 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
   }
 
   Future<void> _confirmAndRemoveSeal(SettingsNotifier notifier) async {
-    final palette = _currentPalette();
+    final (:palette, typo: _, settings: _) = ref.readSohoTheme(context);
     final confirmed = await SohoConfirmDeleteDialog.show(
       context,
       title: '自社印影の削除',
@@ -46082,15 +46094,8 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
 
   @override
   Widget build(BuildContext context) {
-    final s = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
-    final palette = AppThemePalette.of(
-      context,
-      s.themeMode,
-      colorTheme: s.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: s.fontScale);
-
+    final (:palette, :typo, settings: s) = ref.watchSohoTheme(context);
     final hasSeal = s.companySealId != null && s.companySealId!.isNotEmpty;
 
     final labelStyle = typo.caption.copyWith(
@@ -46379,6 +46384,7 @@ import '../../../core/constants/module_type.dart';
 import '../../../core/module/module_registry_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/soho_theme_extension.dart';
 import '../../../core/widgets/soho_notification_rule_tile.dart';
 import '../settings_provider.dart';
 
@@ -46399,14 +46405,8 @@ class _NotificationSettingsSectionState
 
   @override
   Widget build(BuildContext context) {
-    final settings = ref.watch(settingsProvider);
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
     final registry = ref.watch(moduleRegistryProvider);
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
 
     // 1. ModuleType定義順でDIレジストリから現在表示すべき通知ルールを収集
     final deployedDescriptors = <NotificationRuleDescriptor>[];
@@ -47131,6 +47131,7 @@ import 'package:intl/intl.dart';
 import '../../core/constants/module_type.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
@@ -47186,14 +47187,10 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
   @override
   Widget build(BuildContext context) {
     final fiscalYear = ref.watch(selectedTaxFiscalYearProvider);
-    final appSettings = ref.watch(settingsProvider);
-    final endMonth = appSettings.effectiveFiscalEndMonth;
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
+    final endMonth = appSettings.effectiveFiscalEndMonth;
     final records = ref.watch(currentYearTaxRecordsProvider);
     final accSettings = ref.watch(accountingSettingsProvider);
     final isYearClosed = accSettings.isFiscalYearClosed(fiscalYear);
@@ -48220,10 +48217,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
-import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
-import '../settings/settings_provider.dart';
 import 'tax_payment_model.dart';
 import 'tax_payment_provider.dart';
 
@@ -48232,13 +48227,8 @@ Future<void> showTaxPaymentEditSheet(
   BuildContext context,
   TaxPaymentRecord record,
 ) {
-  final container = ProviderScope.containerOf(context);
-  final settings = container.read(settingsProvider);
-  final palette = AppThemePalette.of(
-    context,
-    settings.themeMode,
-    colorTheme: settings.colorTheme,
-  );
+  // final container = ProviderScope.containerOf(context);
+  final (:palette, typo: _, :settings) = context.readSohoThemeFromContext();
 
   return showSohoAdaptiveSheet<void>(
     context: context,
@@ -48325,12 +48315,7 @@ class _TaxPaymentEditSheetState extends ConsumerState<TaxPaymentEditSheet> {
   }
 
   Future<void> _save() async {
-    final appSettings = ref.read(settingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
-    );
+    final (:palette, :typo, settings: _) = ref.readSohoTheme(context);
     final r = widget.record;
     final inputVal = _parsedInputAmount;
     final isFinal = r.paymentType == TaxPaymentType.finalReturn;
@@ -48366,13 +48351,9 @@ class _TaxPaymentEditSheetState extends ConsumerState<TaxPaymentEditSheet> {
     final r = widget.record;
     final nf = NumberFormat('#,###');
     final isFinal = r.paymentType == TaxPaymentType.finalReturn;
-    final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
 
     return SingleChildScrollView(
       padding: EdgeInsets.only(
@@ -48610,9 +48591,6 @@ class _TaxPaymentEditSheetState extends ConsumerState<TaxPaymentEditSheet> {
 ================================================================================
 FILE: lib\features\tax_payment\tax_payment_home_card.dart
 ================================================================================
-// ==========================================
-// FILE: lib/features/tax_payment/tax_payment_card.dart (1/2)
-// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -48620,6 +48598,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/widgets/cockpit_module_card.dart';
 import '../settings/settings_provider.dart';
@@ -48649,14 +48628,9 @@ class TaxPaymentHomeCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
-
     final pendingTask = ref.watch(taxPaymentPendingTaskProvider);
     final next = pendingTask.nextRecord;
     final hasAlert = pendingTask.hasTask && next != null;
@@ -49635,6 +49609,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
 import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
@@ -49655,13 +49630,9 @@ class _TaxPaymentSettingsSectionState
 
   @override
   Widget build(BuildContext context) {
-    final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final taxState = ref.watch(taxPaymentProvider);
     final settings = taxState.settings;
     final notifier = ref.read(taxPaymentProvider.notifier);
@@ -50474,6 +50445,7 @@ import '../../core/constants/module_type.dart';
 import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/responsive_helper.dart';
@@ -50604,14 +50576,10 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
     final yetState = ref.watch(yearEndTaxProvider);
     final notifier = ref.read(yearEndTaxProvider.notifier);
     final payrollState = ref.watch(payrollProvider);
-    final appSettings = ref.watch(settingsProvider);
-    final accSettings = ref.watch(accountingSettingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
+    final accSettings = ref.watch(accountingSettingsProvider);
 
     final bool canEditRole = appSettings.canApproveAndManagePayroll;
     final int selectedYear = yetState.selectedYear;
@@ -51776,6 +51744,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/vault/receipt_storage_repository.dart';
@@ -52034,13 +52003,9 @@ class _YearEndTaxEditSheetState extends ConsumerState<YearEndTaxEditSheet> {
   // ==========================================
   @override
   Widget build(BuildContext context) {
-    final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final notifier = ref.read(yearEndTaxProvider.notifier);
 
     return SohoGlassBottomSheet(
@@ -52633,6 +52598,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/cockpit_module_card.dart';
@@ -52650,17 +52616,12 @@ class YearEndTaxHomeCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final appSettings = ref.watch(settingsProvider);
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
+      context,
+    );
     if (appSettings.businessMode != BusinessMode.corporate) {
       return const SizedBox.shrink();
     }
-
-    final palette = AppThemePalette.of(
-      context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final state = ref.watch(yearEndTaxProvider);
     final payrollState = ref.watch(payrollProvider);
 
@@ -54225,6 +54186,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/widgets/soho_common_widgets.dart' hide SohoStatusBadge;
 import '../../core/widgets/soho_responsive_widgets.dart';
 import '../settings/settings_provider.dart';
@@ -54238,17 +54200,13 @@ class YearEndTaxSettingsSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final appSettings = ref.watch(settingsProvider);
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
+      context,
+    );
     if (appSettings.businessMode != BusinessMode.corporate) {
       return const SizedBox.shrink();
     }
 
-    final palette = AppThemePalette.of(
-      context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final yetState = ref.watch(yearEndTaxProvider);
     final activeRecord = yetState.activeRecord;
     final status = activeRecord?.workflowStatus ?? YearEndTaxStatus.draft;

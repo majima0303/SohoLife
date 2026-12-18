@@ -10,6 +10,7 @@ import '../../core/constants/module_type.dart';
 import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/record_helper.dart';
@@ -93,14 +94,10 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
   // ==========================================
   @override
   Widget build(BuildContext context) {
-    final appSettings = ref.watch(settingsProvider);
     final accSettings = ref.watch(accountingSettingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final fiscalYear = ref.watch(selectedSalesFiscalYearProvider);
     final fiscalEndMonth = ref.watch(effectiveFiscalEndMonthProvider);
     final monthRange = ref.watch(selectedSalesMonthRangeProvider);

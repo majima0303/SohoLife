@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/record_helper.dart';
@@ -203,13 +204,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesEditSheet> {
   /// ⚠️ 請求済（billed）明細を訂正保存する際の確認ダイアログ（第2版作成）
   Future<({bool confirmed, String reason})?>
   _showRevisionConfirmDialog() async {
-    final appSettings = ref.read(settingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
+    final (:palette, :typo, settings: appSettings) = ref.readSohoTheme(context);
     final nextVersion = (_currentEditRecord?.auditLogs.length ?? 0) + 2;
     final reasonController = TextEditingController();
 
@@ -293,12 +288,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesEditSheet> {
 
   /// 現在のフォーム入力値から SalesRecord を組み立てて保存する共通処理
   Future<SalesRecord?> _persistCurrentForm() async {
-    final appSettings = ref.read(settingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
-    );
+    final (:palette, :typo, settings: appSettings) = ref.readSohoTheme(context);
     if (!(_formKey.currentState?.validate() ?? false)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -555,13 +545,9 @@ class _SalesQuickSheetState extends ConsumerState<SalesEditSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final settings = ref.watch(salesSettingsProvider);
 
     final isExistingEdit = _currentEditRecord != null && !_isNewFromEstimate;

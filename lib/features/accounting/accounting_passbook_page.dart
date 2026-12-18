@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import '../../core/constants/module_type.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
 import '../../core/widgets/soho_glass_app_bar.dart';
@@ -64,13 +65,10 @@ class _AnnualLedgerSheetState extends ConsumerState<AccountingPassbookPage> {
 
   @override
   Widget build(BuildContext context) {
-    final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
+
     final fiscalYear = ref.watch(selectedAccountingFiscalYearProvider);
     final fiscalEndMonth = appSettings.effectiveFiscalEndMonth;
     final passbookRows = ref.watch(fiscalYearPassbookRowsProvider);

@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/soho_theme_extension.dart';
 import '../../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../settings_provider.dart';
 
@@ -21,17 +22,8 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
   final ImagePicker _picker = ImagePicker();
   bool _isExpanded = true;
 
-  AppThemePalette _currentPalette() {
-    final settings = ref.read(settingsProvider);
-    return AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-  }
-
   Future<void> _pickAndSaveSealImage(SettingsNotifier notifier) async {
-    final palette = _currentPalette();
+    final (:palette, typo: _, settings: _) = ref.readSohoTheme(context);
     try {
       final XFile? picked = await _picker.pickImage(
         source: ImageSource.gallery,
@@ -65,7 +57,7 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
   }
 
   Future<void> _confirmAndRemoveSeal(SettingsNotifier notifier) async {
-    final palette = _currentPalette();
+    final (:palette, typo: _, settings: _) = ref.readSohoTheme(context);
     final confirmed = await SohoConfirmDeleteDialog.show(
       context,
       title: '自社印影の削除',
@@ -121,15 +113,8 @@ class _IssuerSealSectionState extends ConsumerState<IssuerSealSection> {
 
   @override
   Widget build(BuildContext context) {
-    final s = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
-    final palette = AppThemePalette.of(
-      context,
-      s.themeMode,
-      colorTheme: s.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: s.fontScale);
-
+    final (:palette, :typo, settings: s) = ref.watchSohoTheme(context);
     final hasSeal = s.companySealId != null && s.companySealId!.isNotEmpty;
 
     final labelStyle = typo.caption.copyWith(

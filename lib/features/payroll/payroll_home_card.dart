@@ -7,6 +7,7 @@ import '../../core/constants/module_type.dart';
 import '../../core/models/base_record.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/cockpit_module_card.dart';
 import '../../core/widgets/soho_responsive_widgets.dart' hide SohoStatusBadge;
@@ -24,18 +25,14 @@ class PayrollHomeCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final appSettings = ref.watch(settingsProvider);
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
+      context,
+    );
     if (appSettings.businessMode != BusinessMode.corporate) {
       return const SizedBox.shrink();
     }
 
     final payrollState = ref.watch(payrollProvider);
-    final palette = AppThemePalette.of(
-      context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final now = DateTime.now();
     final currentMonthKey =
         '${now.year}-${now.month.toString().padLeft(2, '0')}';

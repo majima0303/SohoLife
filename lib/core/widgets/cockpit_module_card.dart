@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/settings/settings_provider.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 
 /// 🛩️ SOHO LIFE 共通アコーディオン型コックピットモジュールカード UI
 class CockpitModuleCard extends ConsumerStatefulWidget {
@@ -68,13 +69,9 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
 
   @override
   Widget build(BuildContext context) {
-    final settings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
 
     // 2段階アラート配色（レベル2: 超過・危険＝critical / レベル1: 要対応＝warning）
     final Color alertAccentColor = widget.isCriticalAlert

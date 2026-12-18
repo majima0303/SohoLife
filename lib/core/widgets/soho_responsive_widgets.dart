@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/settings/settings_provider.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../utils/currency_formatter.dart';
 import '../utils/responsive_helper.dart';
 
@@ -261,13 +262,7 @@ class SohoStatusBadge extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
     final bgAlpha = isOutlined ? 0.06 : (palette.isLight ? 0.14 : 0.24);
     final borderAlpha = palette.isLight ? 0.50 : 0.70;
 
@@ -318,13 +313,7 @@ class SohoTagBadge extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
     final bgAlpha = palette.isLight ? 0.12 : 0.22;
     final borderAlpha = palette.isLight ? 0.45 : 0.65;
 

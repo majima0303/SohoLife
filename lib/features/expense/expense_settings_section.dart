@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/vault/local_device_settings_storage.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
@@ -81,14 +82,10 @@ class _ExpenseSettingsSectionState
     final fixedCostsMap = ref.watch(fixedCostsProvider);
     final fixedCostsNotifier = ref.read(fixedCostsProvider.notifier);
     final expensesMap = ref.watch(expenseProvider);
-    final appSettings = ref.watch(settingsProvider);
-    final isCorporate = appSettings.businessMode == BusinessMode.corporate;
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
+    final isCorporate = appSettings.businessMode == BusinessMode.corporate;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

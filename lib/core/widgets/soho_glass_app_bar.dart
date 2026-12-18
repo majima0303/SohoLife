@@ -10,6 +10,7 @@ import '../../features/settings/settings_provider.dart';
 import '../constants/module_type.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 
 /// 🧭 全モジュール共通・すりガラス AppBar (SohoGlassAppBar)
 class SohoGlassAppBar extends ConsumerWidget implements PreferredSizeWidget {
@@ -29,13 +30,7 @@ class SohoGlassAppBar extends ConsumerWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
 
     return ClipRRect(
       child: BackdropFilter(

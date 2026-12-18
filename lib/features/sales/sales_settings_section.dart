@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
@@ -75,11 +76,8 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
   }
 
   void _savePrefixSettings() {
-    final settingsState = ref.read(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: settingsState) = ref.watchSohoTheme(
       context,
-      settingsState.themeMode,
-      colorTheme: settingsState.colorTheme,
     );
     final current = ref.read(salesSettingsProvider);
     final updated = current.copyWith(
@@ -371,15 +369,8 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
 
   @override
   Widget build(BuildContext context) {
-    final settingsState = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: settingsState) = ref.watchSohoTheme(
       context,
-      settingsState.themeMode,
-      colorTheme: settingsState.colorTheme,
-    );
-    final typo = SohoTypography(
-      palette: palette,
-      scale: settingsState.fontScale,
     );
     final salesSettings = ref.watch(salesSettingsProvider);
 

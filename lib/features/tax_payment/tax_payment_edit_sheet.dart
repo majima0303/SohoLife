@@ -4,10 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
-import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
-import '../settings/settings_provider.dart';
 import 'tax_payment_model.dart';
 import 'tax_payment_provider.dart';
 
@@ -16,13 +14,8 @@ Future<void> showTaxPaymentEditSheet(
   BuildContext context,
   TaxPaymentRecord record,
 ) {
-  final container = ProviderScope.containerOf(context);
-  final settings = container.read(settingsProvider);
-  final palette = AppThemePalette.of(
-    context,
-    settings.themeMode,
-    colorTheme: settings.colorTheme,
-  );
+  // final container = ProviderScope.containerOf(context);
+  final (:palette, typo: _, :settings) = context.readSohoThemeFromContext();
 
   return showSohoAdaptiveSheet<void>(
     context: context,
@@ -109,12 +102,7 @@ class _TaxPaymentEditSheetState extends ConsumerState<TaxPaymentEditSheet> {
   }
 
   Future<void> _save() async {
-    final appSettings = ref.read(settingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
-    );
+    final (:palette, :typo, settings: _) = ref.readSohoTheme(context);
     final r = widget.record;
     final inputVal = _parsedInputAmount;
     final isFinal = r.paymentType == TaxPaymentType.finalReturn;
@@ -150,13 +138,9 @@ class _TaxPaymentEditSheetState extends ConsumerState<TaxPaymentEditSheet> {
     final r = widget.record;
     final nf = NumberFormat('#,###');
     final isFinal = r.paymentType == TaxPaymentType.finalReturn;
-    final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
 
     return SingleChildScrollView(
       padding: EdgeInsets.only(

@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models/base_record.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
 import '../../core/widgets/soho_common_widgets.dart';
@@ -139,7 +140,9 @@ class _PayrollSettingsSectionState
 
   @override
   Widget build(BuildContext context) {
-    final appSettings = ref.watch(settingsProvider);
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
+      context,
+    );
     if (appSettings.businessMode != BusinessMode.corporate) {
       return const SizedBox.shrink();
     }
@@ -147,12 +150,6 @@ class _PayrollSettingsSectionState
     final payrollState = ref.watch(payrollProvider);
     final payrollNotifier = ref.read(payrollProvider.notifier);
     final settingsNotifier = ref.read(settingsProvider.notifier);
-    final palette = AppThemePalette.of(
-      context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
 
     if (payrollState.isLoading) {
       return Center(child: CircularProgressIndicator(color: palette.primary));

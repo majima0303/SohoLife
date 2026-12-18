@@ -10,6 +10,7 @@ import '../../core/models/base_record.dart';
 import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/responsive_helper.dart';
@@ -363,14 +364,10 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
   Widget build(BuildContext context) {
     final payrollState = ref.watch(payrollProvider);
     final notifier = ref.read(payrollProvider.notifier);
-    final appSettings = ref.watch(settingsProvider);
     final accSettings = ref.watch(accountingSettingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final recordIndex = payrollState.records.indexWhere(
       (r) => r.id == widget.recordId && !r.isDeleted,
     );

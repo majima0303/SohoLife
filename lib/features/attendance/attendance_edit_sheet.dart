@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import '../../core/constants/module_type.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/widgets/soho_common_widgets.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
@@ -146,14 +147,10 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceEditSheet> {
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(attendanceSettingsProvider);
-    final appSettings = ref.watch(settingsProvider);
     final accSettings = ref.watch(accountingSettingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final isSalesEnabled = appSettings.isModuleEnabled(ModuleType.sales);
     final salesRecords = isSalesEnabled
         ? ref.watch(salesRecordListProvider)

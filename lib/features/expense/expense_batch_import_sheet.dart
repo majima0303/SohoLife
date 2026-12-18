@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/vault/local_device_settings_storage.dart';
 import '../settings/settings_provider.dart';
 import 'expense_model.dart';
@@ -32,18 +33,9 @@ class _ReceiptBatchImportSheetState
   bool get _isMobilePlatform =>
       !kIsWeb && (Platform.isIOS || Platform.isAndroid);
 
-  AppThemePalette _resolvePalette(BuildContext context) {
-    final appSettings = ref.read(settingsProvider);
-    return AppThemePalette.of(
-      context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
-    );
-  }
-
   /// 1. ファイルピッカーで画像・PDFを複数選択（全OS共通）
   Future<void> _pickFiles() async {
-    final palette = _resolvePalette(context);
+    final (:palette, typo: _, settings: _) = ref.readSohoTheme(context);
     try {
       final result = await FilePicker.platform.pickFiles(
         allowMultiple: true,
@@ -87,7 +79,7 @@ class _ReceiptBatchImportSheetState
 
   /// 2. 写真ライブラリから画像を複数選択（iOS / Android）
   Future<void> _pickFromGallery() async {
-    final palette = _resolvePalette(context);
+    final (:palette, typo: _, settings: _) = ref.readSohoTheme(context);
     try {
       final images = await _imagePicker.pickMultiImage(imageQuality: 85);
       if (images.isEmpty) return;
@@ -123,13 +115,7 @@ class _ReceiptBatchImportSheetState
 
   /// 3. カメラ連続シャッター撮影（iOS / Android）
   Future<void> _captureFromCameraLoop() async {
-    final appSettings = ref.read(settingsProvider);
-    final palette = AppThemePalette.of(
-      context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
+    final (:palette, :typo, settings: _) = ref.readSohoTheme(context);
     bool keepCapturing = true;
 
     while (keepCapturing && mounted) {
@@ -209,7 +195,7 @@ class _ReceiptBatchImportSheetState
   /// 一括仮登録 ＆ バックグラウンドOCR解析開始
   Future<void> _submitBatch() async {
     if (_pendingFiles.isEmpty || _isSubmitting) return;
-    final palette = _resolvePalette(context);
+    final (:palette, typo: _, settings: _) = ref.readSohoTheme(context);
     setState(() => _isSubmitting = true);
     final messenger = ScaffoldMessenger.of(context);
 
@@ -247,13 +233,9 @@ class _ReceiptBatchImportSheetState
 
   @override
   Widget build(BuildContext context) {
-    final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
     final hasApiKey = ref.watch(geminiApiKeyProvider).trim().isNotEmpty;
 
     return ClipRRect(

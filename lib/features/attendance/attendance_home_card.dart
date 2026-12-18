@@ -4,6 +4,8 @@ import 'package:intl/intl.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/widgets/cockpit_module_card.dart';
 import '../settings/settings_provider.dart';
 import 'attendance_detail_page.dart';
@@ -20,13 +22,9 @@ class AttendanceHomeCard extends ConsumerWidget {
     final attendanceMap = ref.watch(attendanceProvider);
     final settings = ref.watch(attendanceSettingsProvider);
     final notifier = ref.read(attendanceProvider.notifier);
-    final appSettings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
 
     // 現在操作中ユーザーID（マルチユーザー複合キー用）
     final activeUserId = appSettings.activeMemberId.isNotEmpty

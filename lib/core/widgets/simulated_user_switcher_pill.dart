@@ -9,6 +9,7 @@ import '../../features/settings/settings_provider.dart';
 import '../../features/settings/tenant_member_model.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 
 /// 👤 ホーム画面ヘッダー用：操作ユーザー切替ピル（Stage 2疑似マルチ専用）
 class SimulatedUserSwitcherPill extends ConsumerWidget {
@@ -27,15 +28,8 @@ class SimulatedUserSwitcherPill extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider);
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
     if (!settings.isMultiUserMode) return const SizedBox.shrink();
-
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
 
     final current = settings.currentMember;
     final members = settings.activeMembers;

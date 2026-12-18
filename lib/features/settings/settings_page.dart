@@ -8,6 +8,7 @@ import '../../core/constants/module_type.dart';
 import '../../core/module/module_registry_provider.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../core/vault/deployment_mode_provider.dart';
 import '../../core/vault/local_device_settings_storage.dart';
@@ -67,17 +68,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final settings = ref.watch(settingsProvider);
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
     final deviceConfig = ref.watch(localDeviceConfigProvider);
     final deployment = ref.watch(deploymentStateProvider);
     final notifier = ref.read(settingsProvider.notifier);
     final registry = ref.watch(moduleRegistryProvider);
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
     final isTwoPane = ResponsiveHelper.isTwoPane(context);
     final isSoleProprietor =
         settings.businessMode == BusinessMode.soleProprietor;

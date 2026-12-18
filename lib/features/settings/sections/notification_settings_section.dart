@@ -5,6 +5,7 @@ import '../../../core/constants/module_type.dart';
 import '../../../core/module/module_registry_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/soho_theme_extension.dart';
 import '../../../core/widgets/soho_notification_rule_tile.dart';
 import '../settings_provider.dart';
 
@@ -25,14 +26,8 @@ class _NotificationSettingsSectionState
 
   @override
   Widget build(BuildContext context) {
-    final settings = ref.watch(settingsProvider);
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
     final registry = ref.watch(moduleRegistryProvider);
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
 
     // 1. ModuleType定義順でDIレジストリから現在表示すべき通知ルールを収集
     final deployedDescriptors = <NotificationRuleDescriptor>[];

@@ -11,6 +11,7 @@ import '../../core/module/module_registry_provider.dart';
 import '../../core/module/soho_module.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../core/vault/cloud_sync_status_provider.dart';
@@ -229,14 +230,8 @@ class _HomePageState extends ConsumerState<HomePage> {
   // ==========================================
   @override
   Widget build(BuildContext context) {
-    final settings = ref.watch(settingsProvider);
     final registry = ref.watch(moduleRegistryProvider);
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
     final isCorporate = settings.businessMode == BusinessMode.corporate;
     final isCompact = ResponsiveHelper.isCompact(context);
     final deployment = ref.watch(deploymentStateProvider);
@@ -542,13 +537,9 @@ class _CloudSyncUnsavedBadge extends ConsumerWidget {
     final hasUnsynced = ref.watch(hasUnsyncedCloudChangesProvider);
     if (!hasUnsynced) return const SizedBox.shrink();
 
-    final settings = ref.watch(settingsProvider);
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
 
     return Container(
       margin: const EdgeInsets.only(right: 4),

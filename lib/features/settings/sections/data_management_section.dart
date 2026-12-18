@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/soho_theme_extension.dart';
 import '../../../core/vault/cloud_sync_status_provider.dart';
 import '../../../core/vault/deployment_mode_provider.dart';
 import '../../../core/vault/local_device_settings_storage.dart';
@@ -43,15 +44,6 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
     _refreshLocalLatestTimestamp();
   }
 
-  AppThemePalette _currentPalette() {
-    final settings = ref.read(settingsProvider);
-    return AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-  }
-
   Future<void> _refreshLocalLatestTimestamp() async {
     final notifier = ref.read(settingsProvider.notifier);
     final latest = await notifier.resolveLocalLatestUpdatedAt();
@@ -67,7 +59,7 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
 
   /// 統合JSONファイルの保存処理（sync / backup 共通）
   Future<void> _handleExportFile(SingleJsonFileType fileType) async {
-    final palette = _currentPalette();
+    final (:palette, typo: _, settings: _) = ref.readSohoTheme(context);
     if (_isBusy) return;
     setState(() => _isBusy = true);
     try {
@@ -131,7 +123,7 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
 
   /// 統合JSONファイルの読込・検証・リストア実行処理
   Future<void> _handleImportFile(SingleJsonFileType expectedType) async {
-    final palette = _currentPalette();
+    final (:palette, typo: _, settings: _) = ref.readSohoTheme(context);
     if (_isBusy) return;
     setState(() => _isBusy = true);
     try {
@@ -271,16 +263,10 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
 
   @override
   Widget build(BuildContext context) {
-    final settings = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
     final deviceConfig = ref.watch(localDeviceConfigProvider);
     final deployment = ref.watch(deploymentStateProvider);
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
     final isAdmin = deployment.effectiveRole == UserRole.admin;
 
     final effectiveLocalLatest = ref.watch(latestLocalDataTimestampProvider);

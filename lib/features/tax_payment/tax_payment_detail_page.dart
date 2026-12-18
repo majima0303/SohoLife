@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import '../../core/constants/module_type.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
@@ -64,14 +65,10 @@ class _TaxPaymentDetailPageState extends ConsumerState<TaxPaymentDetailPage> {
   @override
   Widget build(BuildContext context) {
     final fiscalYear = ref.watch(selectedTaxFiscalYearProvider);
-    final appSettings = ref.watch(settingsProvider);
-    final endMonth = appSettings.effectiveFiscalEndMonth;
-    final palette = AppThemePalette.of(
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
-      appSettings.themeMode,
-      colorTheme: appSettings.colorTheme,
     );
-    final typo = SohoTypography(palette: palette, scale: appSettings.fontScale);
+    final endMonth = appSettings.effectiveFiscalEndMonth;
     final records = ref.watch(currentYearTaxRecordsProvider);
     final accSettings = ref.watch(accountingSettingsProvider);
     final isYearClosed = accSettings.isFiscalYearClosed(fiscalYear);

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/soho_theme_extension.dart';
 import '../../../core/widgets/soho_responsive_widgets.dart';
 import '../settings_provider.dart';
 import '../tenant_member_model.dart';
@@ -64,14 +65,8 @@ class _GeneralTenantSectionState extends ConsumerState<GeneralTenantSection> {
 
   @override
   Widget build(BuildContext context) {
-    final settings = ref.watch(settingsProvider);
+    final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
     final notifier = ref.read(settingsProvider.notifier);
-    final palette = AppThemePalette.of(
-      context,
-      settings.themeMode,
-      colorTheme: settings.colorTheme,
-    );
-    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
 
     if (!_initialized) {
       _companyNameCtrl.text = settings.companyName;
