@@ -34,20 +34,18 @@ class PayrollHomeCard extends ConsumerWidget {
 
     final payrollState = ref.watch(payrollProvider);
     final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
     final currentMonthKey =
         '${now.year}-${now.month.toString().padLeft(2, '0')}';
 
-    // 当月の月次給与明細（未生成時は null）＆ 当月の賞与明細一覧
-    final currentRecord = payrollState.findRecord(
-      appSettings.userId,
-      currentMonthKey,
-    );
+    // ④ 個人基準の当月給与・賞与明細（常にログイン本人）
+    final myUserId = appSettings.userId;
+    final currentRecord = payrollState.findRecord(myUserId, currentMonthKey);
     final currentBonusRecords = payrollState.findBonusRecords(
-      appSettings.userId,
+      myUserId,
       currentMonthKey,
     );
 
-    // 表示用の月次差引手取額・支払予定日・ステータス
     final double monthlyNetPay;
     final DateTime displayPayDate;
     final PayrollStatus displayStatus;
@@ -58,7 +56,7 @@ class PayrollHomeCard extends ConsumerWidget {
       displayStatus = currentRecord.payrollStatus;
     } else {
       final master = payrollState.getMasterOrDefault(
-        appSettings.userId,
+        myUserId,
         appSettings.tenantId,
       );
       final gross = master.defaultBaseSalary + master.defaultAllowances;
@@ -89,50 +87,43 @@ class PayrollHomeCard extends ConsumerWidget {
     );
     final double displayNetPay = monthlyNetPay + currentBonusNetSum;
 
-    // 未完了タスク判定（7営業日前リマインド到来 / 支払日到来未確定 / 承認待ち立替経費あり）
-    final canEdit =
+    // 権限・マルチユーザー判定
+    final canManagePayroll =
         appSettings.userRole == UserRole.admin ||
         appSettings.userRole == UserRole.accountant;
+    final activeMembers = appSettings.activeMembers;
+    final activeUserIds = activeMembers.map((m) => m.userId).toSet()
+      ..add(myUserId);
+    final isTeamOps = canManagePayroll && activeUserIds.length >= 2;
 
-    // 管理者・経理担当者のみ：全有効メンバーの支給予定日超過（未支給）レコードを抽出（月次・賞与共通）
-    final today = DateTime(now.year, now.month, now.day);
-    final activeUserIds =
-        appSettings.members
-            .where((m) => m.isActive)
-            .map((m) => m.userId)
-            .toSet()
-          ..add(appSettings.userId);
+    // ③ 個人向けアラート（自分の支給超過のみ）
+    final myOverdueRecords = payrollState.records.where((r) {
+      if (r.isDeleted || r.userId != myUserId) return false;
+      if (r.payrollStatus == PayrollStatus.paid) return false;
+      final payDay = DateTime(
+        r.scheduledPayDate.year,
+        r.scheduledPayDate.month,
+        r.scheduledPayDate.day,
+      );
+      return today.isAfter(payDay);
+    }).toList();
 
-    final overdueRecords = canEdit
-        ? payrollState.records.where((r) {
-            if (r.isDeleted) return false;
-            if (!activeUserIds.contains(r.userId)) return false;
-            if (r.payrollStatus == PayrollStatus.paid) return false;
-            final payDay = DateTime(
-              r.scheduledPayDate.year,
-              r.scheduledPayDate.month,
-              r.scheduledPayDate.day,
-            );
-            return today.isAfter(payDay);
-          }).toList()
-        : <PayrollRecord>[];
-
-    // 7営業日前リマインド判定（管理者・経理担当者のみ）
     final remindTime = PayrollCalculator.calculateExpenseRemindDateTime(
       displayPayDate,
     );
     final isPastRemind =
-        canEdit &&
+        canManagePayroll &&
         displayStatus == PayrollStatus.planned &&
         !now.isBefore(remindTime);
 
     int pendingExpenseCount = 0;
-    if (appSettings.isModuleEnabled(ModuleType.expense) && canEdit) {
+    if (appSettings.isModuleEnabled(ModuleType.expense) && canManagePayroll) {
       final expenses = ref.watch(expenseProvider);
       pendingExpenseCount = expenses.values
           .where(
             (e) =>
                 !e.isDeleted &&
+                activeUserIds.contains(e.userId) &&
                 e.linkedSalaryId != null &&
                 e.linkedSalaryId!.isNotEmpty &&
                 e.status == ApprovalStatus.pending,
@@ -140,19 +131,90 @@ class PayrollHomeCard extends ConsumerWidget {
           .length;
     }
 
-    final hasPendingTask =
-        overdueRecords.isNotEmpty || isPastRemind || pendingExpenseCount > 0;
+    // ① 管理者アラート ＆ ② チーム進捗バー（2名以上の管理者・経理時）
+    String? managerAlertMessage;
+    bool isManagerCriticalAlert = false;
+    String? teamProgressSummary;
+    VoidCallback? onTeamProgressTap;
 
+    // ③ 個人アラート
+    bool hasPendingTask = false;
+    bool isCriticalAlert = false;
     String? pendingMessage;
-    if (overdueRecords.isNotEmpty) {
-      pendingMessage =
-          '支給予定日を超過している未支給の給与・賞与が ${overdueRecords.length}件 あります。支払完了登録を行ってください。';
-    } else if (pendingExpenseCount > 0) {
-      pendingMessage = '承認待ちの立替経費精算（$pendingExpenseCount件）があります。';
-    } else if (isPastRemind) {
-      pendingMessage = '今月の給与確定・振込手続の期限が近づいています。';
-    }
 
+    if (isTeamOps) {
+      final teamOverdueRecords = payrollState.records.where((r) {
+        if (r.isDeleted) return false;
+        if (!activeUserIds.contains(r.userId)) return false;
+        if (r.payrollStatus == PayrollStatus.paid) return false;
+        final payDay = DateTime(
+          r.scheduledPayDate.year,
+          r.scheduledPayDate.month,
+          r.scheduledPayDate.day,
+        );
+        return today.isAfter(payDay);
+      }).toList();
+
+      if (teamOverdueRecords.isNotEmpty) {
+        managerAlertMessage =
+            '支給予定日を超過している未支給の給与・賞与が ${teamOverdueRecords.length}件 あります。';
+        isManagerCriticalAlert = true;
+      } else if (pendingExpenseCount > 0) {
+        managerAlertMessage = '給与精算に紐づいた承認待ち立替経費（$pendingExpenseCount件）があります。';
+      } else if (isPastRemind) {
+        managerAlertMessage = '今月のチーム給与確定・振込手続の期限が近づいています。';
+      }
+
+      // ② チーム進捗サマリー
+      int paidMemberCount = 0;
+      double teamMonthlyNetSum = 0.0;
+      for (final uid in activeUserIds) {
+        final mRec = payrollState.findRecord(uid, currentMonthKey);
+        final mBonuses = payrollState.findBonusRecords(uid, currentMonthKey);
+        if (mRec != null && mRec.payrollStatus == PayrollStatus.paid) {
+          paidMemberCount++;
+        }
+        teamMonthlyNetSum +=
+            (mRec?.netPay ?? 0.0) +
+            mBonuses.fold<double>(0.0, (s, b) => s + b.netPay);
+      }
+      teamProgressSummary =
+          '今月支給完了 $paidMemberCount/${activeUserIds.length}名・確定支給計 ${CurrencyFormatter.format(teamMonthlyNetSum)}';
+      onTeamProgressTap = () {
+        Navigator.push(
+          context,
+          CupertinoPageRoute(
+            builder: (context) => PayrollDetailPage(
+              fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
+              initialTeamMode: true,
+            ),
+          ),
+        );
+      };
+
+      // ③ 個人アラート（本人の未支給超過のみ）
+      if (myOverdueRecords.isNotEmpty) {
+        hasPendingTask = true;
+        isCriticalAlert = true;
+        pendingMessage =
+            'ご自身の支給予定日を超過した未支給明細（${myOverdueRecords.length}件）があります。';
+      }
+    } else {
+      // 1名法人 or 一般メンバー
+      hasPendingTask =
+          myOverdueRecords.isNotEmpty ||
+          isPastRemind ||
+          pendingExpenseCount > 0;
+      isCriticalAlert = myOverdueRecords.isNotEmpty;
+      if (myOverdueRecords.isNotEmpty) {
+        pendingMessage =
+            '支給予定日を超過している未支給の給与・賞与が ${myOverdueRecords.length}件 あります。支払完了登録を行ってください。';
+      } else if (pendingExpenseCount > 0) {
+        pendingMessage = '承認待ちの立替経費精算（$pendingExpenseCount件）があります。';
+      } else if (isPastRemind) {
+        pendingMessage = '今月の給与確定・振込手続の期限が近づいています。';
+      }
+    }
     return CockpitModuleCard(
       title: '給与・報酬',
       summaryLabel: currentBonusRecords.isNotEmpty ? '今月支給計(賞与含)' : '今月支給額',
@@ -165,8 +227,12 @@ class PayrollHomeCard extends ConsumerWidget {
         ),
         child: Icon(ModuleType.payroll.icon, color: palette.primary, size: 18),
       ),
+      managerAlertMessage: managerAlertMessage,
+      isManagerCriticalAlert: isManagerCriticalAlert,
+      teamProgressSummary: teamProgressSummary,
+      onTeamProgressTap: onTeamProgressTap,
       hasPendingTask: hasPendingTask,
-      isCriticalAlert: overdueRecords.isNotEmpty,
+      isCriticalAlert: isCriticalAlert,
       pendingTaskMessage: pendingMessage,
       onDetailTap: () {
         Navigator.push(
@@ -174,6 +240,7 @@ class PayrollHomeCard extends ConsumerWidget {
           CupertinoPageRoute(
             builder: (context) => PayrollDetailPage(
               fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
+              initialTeamMode: false,
             ),
           ),
         );
@@ -222,13 +289,13 @@ class PayrollHomeCard extends ConsumerWidget {
                       currentRecord?.grossPay ??
                       (payrollState
                               .getMasterOrDefault(
-                                appSettings.userId,
+                                myUserId,
                                 appSettings.tenantId,
                               )
                               .defaultBaseSalary +
                           payrollState
                               .getMasterOrDefault(
-                                appSettings.userId,
+                                myUserId,
                                 appSettings.tenantId,
                               )
                               .defaultAllowances),
@@ -281,11 +348,11 @@ class PayrollHomeCard extends ConsumerWidget {
               ),
             ),
             onPressed: () async {
-              if (canEdit) {
+              if (canManagePayroll) {
                 final rec = await ref
                     .read(payrollProvider.notifier)
                     .ensureRecordForMonth(
-                      targetUserId: appSettings.userId,
+                      targetUserId: myUserId,
                       monthKey: currentMonthKey,
                     );
                 if (context.mounted) {
@@ -305,17 +372,20 @@ class PayrollHomeCard extends ConsumerWidget {
                   CupertinoPageRoute(
                     builder: (_) => PayrollDetailPage(
                       fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
+                      initialTeamMode: false,
                     ),
                   ),
                 );
               }
             },
             icon: Icon(
-              canEdit ? Icons.edit_note_rounded : Icons.receipt_rounded,
+              canManagePayroll
+                  ? Icons.edit_note_rounded
+                  : Icons.receipt_rounded,
               size: 19,
             ),
             label: Text(
-              canEdit ? '今月の給与入力・確定' : '今月の給与明細を見る',
+              canManagePayroll ? '今月の給与入力・確定' : '今月の給与明細を見る',
               style: typo.bodyMedium.copyWith(
                 color: palette.onPrimary,
                 fontFamily: 'Monospace',

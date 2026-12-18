@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/core/widgets/cockpit_module_card.dart (1/4)
-// ==========================================
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -69,6 +66,10 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
       widget.pendingTaskMessage != null &&
       widget.pendingTaskMessage!.trim().isNotEmpty;
 
+  /// 複数人運用の管理者・経理時（チーム管理セクション表示対象）かどうか
+  bool get _hasTeamSection =>
+      _hasManagerAlert || widget.onTeamProgressTap != null;
+
   bool get _hasAnyAlert => _hasManagerAlert || widget.hasPendingTask;
 
   @override
@@ -98,9 +99,6 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
     });
   }
 
-  // ==========================================
-  // FILE: lib/core/widgets/cockpit_module_card.dart (2/4)
-  // ==========================================
   @override
   Widget build(BuildContext context) {
     final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
@@ -263,9 +261,6 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
                         ),
                       ],
                     ),
-                    // ==========================================
-                    // FILE: lib/core/widgets/cockpit_module_card.dart (3/4)
-                    // ==========================================
                     // 折りたたみ時のコンパクトアラート表示
                     if (!_isExpanded && collapsedMessage != null) ...[
                       const SizedBox(height: 8),
@@ -334,129 +329,409 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
                           ),
                         ),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // ① 管理者・担当者向けアラート
-                          if (_hasManagerAlert) ...[
-                            Container(
-                              width: double.infinity,
-                              margin: const EdgeInsets.only(bottom: 8),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 8,
-                              ),
-                              decoration: BoxDecoration(
-                                color: managerBgColor,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: managerAccentColor.withValues(
-                                    alpha: 0.55,
-                                  ),
-                                ),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    widget.isManagerCriticalAlert
-                                        ? Icons.error_outline_rounded
-                                        : Icons.admin_panel_settings_outlined,
-                                    color: managerAccentColor,
-                                    size: 18,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      widget.managerAlertMessage!,
-                                      style: typo.bodySmall.copyWith(
-                                        color: managerTextColor,
-                                        fontWeight: FontWeight.w700,
+                      child: _hasTeamSection
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                // ========================================
+                                // グループ A: チーム管理（複数人運用の管理者・経理時）
+                                // ========================================
+                                Container(
+                                  width: double.infinity,
+                                  margin: const EdgeInsets.only(bottom: 12),
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: palette.primaryContainer.withValues(
+                                      alpha: palette.isLight ? 0.38 : 0.25,
+                                    ),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: palette.primary.withValues(
+                                        alpha: 0.35,
                                       ),
                                     ),
                                   ),
-                                ],
-                              ),
-                            ),
-                          ],
-
-                          // ② チーム進捗画面へボタン（チーム運用時：上段テキスト／下段右寄せボタン）
-                          if (widget.onTeamProgressTap != null) ...[
-                            Container(
-                              width: double.infinity,
-                              margin: const EdgeInsets.only(bottom: 12),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 9,
-                              ),
-                              decoration: BoxDecoration(
-                                color: palette.primaryContainer.withValues(
-                                  alpha: 0.55,
-                                ),
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: palette.primary.withValues(
-                                    alpha: 0.35,
-                                  ),
-                                ),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
-                                      Icon(
-                                        Icons.groups_outlined,
-                                        size: 16,
-                                        color: palette.primary,
+                                      Row(
+                                        children: [
+                                          Icon(
+                                            Icons.admin_panel_settings_rounded,
+                                            size: 14,
+                                            color: palette.primary,
+                                          ),
+                                          const SizedBox(width: 5),
+                                          Text(
+                                            'チーム管理（管理者・経理）',
+                                            style: typo.caption.copyWith(
+                                              color: palette.primary,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                      const SizedBox(width: 6),
-                                      Expanded(
-                                        child: Text(
-                                          widget.teamProgressSummary ??
-                                              'チーム管理・承認',
-                                          style: typo.caption.copyWith(
-                                            color: palette.textPrimary,
-                                            fontWeight: FontWeight.w700,
+                                      const SizedBox(height: 8),
+
+                                      // ① 管理者・担当者向けアラート
+                                      if (_hasManagerAlert) ...[
+                                        Container(
+                                          width: double.infinity,
+                                          margin: EdgeInsets.only(
+                                            bottom:
+                                                widget.onTeamProgressTap != null
+                                                ? 8
+                                                : 0,
+                                          ),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 7,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: managerBgColor,
+                                            borderRadius: BorderRadius.circular(
+                                              8,
+                                            ),
+                                            border: Border.all(
+                                              color: managerAccentColor
+                                                  .withValues(alpha: 0.55),
+                                            ),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Icon(
+                                                widget.isManagerCriticalAlert
+                                                    ? Icons
+                                                          .error_outline_rounded
+                                                    : Icons
+                                                          .warning_amber_rounded,
+                                                color: managerAccentColor,
+                                                size: 16,
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Text(
+                                                  widget.managerAlertMessage!,
+                                                  style: typo.bodySmall
+                                                      .copyWith(
+                                                        color: managerTextColor,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                      ),
+                                                ),
+                                              ),
+                                            ],
                                           ),
                                         ),
-                                      ),
+                                      ],
+                                      // ② チーム進捗バー ＆ チーム進捗画面へボタン
+                                      if (widget.onTeamProgressTap != null) ...[
+                                        Row(
+                                          children: [
+                                            Icon(
+                                              Icons.groups_outlined,
+                                              size: 16,
+                                              color: palette.primary,
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Expanded(
+                                              child: Text(
+                                                widget.teamProgressSummary ??
+                                                    'チーム管理・承認',
+                                                style: typo.caption.copyWith(
+                                                  color: palette.textPrimary,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Align(
+                                          alignment: Alignment.centerRight,
+                                          child: InkWell(
+                                            onTap: () {
+                                              HapticFeedback.lightImpact();
+                                              widget.onTeamProgressTap!();
+                                            },
+                                            borderRadius: BorderRadius.circular(
+                                              6,
+                                            ),
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 10,
+                                                    vertical: 5,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: palette.primary,
+                                                borderRadius:
+                                                    BorderRadius.circular(6),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text(
+                                                    'チーム進捗画面へ',
+                                                    style: typo.caption
+                                                        .copyWith(
+                                                          color:
+                                                              palette.onPrimary,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                        ),
+                                                  ),
+                                                  const SizedBox(width: 2),
+                                                  Icon(
+                                                    Icons.chevron_right_rounded,
+                                                    size: 14,
+                                                    color: palette.onPrimary,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ],
                                   ),
-                                  const SizedBox(height: 8),
+                                ),
+
+                                // ========================================
+                                // グループ B: 個人エリア（自分のアラート・明細・詳細画面）
+                                // ========================================
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: palette.background.withValues(
+                                      alpha: palette.isLight ? 0.55 : 0.35,
+                                    ),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(color: palette.border),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Icon(
+                                            Icons.person_outline_rounded,
+                                            size: 14,
+                                            color: palette.textSecondary,
+                                          ),
+                                          const SizedBox(width: 5),
+                                          Text(
+                                            'あなたの詳細・明細',
+                                            style: typo.caption.copyWith(
+                                              color: palette.textSecondary,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 8),
+
+                                      // ③ 個人向けアラート
+                                      if (_hasPersonalAlert) ...[
+                                        Container(
+                                          width: double.infinity,
+                                          margin: const EdgeInsets.only(
+                                            bottom: 10,
+                                          ),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 7,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: personalBgColor,
+                                            borderRadius: BorderRadius.circular(
+                                              8,
+                                            ),
+                                            border: Border.all(
+                                              color: personalAccentColor
+                                                  .withValues(alpha: 0.55),
+                                            ),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Icon(
+                                                widget.isCriticalAlert
+                                                    ? Icons
+                                                          .error_outline_rounded
+                                                    : Icons
+                                                          .warning_amber_rounded,
+                                                color: personalAccentColor,
+                                                size: 16,
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Text(
+                                                  widget.pendingTaskMessage!,
+                                                  style: typo.bodySmall
+                                                      .copyWith(
+                                                        color:
+                                                            personalTextColor,
+                                                        fontWeight:
+                                                            widget
+                                                                .isCriticalAlert
+                                                            ? FontWeight.w700
+                                                            : FontWeight.w600,
+                                                      ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+
+                                      // ④ 詳細内容（自分用のプレビューコンテンツ）
+                                      widget.accordionContent,
+
+                                      // ④末尾 右下 詳細画面リンク
+                                      if (widget.onDetailTap != null) ...[
+                                        const SizedBox(height: 10),
+                                        Align(
+                                          alignment: Alignment.centerRight,
+                                          child: InkWell(
+                                            onTap: () {
+                                              HapticFeedback.lightImpact();
+                                              widget.onDetailTap!();
+                                            },
+                                            borderRadius: BorderRadius.circular(
+                                              8,
+                                            ),
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 10,
+                                                    vertical: 5,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: palette.primaryContainer,
+                                                borderRadius:
+                                                    BorderRadius.circular(8),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text(
+                                                    '詳細画面へ',
+                                                    style: typo.bodySmall
+                                                        .copyWith(
+                                                          color:
+                                                              palette.primary,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                        ),
+                                                  ),
+                                                  const SizedBox(width: 2),
+                                                  Icon(
+                                                    Icons.chevron_right_rounded,
+                                                    size: 16,
+                                                    color: palette.primary,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            )
+                          : Column(
+                              // ========================================
+                              // 1人運用・一般メンバー時（従来どおり枠なしフラット表示）
+                              // ========================================
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                // ③ 個人向けアラート
+                                if (_hasPersonalAlert) ...[
+                                  Container(
+                                    width: double.infinity,
+                                    margin: const EdgeInsets.only(bottom: 12),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: personalBgColor,
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: personalAccentColor.withValues(
+                                          alpha: 0.55,
+                                        ),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          widget.isCriticalAlert
+                                              ? Icons.error_outline_rounded
+                                              : Icons.warning_amber_rounded,
+                                          color: personalAccentColor,
+                                          size: 18,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            widget.pendingTaskMessage!,
+                                            style: typo.bodySmall.copyWith(
+                                              color: personalTextColor,
+                                              fontWeight: widget.isCriticalAlert
+                                                  ? FontWeight.w700
+                                                  : FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                                // ④ 詳細内容（自分用のプレビューコンテンツ）
+                                widget.accordionContent,
+                                // ④末尾 右下 詳細画面リンク
+                                if (widget.onDetailTap != null) ...[
+                                  const SizedBox(height: 10),
                                   Align(
                                     alignment: Alignment.centerRight,
                                     child: InkWell(
                                       onTap: () {
                                         HapticFeedback.lightImpact();
-                                        widget.onTeamProgressTap!();
+                                        widget.onDetailTap!();
                                       },
-                                      borderRadius: BorderRadius.circular(6),
+                                      borderRadius: BorderRadius.circular(8),
                                       child: Container(
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 10,
                                           vertical: 5,
                                         ),
                                         decoration: BoxDecoration(
-                                          color: palette.primary,
+                                          color: palette.primaryContainer,
                                           borderRadius: BorderRadius.circular(
-                                            6,
+                                            8,
                                           ),
                                         ),
                                         child: Row(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
                                             Text(
-                                              'チーム進捗画面へ',
-                                              style: typo.caption.copyWith(
-                                                color: palette.onPrimary,
+                                              '詳細画面へ',
+                                              style: typo.bodySmall.copyWith(
+                                                color: palette.primary,
                                                 fontWeight: FontWeight.w700,
                                               ),
                                             ),
                                             const SizedBox(width: 2),
                                             Icon(
                                               Icons.chevron_right_rounded,
-                                              size: 14,
-                                              color: palette.onPrimary,
+                                              size: 16,
+                                              color: palette.primary,
                                             ),
                                           ],
                                         ),
@@ -464,107 +739,11 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
                                     ),
                                   ),
                                 ],
-                              ),
+                              ],
                             ),
-                          ],
-                          // ==========================================
-                          // FILE: lib/core/widgets/cockpit_module_card.dart (4/4)
-                          // ==========================================
-                          // ③ 個人向けアラート
-                          if (_hasPersonalAlert) ...[
-                            Container(
-                              width: double.infinity,
-                              margin: const EdgeInsets.only(bottom: 12),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 8,
-                              ),
-                              decoration: BoxDecoration(
-                                color: personalBgColor,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: personalAccentColor.withValues(
-                                    alpha: 0.55,
-                                  ),
-                                ),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    widget.isCriticalAlert
-                                        ? Icons.error_outline_rounded
-                                        : Icons.warning_amber_rounded,
-                                    color: personalAccentColor,
-                                    size: 18,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      widget.pendingTaskMessage!,
-                                      style: typo.bodySmall.copyWith(
-                                        color: personalTextColor,
-                                        fontWeight: widget.isCriticalAlert
-                                            ? FontWeight.w700
-                                            : FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-
-                          // ④ 詳細内容（自分用のプレビューコンテンツ）
-                          widget.accordionContent,
-
-                          // ④末尾 右下 詳細画面リンク
-                          if (widget.onDetailTap != null) ...[
-                            const SizedBox(height: 10),
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: InkWell(
-                                onTap: () {
-                                  HapticFeedback.lightImpact();
-                                  widget.onDetailTap!();
-                                },
-                                borderRadius: BorderRadius.circular(8),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: palette.primaryContainer,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        '詳細画面へ',
-                                        style: typo.bodySmall.copyWith(
-                                          color: palette.primary,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 2),
-                                      Icon(
-                                        Icons.chevron_right_rounded,
-                                        size: 16,
-                                        color: palette.primary,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
                     )
                   : const SizedBox(width: double.infinity, height: 0),
             ),
-
             // ==========================================
             // 3. 常時アクションバー (カード下部固定)
             // ==========================================
