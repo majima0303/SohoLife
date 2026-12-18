@@ -1,3 +1,6 @@
+// ==========================================
+// FILE: lib/features/year_end_tax/year_end_tax_detail_page.dart (1/8)
+// ==========================================
 import 'dart:typed_data';
 
 import 'package:flutter/cupertino.dart';
@@ -11,7 +14,6 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/soho_domain_guard.dart';
-import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../core/vault/receipt_storage_repository.dart';
@@ -19,7 +21,7 @@ import '../../core/widgets/soho_common_widgets.dart' hide SohoStatusBadge;
 import '../../core/widgets/soho_glass_app_bar.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
 import '../../core/widgets/soho_target_user_selector_pill.dart';
-import '../accounting/accounting_provider.dart';
+import '../../core/widgets/soho_view_mode_toggle.dart';
 import '../payroll/payroll_model.dart';
 import '../payroll/payroll_provider.dart';
 import '../settings/settings_provider.dart';
@@ -31,7 +33,9 @@ import 'year_end_tax_provider.dart';
 
 /// 🧾 年末調整・源泉徴収票 詳細・計算根拠・法定帳票プレビュー画面 (`YearEndTaxDetailPage`)
 class YearEndTaxDetailPage extends ConsumerStatefulWidget {
-  const YearEndTaxDetailPage({super.key});
+  final bool initialTeamMode;
+
+  const YearEndTaxDetailPage({super.key, this.initialTeamMode = false});
 
   @override
   ConsumerState<YearEndTaxDetailPage> createState() =>
@@ -39,9 +43,15 @@ class YearEndTaxDetailPage extends ConsumerStatefulWidget {
 }
 
 class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
+  late bool _isTeamViewMode;
+
+  /// チーム集計モード時の対象フィルタ（null = 全員表示、String = 指定ユーザー絞り込み）
+  String? _teamFilterUserId;
+
   @override
   void initState() {
     super.initState();
+    _isTeamViewMode = widget.initialTeamMode;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ref.read(yearEndTaxProvider.notifier).syncCurrentYearWithPayroll();
@@ -89,6 +99,9 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
     }
   }
 
+  // ==========================================
+  // FILE: lib/features/year_end_tax/year_end_tax_detail_page.dart (2/8)
+  // ==========================================
   Future<void> _openWithholdingSlipPdf(
     BuildContext context,
     YearEndTaxRecord record,
@@ -141,13 +154,17 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
     final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
     );
-    final accSettings = ref.watch(accountingSettingsProvider);
 
     final bool canEditRole = ref.watchCanManageRecords;
+    final bool canSwitchTeam =
+        appSettings.canSwitchTargetUser &&
+        appSettings.activeMembers.length >= 2;
+    final bool effectiveTeamMode = canSwitchTeam && _isTeamViewMode;
+
     final int selectedYear = yetState.selectedYear;
     final String selectedYearKey = selectedYear.toString();
-    final String activeUserId = canEditRole
-        ? yetState.selectedUserId
+    final String activeUserId = effectiveTeamMode
+        ? (_teamFilterUserId ?? yetState.selectedUserId)
         : appSettings.userId;
 
     final List<String> allUserIds = <String>[appSettings.userId];
@@ -195,7 +212,10 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
       );
     }
 
-    final List<YearEndTaxRecord> yearRecords = allUserIds.map((uid) {
+    // ==========================================
+    // FILE: lib/features/year_end_tax/year_end_tax_detail_page.dart (3/8)
+    // ==========================================
+    final List<YearEndTaxRecord> allYearRecords = allUserIds.map((uid) {
       for (final r in yetState.records) {
         if (!r.isDeleted && r.yearKey == selectedYearKey && r.userId == uid) {
           return r;
@@ -204,17 +224,27 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
       return buildFallbackRecord(uid);
     }).toList();
 
-    YearEndTaxRecord selectedRecord = yearRecords.first;
-    for (final r in yearRecords) {
+    final List<YearEndTaxRecord> visibleRecords;
+    if (!effectiveTeamMode) {
+      visibleRecords = allYearRecords
+          .where((r) => r.userId == appSettings.userId)
+          .toList();
+    } else if (_teamFilterUserId != null) {
+      visibleRecords = allYearRecords
+          .where((r) => r.userId == _teamFilterUserId)
+          .toList();
+    } else {
+      visibleRecords = allYearRecords;
+    }
+
+    YearEndTaxRecord selectedRecord = visibleRecords.first;
+    for (final r in visibleRecords) {
       if (r.userId == activeUserId) {
         selectedRecord = r;
         break;
       }
     }
 
-    final List<int> closedFiscalYears = List<int>.from(
-      accSettings.closedFiscalYears,
-    );
     final bool isClosedYear = ref.watchIsFiscalYearClosed(selectedYear);
 
     final List<PayrollRecord> targetYearPayrolls =
@@ -229,19 +259,19 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
             .toList()
           ..sort((a, b) => a.scheduledPayDate.compareTo(b.scheduledPayDate));
 
-    final double totalAnnualPaymentAll = yearRecords.fold<double>(
+    final double totalAnnualPayment = visibleRecords.fold<double>(
       0.0,
       (sum, r) => sum + r.combinedGrossIncome,
     );
-    final double totalAnnualWithholdingAll = yearRecords.fold<double>(
+    final double totalAnnualWithholding = visibleRecords.fold<double>(
       0.0,
       (sum, r) => sum + r.combinedWithheldTax,
     );
-    final double totalAdjustmentDiffAll = yearRecords.fold<double>(
+    final double totalAdjustmentDiff = visibleRecords.fold<double>(
       0.0,
       (sum, r) => sum + r.adjustmentAmount,
     );
-    final int completedCount = yearRecords
+    final int completedCount = visibleRecords
         .where((r) => r.workflowStatus == YearEndTaxStatus.completed)
         .length;
 
@@ -284,11 +314,13 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
           appSettings: appSettings,
           notifier: notifier,
           selectedYear: selectedYear,
-          yearRecords: yearRecords,
+          allYearRecords: allYearRecords,
+          visibleRecords: visibleRecords,
           selectedRecord: selectedRecord,
-          totalAnnualPaymentAll: totalAnnualPaymentAll,
-          totalAnnualWithholdingAll: totalAnnualWithholdingAll,
-          totalAdjustmentDiffAll: totalAdjustmentDiffAll,
+          isTeamMode: effectiveTeamMode,
+          totalAnnualPayment: totalAnnualPayment,
+          totalAnnualWithholding: totalAnnualWithholding,
+          totalAdjustmentDiff: totalAdjustmentDiff,
           completedCount: completedCount,
           isClosedYear: isClosedYear,
         ),
@@ -307,6 +339,9 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/year_end_tax/year_end_tax_detail_page.dart (4/8)
+  // ==========================================
   Widget _buildMasterPane({
     required BuildContext context,
     required AppThemePalette palette,
@@ -314,15 +349,18 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
     required AppSettings appSettings,
     required YearEndTaxNotifier notifier,
     required int selectedYear,
-    required List<YearEndTaxRecord> yearRecords,
+    required List<YearEndTaxRecord> allYearRecords,
+    required List<YearEndTaxRecord> visibleRecords,
     required YearEndTaxRecord selectedRecord,
-    required double totalAnnualPaymentAll,
-    required double totalAnnualWithholdingAll,
-    required double totalAdjustmentDiffAll,
+    required bool isTeamMode,
+    required double totalAnnualPayment,
+    required double totalAnnualWithholding,
+    required double totalAdjustmentDiff,
     required int completedCount,
     required bool isClosedYear,
   }) {
     final bool isWide = ResponsiveHelper.isTwoPane(context);
+    final bool isShowingAll = isTeamMode && _teamFilterUserId == null;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 28),
@@ -368,19 +406,41 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
             ],
           ),
         ),
-
-        if (appSettings.canSwitchTargetUser) ...[
+        if (appSettings.canSwitchTargetUser &&
+            appSettings.activeMembers.length >= 2) ...[
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: SohoViewModeToggle(
+              palette: palette,
+              isTeamMode: isTeamMode,
+              personalLabel: '個人',
+              teamLabel: 'チーム集計',
+              onChanged: (nextTeam) {
+                setState(() {
+                  _isTeamViewMode = nextTeam;
+                  _teamFilterUserId = null;
+                });
+                if (!nextTeam) {
+                  notifier.selectUser(appSettings.userId);
+                }
+              },
+            ),
+          ),
+        ],
+        if (isTeamMode) ...[
           const SizedBox(height: 8),
           SohoTargetUserSelectorPill(
             key: ValueKey(
               'yet_target_${appSettings.activeMemberId}_${appSettings.activeMembers.length}_$selectedYear',
             ),
             palette: palette,
-            includeAllOption: false,
-            selectedUserId: selectedRecord.userId,
+            includeAllOption: true,
+            allOptionLabel: '全員',
+            selectedUserId: _teamFilterUserId,
             memberStatusBuilder: (member) {
               YearEndTaxRecord? rec;
-              for (final r in yearRecords) {
+              for (final r in allYearRecords) {
                 if (r.userId == member.userId) {
                   rec = r;
                   break;
@@ -410,6 +470,7 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
               );
             },
             onSelected: (String? newUserId) {
+              setState(() => _teamFilterUserId = newUserId);
               if (newUserId != null) {
                 notifier.selectUser(newUserId);
               }
@@ -423,6 +484,9 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
             message: '会計年度繰越済みの確定年度のため、年調データ・還付/徴収確定の編集はできません。',
           ),
         ],
+        // ==========================================
+        // FILE: lib/features/year_end_tax/year_end_tax_detail_page.dart (5/8)
+        // ==========================================
         const SizedBox(height: 10),
         SohoGroupedCard(
           palette: palette,
@@ -433,10 +497,8 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
                   Expanded(
                     child: _buildKpiTile(
                       palette: palette,
-                      label: '受給者 支払金額計',
-                      valueText: CurrencyFormatter.format(
-                        totalAnnualPaymentAll,
-                      ),
+                      label: isShowingAll ? '受給者 支払金額計' : '対象者 支払金額',
+                      valueText: CurrencyFormatter.format(totalAnnualPayment),
                       color: palette.textPrimary,
                     ),
                   ),
@@ -444,9 +506,11 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
                   Expanded(
                     child: _buildKpiTile(
                       palette: palette,
-                      label: '年調完了人数',
-                      valueText: '$completedCount / ${yearRecords.length}名',
-                      color: completedCount == yearRecords.length
+                      label: isShowingAll ? '年調完了人数' : '年調ステータス',
+                      valueText: isShowingAll
+                          ? '$completedCount / ${visibleRecords.length}名'
+                          : selectedRecord.workflowStatus.label,
+                      color: completedCount == visibleRecords.length
                           ? palette.success
                           : palette.primary,
                     ),
@@ -459,9 +523,9 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
                   Expanded(
                     child: _buildKpiTile(
                       palette: palette,
-                      label: '年調前 源泉徴収累計',
+                      label: isShowingAll ? '年調前 源泉徴収累計' : '源泉徴収累計',
                       valueText: CurrencyFormatter.format(
-                        totalAnnualWithholdingAll,
+                        totalAnnualWithholding,
                       ),
                       color: palette.textSecondary,
                     ),
@@ -470,10 +534,10 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
                   Expanded(
                     child: _buildKpiTile(
                       palette: palette,
-                      label: '還付・追加徴収純額',
+                      label: isShowingAll ? '還付・追加徴収純額' : '還付・徴収額',
                       valueText:
-                          '${totalAdjustmentDiffAll > 0 ? '+' : ''}${CurrencyFormatter.format(totalAdjustmentDiffAll)}',
-                      color: totalAdjustmentDiffAll >= 0
+                          '${totalAdjustmentDiff > 0 ? '+' : ''}${CurrencyFormatter.format(totalAdjustmentDiff)}',
+                      color: totalAdjustmentDiff >= 0
                           ? palette.success
                           : palette.critical,
                     ),
@@ -486,9 +550,11 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
         const SizedBox(height: 12),
         SohoSectionHeader(
           palette: palette,
-          title: '受給者別 年末調整ステータス (${yearRecords.length}名)',
+          title: isShowingAll
+              ? '受給者別 年末調整ステータス (${visibleRecords.length}名)'
+              : '${_resolveUserDisplayName(appSettings, selectedRecord.userId)} の年末調整ステータス',
         ),
-        ...yearRecords.map((rec) {
+        ...visibleRecords.map((rec) {
           final isSelected = isWide && (rec.userId == selectedRecord.userId);
           final userName = _resolveUserDisplayName(appSettings, rec.userId);
           final roleLabel = _resolveUserRoleLabel(appSettings, rec.userId);
@@ -526,7 +592,10 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
                     context: context,
                     palette: palette,
                     isWide: true,
-                    builder: (_) => YearEndTaxEditSheet(record: rec),
+                    builder: (_) => YearEndTaxEditSheet(
+                      record: rec,
+                      forceReadOnly: isTeamMode,
+                    ),
                   );
                 }
               },
@@ -537,6 +606,9 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/year_end_tax/year_end_tax_detail_page.dart (6/8)
+  // ==========================================
   Widget _buildKpiTile({
     required AppThemePalette palette,
     required String label,
@@ -669,6 +741,9 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
                     );
                   },
                 ),
+              // ==========================================
+              // FILE: lib/features/year_end_tax/year_end_tax_detail_page.dart (7/8)
+              // ==========================================
               if (canEditRole &&
                   !isClosedYear &&
                   !isCompleted &&
@@ -873,7 +948,6 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
                               ],
                             ),
                           ),
-
                           Divider(color: palette.border, height: 14),
                           SohoKeyValueRow(
                             palette: palette,
@@ -890,6 +964,9 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
               ),
             ],
           ),
+          // ==========================================
+          // FILE: lib/features/year_end_tax/year_end_tax_detail_page.dart (8/8)
+          // ==========================================
           const SizedBox(height: 14),
           SohoSectionHeader(
             palette: palette,
@@ -952,7 +1029,6 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
               title:
                   '添付された控除証明書・源泉徴収票 (${selectedRecord.certificateImageIds.length}件)',
             ),
-
             SohoGroupedCard(
               palette: palette,
               child: Column(
@@ -1030,7 +1106,6 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
                   )
                 : null,
           ),
-
           SohoGroupedCard(
             palette: palette,
             child: targetYearPayrolls.isEmpty
@@ -1173,18 +1248,17 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
   }
 }
 
-/// 📎 控除証明書・源泉徴収票 拡大プレビューダイアログ（`YearEndTaxEditSheet` からも共通利用）
-Future<void> showCertificatePreviewDialog({
+/// 📎 控除証明書・源泉徴収票 拡大プレビューダイアログ（YearEndTaxEditSheet からも共通利用）
+Future showCertificatePreviewDialog({
   required BuildContext context,
   required AppThemePalette palette,
   required String tenantId,
-  required List<String> imageIds,
+  required List imageIds,
   int initialIndex = 0,
 }) async {
   if (imageIds.isEmpty) return;
   int currentIndex = initialIndex.clamp(0, imageIds.length - 1);
-
-  await showDialog<void>(
+  await showDialog(
     context: context,
     builder: (dialogCtx) {
       return StatefulBuilder(
@@ -1198,7 +1272,6 @@ Future<void> showCertificatePreviewDialog({
                 scale: appSettings.fontScale,
               );
               final storage = ref.read(receiptStorageRepositoryProvider);
-
               return Dialog(
                 backgroundColor: palette.card,
                 insetPadding: const EdgeInsets.all(20),

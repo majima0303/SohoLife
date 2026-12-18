@@ -1,3 +1,6 @@
+// ==========================================
+// FILE: lib/features/year_end_tax/year_end_tax_home_card.dart (1/3)
+// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -58,25 +61,56 @@ class YearEndTaxHomeCard extends ConsumerWidget {
         '${isRefund ? "+" : ""}${CurrencyFormatter.format(adj)}';
 
     final canApprove = appSettings.canApproveAndManagePayroll;
-    final pendingApprovalCount = canApprove
+    final isMultiTeam =
+        appSettings.canSwitchTargetUser &&
+        appSettings.activeMembers.length >= 2;
+    final activeIds = appSettings.activeMembers.map((m) => m.userId).toSet();
+
+    final teamRecords = isMultiTeam
         ? state.records
               .where(
                 (r) =>
                     !r.isDeleted &&
                     r.yearKey == year.toString() &&
-                    r.userId != myUserId &&
-                    r.workflowStatus == YearEndTaxStatus.pendingApproval,
+                    activeIds.contains(r.userId),
+              )
+              .toList()
+        : const <YearEndTaxRecord>[];
+
+    final pendingApprovalCount = canApprove
+        ? teamRecords
+              .where(
+                (r) => r.workflowStatus == YearEndTaxStatus.pendingApproval,
               )
               .length
         : 0;
+    final teamCompletedCount = teamRecords
+        .where((r) => r.workflowStatus == YearEndTaxStatus.completed)
+        .length;
 
-    final hasPendingTask =
-        (!isCompleted && daysRemaining <= 14) || pendingApprovalCount > 0;
+    // ③ 個人向けアラート（自分の年調が未完了で締切14日以内、または差戻し中）
+    final isRejected = status == YearEndTaxStatus.rejected;
+    final hasPersonalTask = (!isCompleted && daysRemaining <= 14) || isRejected;
+    final String? personalAlertMsg = hasPersonalTask
+        ? (isRejected
+              ? 'あなたの年末調整が差し戻されました。内容を確認して再提出してください。'
+              : (daysRemaining >= 0
+                    ? '12月給与還流の最終締切（${cutoffDate.month}/${cutoffDate.day}）まであと $daysRemaining日です。'
+                    : '12月給与の締切を超過しました（承認時は翌年1月給与の源泉徴収還付へ反映されます）。'))
+        : null;
+
+    // ① 管理者・担当者向けアラート
+    final String? managerAlertMsg = pendingApprovalCount > 0
+        ? '承認待ちの年末調整が $pendingApprovalCount件あります。'
+        : null;
+
     final bgAlpha = palette.isLight ? 0.14 : 0.22;
-
+    // ==========================================
+    // FILE: lib/features/year_end_tax/year_end_tax_home_card.dart (2/3)
+    // ==========================================
     return CockpitModuleCard(
       title: '年末調整',
-      summaryLabel: '$year年分 年末調整',
+      summaryLabel: isMultiTeam ? '$year年分 年末調整（自分）' : '$year年分 年末調整',
       mainSummary: formattedAdj,
       icon: Container(
         padding: const EdgeInsets.all(6),
@@ -92,15 +126,29 @@ class YearEndTaxHomeCard extends ConsumerWidget {
           size: 18,
         ),
       ),
-      hasPendingTask: hasPendingTask,
-      isCriticalAlert: !isCompleted && daysRemaining < 0,
-      pendingTaskMessage: hasPendingTask
-          ? (pendingApprovalCount > 0
-                ? '従業員の年末調整（$pendingApprovalCount件）が承認待ちです。'
-                : (daysRemaining >= 0
-                      ? '12月給与還流の最終締切（${cutoffDate.month}/${cutoffDate.day}）まであと $daysRemaining日です。'
-                      : '12月給与の締切を超過しました（承認時は翌年1月給与の源泉徴収還付へ反映されます）。'))
+      // ① 管理者・担当者向けアラート
+      managerAlertMessage: managerAlertMsg,
+      isManagerCriticalAlert: false,
+      // ② チーム進捗画面へ
+      teamProgressSummary: isMultiTeam
+          ? 'チーム進捗: 完了 $teamCompletedCount/${appSettings.activeMembers.length}名'
           : null,
+      onTeamProgressTap: isMultiTeam
+          ? () {
+              Navigator.push(
+                context,
+                CupertinoPageRoute(
+                  builder: (_) =>
+                      const YearEndTaxDetailPage(initialTeamMode: true),
+                ),
+              );
+            }
+          : null,
+      // ③ 個人向けアラート
+      hasPendingTask: hasPersonalTask,
+      isCriticalAlert: !isCompleted && (daysRemaining < 0 || isRejected),
+      pendingTaskMessage: personalAlertMsg,
+      // ④ 詳細画面へ
       onDetailTap: () {
         Navigator.push(
           context,
@@ -164,7 +212,6 @@ class YearEndTaxHomeCard extends ConsumerWidget {
           ),
         ],
       ),
-
       alwaysActions: [
         Expanded(
           child: ElevatedButton.icon(
@@ -214,6 +261,9 @@ class YearEndTaxHomeCard extends ConsumerWidget {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/year_end_tax/year_end_tax_home_card.dart (3/3)
+  // ==========================================
   Widget _buildStatusBadge(
     YearEndTaxStatus status,
     AppThemePalette palette,

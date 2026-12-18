@@ -1,3 +1,6 @@
+// ==========================================
+// FILE: lib/core/widgets/cockpit_module_card.dart (1/4)
+// ==========================================
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,9 +16,21 @@ class CockpitModuleCard extends ConsumerStatefulWidget {
   final String? summaryLabel;
   final String mainSummary;
   final Widget icon;
+
+  /// ③ 個人向けアラート（自分自身の未完了・期限・差戻し）
   final bool hasPendingTask;
   final String? pendingTaskMessage;
   final bool isCriticalAlert;
+
+  /// ① 管理者・担当者向けアラート（チーム全体の承認待ち・超過など）
+  final String? managerAlertMessage;
+  final bool isManagerCriticalAlert;
+
+  /// ② チーム進捗バー ＆ チーム進捗画面への直接遷移
+  final String? teamProgressSummary;
+  final VoidCallback? onTeamProgressTap;
+
+  /// ④ 詳細内容 ＋ 個人詳細画面への遷移
   final Widget accordionContent;
   final List<Widget> alwaysActions;
   final VoidCallback? onDetailTap;
@@ -29,6 +44,10 @@ class CockpitModuleCard extends ConsumerStatefulWidget {
     this.hasPendingTask = false,
     this.pendingTaskMessage,
     this.isCriticalAlert = false,
+    this.managerAlertMessage,
+    this.isManagerCriticalAlert = false,
+    this.teamProgressSummary,
+    this.onTeamProgressTap,
     required this.accordionContent,
     required this.alwaysActions,
     this.onDetailTap,
@@ -41,16 +60,31 @@ class CockpitModuleCard extends ConsumerStatefulWidget {
 class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
   late bool _isExpanded;
 
+  bool get _hasManagerAlert =>
+      widget.managerAlertMessage != null &&
+      widget.managerAlertMessage!.trim().isNotEmpty;
+
+  bool get _hasPersonalAlert =>
+      widget.hasPendingTask &&
+      widget.pendingTaskMessage != null &&
+      widget.pendingTaskMessage!.trim().isNotEmpty;
+
+  bool get _hasAnyAlert => _hasManagerAlert || widget.hasPendingTask;
+
   @override
   void initState() {
     super.initState();
-    _isExpanded = widget.hasPendingTask;
+    _isExpanded = _hasAnyAlert;
   }
 
   @override
   void didUpdateWidget(covariant CockpitModuleCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.hasPendingTask && !oldWidget.hasPendingTask) {
+    final oldHadAlert =
+        (oldWidget.managerAlertMessage != null &&
+            oldWidget.managerAlertMessage!.trim().isNotEmpty) ||
+        oldWidget.hasPendingTask;
+    if (_hasAnyAlert && !oldHadAlert) {
       setState(() {
         _isExpanded = true;
       });
@@ -64,27 +98,61 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
     });
   }
 
+  // ==========================================
+  // FILE: lib/core/widgets/cockpit_module_card.dart (2/4)
+  // ==========================================
   @override
   Widget build(BuildContext context) {
     final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
     );
 
-    // 2段階アラート配色（レベル2: 超過・危険＝critical / レベル1: 要対応＝warning）
-    final Color alertAccentColor = widget.isCriticalAlert
+    final bool anyCritical =
+        (_hasManagerAlert && widget.isManagerCriticalAlert) ||
+        (widget.hasPendingTask && widget.isCriticalAlert);
+
+    final Color overallAccentColor = anyCritical
         ? palette.critical
         : palette.warning;
-    final Color alertBgColor = alertAccentColor.withValues(
+
+    final Color personalAccentColor = widget.isCriticalAlert
+        ? palette.critical
+        : palette.warning;
+    final Color personalBgColor = personalAccentColor.withValues(
       alpha: palette.isLight ? 0.12 : 0.20,
     );
-    final Color alertTextColor = widget.isCriticalAlert
+    final Color personalTextColor = widget.isCriticalAlert
         ? palette.critical
         : palette.textPrimary;
 
-    final borderColor = widget.hasPendingTask
-        ? alertAccentColor
-        : palette.border;
-    final borderWidth = widget.hasPendingTask ? 1.5 : 1.0;
+    final Color managerAccentColor = widget.isManagerCriticalAlert
+        ? palette.critical
+        : palette.warning;
+    final Color managerBgColor = managerAccentColor.withValues(
+      alpha: palette.isLight ? 0.12 : 0.20,
+    );
+    final Color managerTextColor = widget.isManagerCriticalAlert
+        ? palette.critical
+        : palette.textPrimary;
+
+    final borderColor = _hasAnyAlert ? overallAccentColor : palette.border;
+    final borderWidth = _hasAnyAlert ? 1.5 : 1.0;
+
+    final String? collapsedMessage = _hasManagerAlert
+        ? widget.managerAlertMessage
+        : (_hasPersonalAlert ? widget.pendingTaskMessage : null);
+    final bool collapsedIsCritical = _hasManagerAlert
+        ? widget.isManagerCriticalAlert
+        : widget.isCriticalAlert;
+    final Color collapsedAccent = collapsedIsCritical
+        ? palette.critical
+        : palette.warning;
+    final Color collapsedBg = collapsedAccent.withValues(
+      alpha: palette.isLight ? 0.12 : 0.20,
+    );
+    final Color collapsedText = collapsedIsCritical
+        ? palette.critical
+        : palette.textPrimary;
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 220),
@@ -94,10 +162,10 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
         color: palette.card,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: borderColor, width: borderWidth),
-        boxShadow: widget.hasPendingTask
+        boxShadow: _hasAnyAlert
             ? [
                 BoxShadow(
-                  color: alertAccentColor.withValues(alpha: 0.20),
+                  color: overallAccentColor.withValues(alpha: 0.20),
                   blurRadius: 12,
                   spreadRadius: 0.5,
                   offset: const Offset(0, 2),
@@ -188,18 +256,18 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
                           child: Icon(
                             Icons.keyboard_arrow_down_rounded,
                             size: 22,
-                            color: widget.hasPendingTask
-                                ? alertAccentColor
+                            color: _hasAnyAlert
+                                ? overallAccentColor
                                 : palette.textSecondary,
                           ),
                         ),
                       ],
                     ),
-
-                    // 2行目（全幅1列）：折りたたみ時のアラート
-                    if (!_isExpanded &&
-                        widget.hasPendingTask &&
-                        widget.pendingTaskMessage != null) ...[
+                    // ==========================================
+                    // FILE: lib/core/widgets/cockpit_module_card.dart (3/4)
+                    // ==========================================
+                    // 折りたたみ時のコンパクトアラート表示
+                    if (!_isExpanded && collapsedMessage != null) ...[
                       const SizedBox(height: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(
@@ -207,31 +275,31 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
                           vertical: 5,
                         ),
                         decoration: BoxDecoration(
-                          color: alertBgColor,
+                          color: collapsedBg,
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(
-                            color: alertAccentColor.withValues(alpha: 0.55),
+                            color: collapsedAccent.withValues(alpha: 0.55),
                             width: 0.8,
                           ),
                         ),
                         child: Row(
                           children: [
                             Icon(
-                              widget.isCriticalAlert
+                              collapsedIsCritical
                                   ? Icons.error_outline_rounded
                                   : Icons.warning_amber_rounded,
                               size: 14,
-                              color: alertAccentColor,
+                              color: collapsedAccent,
                             ),
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
-                                widget.pendingTaskMessage!,
+                                collapsedMessage,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: typo.bodySmall.copyWith(
-                                  color: alertTextColor,
-                                  fontWeight: widget.isCriticalAlert
+                                  color: collapsedText,
+                                  fontWeight: collapsedIsCritical
                                       ? FontWeight.w700
                                       : FontWeight.w600,
                                   height: 1.3,
@@ -248,7 +316,7 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
             ),
 
             // ==========================================
-            // 2. アコーディオン展開エリア (AnimatedSize)
+            // 2. アコーディオン展開エリア (①〜④ 共通4段構成)
             // ==========================================
             AnimatedSize(
               duration: const Duration(milliseconds: 240),
@@ -269,9 +337,129 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // 未完了タスク警告バナー (展開時詳細表示)
-                          if (widget.hasPendingTask &&
-                              widget.pendingTaskMessage != null) ...[
+                          // ① 管理者・担当者向けアラート
+                          if (_hasManagerAlert) ...[
+                            Container(
+                              width: double.infinity,
+                              margin: const EdgeInsets.only(bottom: 8),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: managerBgColor,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: managerAccentColor.withValues(
+                                    alpha: 0.55,
+                                  ),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    widget.isManagerCriticalAlert
+                                        ? Icons.error_outline_rounded
+                                        : Icons.admin_panel_settings_outlined,
+                                    color: managerAccentColor,
+                                    size: 18,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      widget.managerAlertMessage!,
+                                      style: typo.bodySmall.copyWith(
+                                        color: managerTextColor,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+
+                          // ② チーム進捗画面へボタン（チーム運用時）
+                          if (widget.onTeamProgressTap != null) ...[
+                            Container(
+                              width: double.infinity,
+                              margin: const EdgeInsets.only(bottom: 12),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 7,
+                              ),
+                              decoration: BoxDecoration(
+                                color: palette.primaryContainer.withValues(
+                                  alpha: 0.55,
+                                ),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: palette.primary.withValues(
+                                    alpha: 0.35,
+                                  ),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.groups_outlined,
+                                    size: 16,
+                                    color: palette.primary,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      widget.teamProgressSummary ?? 'チーム管理・承認',
+                                      style: typo.caption.copyWith(
+                                        color: palette.textPrimary,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                  InkWell(
+                                    onTap: () {
+                                      HapticFeedback.lightImpact();
+                                      widget.onTeamProgressTap!();
+                                    },
+                                    borderRadius: BorderRadius.circular(6),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: palette.primary,
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            'チーム進捗画面へ',
+                                            style: typo.caption.copyWith(
+                                              color: palette.onPrimary,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 2),
+                                          Icon(
+                                            Icons.chevron_right_rounded,
+                                            size: 14,
+                                            color: palette.onPrimary,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                          // ==========================================
+                          // FILE: lib/core/widgets/cockpit_module_card.dart (4/4)
+                          // ==========================================
+                          // ③ 個人向けアラート
+                          if (_hasPersonalAlert) ...[
                             Container(
                               width: double.infinity,
                               margin: const EdgeInsets.only(bottom: 12),
@@ -280,10 +468,10 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
                                 vertical: 8,
                               ),
                               decoration: BoxDecoration(
-                                color: alertBgColor,
+                                color: personalBgColor,
                                 borderRadius: BorderRadius.circular(8),
                                 border: Border.all(
-                                  color: alertAccentColor.withValues(
+                                  color: personalAccentColor.withValues(
                                     alpha: 0.55,
                                   ),
                                 ),
@@ -294,7 +482,7 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
                                     widget.isCriticalAlert
                                         ? Icons.error_outline_rounded
                                         : Icons.warning_amber_rounded,
-                                    color: alertAccentColor,
+                                    color: personalAccentColor,
                                     size: 18,
                                   ),
                                   const SizedBox(width: 8),
@@ -302,7 +490,7 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
                                     child: Text(
                                       widget.pendingTaskMessage!,
                                       style: typo.bodySmall.copyWith(
-                                        color: alertTextColor,
+                                        color: personalTextColor,
                                         fontWeight: widget.isCriticalAlert
                                             ? FontWeight.w700
                                             : FontWeight.w600,
@@ -313,9 +501,11 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
                               ),
                             ),
                           ],
-                          // モジュール固有プレビューコンテンツ
+
+                          // ④ 詳細内容（自分用のプレビューコンテンツ）
                           widget.accordionContent,
-                          // 右下 詳細画面リンク
+
+                          // ④末尾 右下 詳細画面リンク
                           if (widget.onDetailTap != null) ...[
                             const SizedBox(height: 10),
                             Align(
