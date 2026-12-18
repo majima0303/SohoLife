@@ -14,6 +14,8 @@ import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/widgets/soho_common_widgets.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
+import '../../core/widgets/soho_common_widgets.dart'
+    show SohoLockBanner, SohoSheetHeader;
 import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import 'sales_model.dart';
@@ -605,79 +607,60 @@ class _SalesQuickSheetState extends ConsumerState<SalesEditSheet> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          _isNewFromEstimate
-                              ? '💰 見積から単月請求書作成 (${_currentEditRecord!.displayCode})'
-                              : isExistingEdit
-                              ? '💰 販売・明細編集 (${_currentEditRecord!.displayCode})'
-                              : '💰 見積・売上新規登録',
-                          style: typo.titleMedium.copyWith(
-                            fontWeight: FontWeight.bold,
-                            fontFamily: 'Monospace',
+                  SohoSheetHeader(
+                    palette: palette,
+                    typo: typo,
+                    icon: Icons.monetization_on_rounded,
+                    title: _isNewFromEstimate
+                        ? '💰 見積から単月請求書作成 (${_currentEditRecord!.displayCode})'
+                        : isExistingEdit
+                        ? '💰 販売・明細編集 (${_currentEditRecord!.displayCode})'
+                        : '💰 見積・売上新規登録',
+                    actions: [
+                      if (isExistingEdit) ...[
+                        IconButton(
+                          icon: Icon(
+                            Icons.picture_as_pdf_rounded,
+                            color: palette.primary,
+                            size: 20,
                           ),
-                          overflow: TextOverflow.ellipsis,
+                          tooltip: '帳票PDFプレビュー',
+                          onPressed: () {
+                            final rec = _currentEditRecord!;
+                            final docTitle = rec.isEstimateRecord
+                                ? '御見積書'
+                                : '適格請求書';
+                            Navigator.push(
+                              context,
+                              CupertinoPageRoute<void>(
+                                builder: (_) => SohoDocumentPreviewPage(
+                                  title: '$docTitle (${rec.displayCode})',
+                                  fileName: '${rec.displayCode}.pdf',
+                                  buildPdf: () => ref
+                                      .read(salesPdfGeneratorProvider)
+                                      .generateDocumentPdf(
+                                        record: rec,
+                                        currentSettings: ref.read(
+                                          settingsProvider,
+                                        ),
+                                      ),
+                                ),
+                              ),
+                            );
+                          },
                         ),
-                      ),
-                      Row(
-                        children: [
-                          if (isExistingEdit) ...[
-                            IconButton(
-                              icon: Icon(
-                                Icons.picture_as_pdf_rounded,
-                                color: palette.primary,
-                                size: 20,
-                              ),
-                              tooltip: '帳票PDFプレビュー',
-                              onPressed: () {
-                                final rec = _currentEditRecord!;
-                                final docTitle = rec.isEstimateRecord
-                                    ? '御見積書'
-                                    : '適格請求書';
-                                Navigator.push(
-                                  context,
-                                  CupertinoPageRoute<void>(
-                                    builder: (_) => SohoDocumentPreviewPage(
-                                      title: '$docTitle (${rec.displayCode})',
-                                      fileName: '${rec.displayCode}.pdf',
-                                      buildPdf: () => ref
-                                          .read(salesPdfGeneratorProvider)
-                                          .generateDocumentPdf(
-                                            record: rec,
-                                            currentSettings: ref.read(
-                                              settingsProvider,
-                                            ),
-                                          ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                            IconButton(
-                              icon: Icon(
-                                Icons.copy_rounded,
-                                color: palette.primary,
-                                size: 20,
-                              ),
-                              tooltip: '編集内容を保存して翌月分を連続作成',
-                              onPressed: _saveAndSwitchToNextMonthDuplicate,
-                            ),
-                          ],
-                          IconButton(
-                            icon: Icon(
-                              Icons.close_rounded,
-                              color: palette.textSecondary,
-                            ),
-                            onPressed: () => Navigator.pop(context),
+                        IconButton(
+                          icon: Icon(
+                            Icons.copy_rounded,
+                            color: palette.primary,
+                            size: 20,
                           ),
-                        ],
-                      ),
+                          tooltip: '編集内容を保存して翌月分を連続作成',
+                          onPressed: _saveAndSwitchToNextMonthDuplicate,
+                        ),
+                      ],
                     ],
                   ),
-                  Divider(color: palette.border),
                   const SizedBox(height: 8),
                   if (isClosedYear) ...[
                     SohoLockBanner(

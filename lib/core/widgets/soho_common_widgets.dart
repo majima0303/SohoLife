@@ -247,11 +247,12 @@ class SohoSearchField extends StatelessWidget {
   }
 }
 
-/// 📑 全編集シート共通 モーダルヘッダー（タイトル ＋ 補助アクション ＋ 閉じるボタン）
+/// 📑 全編集シート共通 モーダルヘッダー（アイコン ＋ タイトル ＋ 補助アクション ＋ 閉じるボタン）
 class SohoSheetHeader extends StatelessWidget {
   final AppThemePalette palette;
   final SohoTypography typo;
   final String title;
+  final IconData? icon;
   final List<Widget> actions;
   final VoidCallback? onClose;
   final bool showDivider;
@@ -261,6 +262,7 @@ class SohoSheetHeader extends StatelessWidget {
     required this.palette,
     required this.typo,
     required this.title,
+    this.icon,
     this.actions = const [],
     this.onClose,
     this.showDivider = true,
@@ -274,6 +276,10 @@ class SohoSheetHeader extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
+            if (icon != null) ...[
+              Icon(icon, color: palette.primary, size: 20),
+              const SizedBox(width: 8),
+            ],
             Expanded(
               child: Text(
                 title,

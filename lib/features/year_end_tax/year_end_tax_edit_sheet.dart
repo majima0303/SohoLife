@@ -13,7 +13,8 @@ import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/vault/receipt_storage_repository.dart';
-import '../../core/widgets/soho_common_widgets.dart';
+import '../../core/widgets/soho_common_widgets.dart'
+    show SohoSheetHeader, sohoInputDecoration;
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
 import '../settings/settings_provider.dart';

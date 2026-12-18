@@ -6,6 +6,8 @@ import 'package:intl/intl.dart';
 
 import '../../core/theme/soho_theme_extension.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
+import '../../core/widgets/soho_common_widgets.dart'
+    show SohoSheetHeader, sohoInputDecoration;
 import 'tax_payment_model.dart';
 import 'tax_payment_provider.dart';
 
@@ -153,30 +155,19 @@ class _TaxPaymentEditSheetState extends ConsumerState<TaxPaymentEditSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(Icons.account_balance, color: palette.primary, size: 20),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '${r.taxCategory.label}（${r.displayCode}）',
-                  style: typo.titleMedium.copyWith(
-                    fontFamily: 'Monospace',
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              IconButton(
-                onPressed: () => Navigator.of(context).pop(),
-                icon: Icon(Icons.close, color: palette.textSecondary),
-              ),
-            ],
+          SohoSheetHeader(
+            palette: palette,
+            typo: typo,
+            icon: Icons.account_balance,
+            title: '${r.taxCategory.label}（${r.displayCode}）',
+            showDivider: false,
           ),
           Text(
             '${r.targetPeriod} / 法定期限: ${DateFormat('yyyy/MM/dd').format(r.dueDate)}',
             style: typo.bodySmall.copyWith(color: palette.textSecondary),
           ),
-          const Divider(height: 20),
+          Divider(height: 20, color: palette.border),
+
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
@@ -234,13 +225,11 @@ class _TaxPaymentEditSheetState extends ConsumerState<TaxPaymentEditSheet> {
               fontWeight: FontWeight.bold,
             ),
             onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(
+            decoration: sohoInputDecoration(
+              palette,
+              typo,
               labelText: isFinal ? '申告書 確定年税額（円）' : '納付書 確定税額（円）',
-              labelStyle: typo.bodySmall.copyWith(color: palette.textSecondary),
               prefixText: '¥ ',
-              filled: true,
-              fillColor: palette.background.withValues(alpha: 0.6),
-              border: const OutlineInputBorder(),
             ),
           ),
           if (isFinal && r.interimDeductedTax > 0) ...[

@@ -45,7 +45,7 @@ class SohoLifeApp extends ConsumerWidget {
 
     return MaterialApp(
       title: 'SOHO LIFE',
-      debugShowCheckedModeBanner: true,
+      debugShowCheckedModeBanner: false,
 
       // 明暗モード × カラーテーマ × 文字倍率の動的適用
       theme: resolvedTheme,

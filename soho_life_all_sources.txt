@@ -186,7 +186,7 @@ class SohoLifeApp extends ConsumerWidget {
 
     return MaterialApp(
       title: 'SOHO LIFE',
-      debugShowCheckedModeBanner: true,
+      debugShowCheckedModeBanner: false,
 
       // 明暗モード × カラーテーマ × 文字倍率の動的適用
       theme: resolvedTheme,
@@ -313,7 +313,7 @@ enum ModuleType {
       case ModuleType.payroll:
         return '👔 給与・報酬';
       case ModuleType.sales:
-        return '💰 売上・入金管理';
+        return '💰 販売・売上管理';
       case ModuleType.accounting:
         return '📒 会計・帳簿';
       case ModuleType.yearEndTax:
@@ -4766,11 +4766,12 @@ class SohoSearchField extends StatelessWidget {
   }
 }
 
-/// 📑 全編集シート共通 モーダルヘッダー（タイトル ＋ 補助アクション ＋ 閉じるボタン）
+/// 📑 全編集シート共通 モーダルヘッダー（アイコン ＋ タイトル ＋ 補助アクション ＋ 閉じるボタン）
 class SohoSheetHeader extends StatelessWidget {
   final AppThemePalette palette;
   final SohoTypography typo;
   final String title;
+  final IconData? icon;
   final List<Widget> actions;
   final VoidCallback? onClose;
   final bool showDivider;
@@ -4780,6 +4781,7 @@ class SohoSheetHeader extends StatelessWidget {
     required this.palette,
     required this.typo,
     required this.title,
+    this.icon,
     this.actions = const [],
     this.onClose,
     this.showDivider = true,
@@ -4793,6 +4795,10 @@ class SohoSheetHeader extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
+            if (icon != null) ...[
+              Icon(icon, color: palette.primary, size: 20),
+              const SizedBox(width: 8),
+            ],
             Expanded(
               child: Text(
                 title,
@@ -6740,7 +6746,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
         ),
         if (!isClosed)
           IconButton(
-            icon: Icon(Icons.add_rounded, color: palette.primary),
+            icon: Icon(Icons.add_circle_rounded, color: palette.primary),
             tooltip: '特例ダイレクト仕訳登録',
             onPressed: () async {
               await showSohoAdaptiveSheet<void>(
@@ -8203,6 +8209,7 @@ import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
+import '../../core/widgets/soho_common_widgets.dart' show SohoSheetHeader;
 import '../settings/settings_provider.dart';
 import 'accounting_model.dart';
 import 'accounting_provider.dart';
@@ -8393,29 +8400,14 @@ class _ManualJournalSheetState extends ConsumerState<AccountingEditSheet> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        isEdit
-                            ? '📒 特例仕訳編集 (${widget.editEntry!.displayCode})'
-                            : '📒 特例ダイレクト仕訳登録',
-                        style: typo.titleMedium.copyWith(
-                          fontWeight: FontWeight.bold,
-                          fontFamily: 'Monospace',
-                        ),
-                      ),
-                      IconButton(
-                        icon: Icon(
-                          Icons.close_rounded,
-                          color: palette.textSecondary,
-                        ),
-                        onPressed: () => Navigator.pop(context),
-                      ),
-                    ],
+                  SohoSheetHeader(
+                    palette: palette,
+                    typo: typo,
+                    icon: Icons.account_balance_rounded,
+                    title: isEdit
+                        ? '📒 特例仕訳編集 (${widget.editEntry!.displayCode})'
+                        : '📒 特例ダイレクト仕訳登録',
                   ),
-                  Divider(color: palette.border),
-
                   // 1. ワンタップ定型テンプレート
                   Text(
                     '定型プリセット（ワンタップ入力）',
@@ -20486,6 +20478,7 @@ import '../../core/vault/local_device_settings_storage.dart';
 import '../../core/vault/receipt_storage_repository.dart';
 import '../../core/widgets/soho_common_widgets.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
+import '../../core/widgets/soho_common_widgets.dart' show SohoSheetHeader;
 import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import 'expense_model.dart';
@@ -20987,25 +20980,15 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  // タイトルバー
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.receipt_long_rounded,
-                        color: palette.primary,
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          isDraftRecord
-                              ? '🤖 OCR仮登録の確認・確定'
-                              : (isEditing ? '📸 経費明細の編集' : '📸 経費クイック登録'),
-                          style: typo.titleMedium.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
+                  SohoSheetHeader(
+                    palette: palette,
+                    typo: typo,
+                    icon: Icons.receipt_long_rounded,
+
+                    title: isDraftRecord
+                        ? '🤖 OCR仮登録の確認・確定'
+                        : (isEditing ? '📸 経費明細の編集' : '📸 経費クイック登録'),
+                    actions: [
                       if (isEditing && !isReadOnly)
                         IconButton(
                           icon: Icon(
@@ -21016,16 +20999,9 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
                           onPressed: () =>
                               confirmDelete(context, widget.initialRecord!),
                         ),
-                      IconButton(
-                        icon: Icon(
-                          Icons.close_rounded,
-                          color: palette.textSecondary,
-                        ),
-                        onPressed: () => Navigator.pop(context),
-                      ),
                     ],
                   ),
-                  Divider(color: palette.border, height: 16),
+
                   if (isClosedYear) ...[
                     SohoLockBanner(
                       palette: palette,
@@ -30095,27 +30071,12 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 5,
-                    decoration: BoxDecoration(
-                      color: palette.border,
-                      borderRadius: BorderRadius.circular(2.5),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        sheetTitle,
-                        style: typo.titleMedium.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
+                SohoSheetHeader(
+                  palette: palette,
+                  typo: typo,
+                  icon: Icons.account_balance_wallet_rounded,
+                  title: sheetTitle,
+                  actions: [
                     IconButton(
                       tooltip: isBonus ? '賞与支払明細書 PDF 出力' : '給与支払明細書 PDF 出力',
                       icon: Icon(
@@ -30223,16 +30184,9 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                         },
                       ),
                     ],
-                    IconButton(
-                      icon: Icon(
-                        Icons.close_rounded,
-                        color: palette.textSecondary,
-                      ),
-                      onPressed: () => Navigator.pop(context),
-                    ),
                   ],
                 ),
-                Divider(color: palette.border, height: 16),
+
                 Flexible(
                   child: SingleChildScrollView(
                     child: Column(
@@ -36028,6 +35982,8 @@ import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/widgets/soho_common_widgets.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
+import '../../core/widgets/soho_common_widgets.dart'
+    show SohoLockBanner, SohoSheetHeader;
 import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import 'sales_model.dart';
@@ -36619,79 +36575,60 @@ class _SalesQuickSheetState extends ConsumerState<SalesEditSheet> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          _isNewFromEstimate
-                              ? '💰 見積から単月請求書作成 (${_currentEditRecord!.displayCode})'
-                              : isExistingEdit
-                              ? '💰 販売・明細編集 (${_currentEditRecord!.displayCode})'
-                              : '💰 見積・売上新規登録',
-                          style: typo.titleMedium.copyWith(
-                            fontWeight: FontWeight.bold,
-                            fontFamily: 'Monospace',
+                  SohoSheetHeader(
+                    palette: palette,
+                    typo: typo,
+                    icon: Icons.monetization_on_rounded,
+                    title: _isNewFromEstimate
+                        ? '💰 見積から単月請求書作成 (${_currentEditRecord!.displayCode})'
+                        : isExistingEdit
+                        ? '💰 販売・明細編集 (${_currentEditRecord!.displayCode})'
+                        : '💰 見積・売上新規登録',
+                    actions: [
+                      if (isExistingEdit) ...[
+                        IconButton(
+                          icon: Icon(
+                            Icons.picture_as_pdf_rounded,
+                            color: palette.primary,
+                            size: 20,
                           ),
-                          overflow: TextOverflow.ellipsis,
+                          tooltip: '帳票PDFプレビュー',
+                          onPressed: () {
+                            final rec = _currentEditRecord!;
+                            final docTitle = rec.isEstimateRecord
+                                ? '御見積書'
+                                : '適格請求書';
+                            Navigator.push(
+                              context,
+                              CupertinoPageRoute<void>(
+                                builder: (_) => SohoDocumentPreviewPage(
+                                  title: '$docTitle (${rec.displayCode})',
+                                  fileName: '${rec.displayCode}.pdf',
+                                  buildPdf: () => ref
+                                      .read(salesPdfGeneratorProvider)
+                                      .generateDocumentPdf(
+                                        record: rec,
+                                        currentSettings: ref.read(
+                                          settingsProvider,
+                                        ),
+                                      ),
+                                ),
+                              ),
+                            );
+                          },
                         ),
-                      ),
-                      Row(
-                        children: [
-                          if (isExistingEdit) ...[
-                            IconButton(
-                              icon: Icon(
-                                Icons.picture_as_pdf_rounded,
-                                color: palette.primary,
-                                size: 20,
-                              ),
-                              tooltip: '帳票PDFプレビュー',
-                              onPressed: () {
-                                final rec = _currentEditRecord!;
-                                final docTitle = rec.isEstimateRecord
-                                    ? '御見積書'
-                                    : '適格請求書';
-                                Navigator.push(
-                                  context,
-                                  CupertinoPageRoute<void>(
-                                    builder: (_) => SohoDocumentPreviewPage(
-                                      title: '$docTitle (${rec.displayCode})',
-                                      fileName: '${rec.displayCode}.pdf',
-                                      buildPdf: () => ref
-                                          .read(salesPdfGeneratorProvider)
-                                          .generateDocumentPdf(
-                                            record: rec,
-                                            currentSettings: ref.read(
-                                              settingsProvider,
-                                            ),
-                                          ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                            IconButton(
-                              icon: Icon(
-                                Icons.copy_rounded,
-                                color: palette.primary,
-                                size: 20,
-                              ),
-                              tooltip: '編集内容を保存して翌月分を連続作成',
-                              onPressed: _saveAndSwitchToNextMonthDuplicate,
-                            ),
-                          ],
-                          IconButton(
-                            icon: Icon(
-                              Icons.close_rounded,
-                              color: palette.textSecondary,
-                            ),
-                            onPressed: () => Navigator.pop(context),
+                        IconButton(
+                          icon: Icon(
+                            Icons.copy_rounded,
+                            color: palette.primary,
+                            size: 20,
                           ),
-                        ],
-                      ),
+                          tooltip: '編集内容を保存して翌月分を連続作成',
+                          onPressed: _saveAndSwitchToNextMonthDuplicate,
+                        ),
+                      ],
                     ],
                   ),
-                  Divider(color: palette.border),
                   const SizedBox(height: 8),
                   if (isClosedYear) ...[
                     SohoLockBanner(
@@ -37659,7 +37596,7 @@ class SalesHomeCard extends ConsumerWidget {
     });
 
     return CockpitModuleCard(
-      title: '販売管理',
+      title: '販売・売上管理',
       summaryLabel: '今月の売上',
       mainSummary: formattedTotal,
       icon: Container(
@@ -40166,7 +40103,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
       children: [
         const SizedBox(height: 8),
         Text(
-          '💰 販売・売上入金管理 詳細設定',
+          '💰 販売・売上管理 詳細設定',
           style: typo.titleMedium.copyWith(fontFamily: 'Monospace'),
         ),
         const SizedBox(height: 12),

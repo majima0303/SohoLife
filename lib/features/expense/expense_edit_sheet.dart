@@ -22,6 +22,7 @@ import '../../core/vault/local_device_settings_storage.dart';
 import '../../core/vault/receipt_storage_repository.dart';
 import '../../core/widgets/soho_common_widgets.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
+import '../../core/widgets/soho_common_widgets.dart' show SohoSheetHeader;
 import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import 'expense_model.dart';
@@ -523,25 +524,15 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  // タイトルバー
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.receipt_long_rounded,
-                        color: palette.primary,
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          isDraftRecord
-                              ? '🤖 OCR仮登録の確認・確定'
-                              : (isEditing ? '📸 経費明細の編集' : '📸 経費クイック登録'),
-                          style: typo.titleMedium.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
+                  SohoSheetHeader(
+                    palette: palette,
+                    typo: typo,
+                    icon: Icons.receipt_long_rounded,
+
+                    title: isDraftRecord
+                        ? '🤖 OCR仮登録の確認・確定'
+                        : (isEditing ? '📸 経費明細の編集' : '📸 経費クイック登録'),
+                    actions: [
                       if (isEditing && !isReadOnly)
                         IconButton(
                           icon: Icon(
@@ -552,16 +543,9 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
                           onPressed: () =>
                               confirmDelete(context, widget.initialRecord!),
                         ),
-                      IconButton(
-                        icon: Icon(
-                          Icons.close_rounded,
-                          color: palette.textSecondary,
-                        ),
-                        onPressed: () => Navigator.pop(context),
-                      ),
                     ],
                   ),
-                  Divider(color: palette.border, height: 16),
+
                   if (isClosedYear) ...[
                     SohoLockBanner(
                       palette: palette,

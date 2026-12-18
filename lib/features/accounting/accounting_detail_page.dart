@@ -127,7 +127,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
         ),
         if (!isClosed)
           IconButton(
-            icon: Icon(Icons.add_rounded, color: palette.primary),
+            icon: Icon(Icons.add_circle_rounded, color: palette.primary),
             tooltip: '特例ダイレクト仕訳登録',
             onPressed: () async {
               await showSohoAdaptiveSheet<void>(

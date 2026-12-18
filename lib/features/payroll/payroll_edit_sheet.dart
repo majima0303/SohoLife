@@ -953,27 +953,12 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 5,
-                    decoration: BoxDecoration(
-                      color: palette.border,
-                      borderRadius: BorderRadius.circular(2.5),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        sheetTitle,
-                        style: typo.titleMedium.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
+                SohoSheetHeader(
+                  palette: palette,
+                  typo: typo,
+                  icon: Icons.account_balance_wallet_rounded,
+                  title: sheetTitle,
+                  actions: [
                     IconButton(
                       tooltip: isBonus ? '賞与支払明細書 PDF 出力' : '給与支払明細書 PDF 出力',
                       icon: Icon(
@@ -1081,16 +1066,9 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                         },
                       ),
                     ],
-                    IconButton(
-                      icon: Icon(
-                        Icons.close_rounded,
-                        color: palette.textSecondary,
-                      ),
-                      onPressed: () => Navigator.pop(context),
-                    ),
                   ],
                 ),
-                Divider(color: palette.border, height: 16),
+
                 Flexible(
                   child: SingleChildScrollView(
                     child: Column(

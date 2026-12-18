@@ -10,6 +10,7 @@ import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
+import '../../core/widgets/soho_common_widgets.dart' show SohoSheetHeader;
 import '../settings/settings_provider.dart';
 import 'accounting_model.dart';
 import 'accounting_provider.dart';
@@ -200,29 +201,14 @@ class _ManualJournalSheetState extends ConsumerState<AccountingEditSheet> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        isEdit
-                            ? '📒 特例仕訳編集 (${widget.editEntry!.displayCode})'
-                            : '📒 特例ダイレクト仕訳登録',
-                        style: typo.titleMedium.copyWith(
-                          fontWeight: FontWeight.bold,
-                          fontFamily: 'Monospace',
-                        ),
-                      ),
-                      IconButton(
-                        icon: Icon(
-                          Icons.close_rounded,
-                          color: palette.textSecondary,
-                        ),
-                        onPressed: () => Navigator.pop(context),
-                      ),
-                    ],
+                  SohoSheetHeader(
+                    palette: palette,
+                    typo: typo,
+                    icon: Icons.account_balance_rounded,
+                    title: isEdit
+                        ? '📒 特例仕訳編集 (${widget.editEntry!.displayCode})'
+                        : '📒 特例ダイレクト仕訳登録',
                   ),
-                  Divider(color: palette.border),
-
                   // 1. ワンタップ定型テンプレート
                   Text(
                     '定型プリセット（ワンタップ入力）',
