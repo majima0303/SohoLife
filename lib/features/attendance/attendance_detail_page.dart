@@ -510,12 +510,23 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              '📅 日別勤怠明細一覧',
-              style: typo.bodyMedium.copyWith(
-                fontWeight: FontWeight.bold,
-                fontFamily: 'Monospace',
-              ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.calendar_month_rounded,
+                  size: 16,
+                  color: palette.primary,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '日別勤怠明細一覧',
+                  style: typo.bodyMedium.copyWith(
+                    fontWeight: FontWeight.bold,
+                    fontFamily: 'Monospace',
+                  ),
+                ),
+              ],
             ),
             Text(
               '全 $daysInMonth 日間',
@@ -999,11 +1010,23 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    '📊 案件別工数配分 (${record.allocations.length}件)',
-                    style: typo.bodyMedium.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.pie_chart_outline_rounded,
+                        size: 18,
+                        color: palette.primary,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          '案件別工数配分 (${record.allocations.length}件)',
+                          style: typo.bodyMedium.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   Divider(height: 18, color: palette.border),
                   ...record.allocations.map((alloc) {
@@ -1253,7 +1276,22 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('📄 月次勤務表・作業報告書PDF ($ymLabel)', style: typo.titleMedium),
+            Row(
+              children: [
+                Icon(
+                  Icons.picture_as_pdf_rounded,
+                  size: 18,
+                  color: palette.primary,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    '月次勤務表・作業報告書PDF ($ymLabel)',
+                    style: typo.titleMedium,
+                  ),
+                ),
+              ],
+            ),
             const SizedBox(height: 8),
             Text(
               '出力する対象を選択してください（取引先提出用は案件別抽出が便利です）。',

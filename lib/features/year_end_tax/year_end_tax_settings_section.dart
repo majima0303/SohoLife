@@ -15,7 +15,7 @@ import 'year_end_tax_detail_page.dart';
 import 'year_end_tax_model.dart';
 import 'year_end_tax_provider.dart';
 
-/// 📑 年末調整モジュール詳細設定UIセクション (`YearEndTaxSettingsSection`)
+///  年末調整モジュール詳細設定UIセクション (`YearEndTaxSettingsSection`)
 class YearEndTaxSettingsSection extends ConsumerWidget {
   const YearEndTaxSettingsSection({super.key});
 
@@ -50,7 +50,7 @@ class YearEndTaxSettingsSection extends ConsumerWidget {
         const SizedBox(height: 8),
         SohoSectionHeader(
           palette: palette,
-          title: '📑 年末調整・源泉徴収還付設定',
+          title: '年末調整・源泉徴収還付設定',
           trailing: GestureDetector(
             onTap: () {
               Navigator.push(

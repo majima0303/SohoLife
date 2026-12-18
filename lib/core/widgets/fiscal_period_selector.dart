@@ -209,7 +209,7 @@ class _FiscalPeriodSelectorState extends ConsumerState<FiscalPeriodSelector> {
               children: [
                 Expanded(
                   child: Text(
-                    '■ 期間指定（単月・複数範囲選択）',
+                    '期間指定（単月・複数範囲選択）',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: typo.caption.copyWith(fontWeight: FontWeight.bold),

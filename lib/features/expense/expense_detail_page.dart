@@ -260,7 +260,7 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            Icons.receipt_long_rounded,
+            ModuleType.expense.icon,
             size: 48,
             color: palette.textSecondary.withValues(alpha: 0.6),
           ),

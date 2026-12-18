@@ -1012,11 +1012,7 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
             borderWidth: 1.2,
             child: Row(
               children: [
-                Icon(
-                  Icons.receipt_long_rounded,
-                  color: palette.primary,
-                  size: 20,
-                ),
+                Icon(ModuleType.expense.icon, color: palette.primary, size: 20),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Column(

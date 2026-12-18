@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../core/constants/module_type.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
@@ -149,7 +150,7 @@ class _ReceiptBatchImportSheetState
           builder: (ctx) => AlertDialog(
             backgroundColor: palette.card,
             title: Text(
-              '📷 撮影完了（現在 ${_pendingFiles.length}枚）',
+              '撮影完了（現在 ${_pendingFiles.length}枚）',
               style: typo.titleMedium,
             ),
             content: Text('続けて次の領収書を撮影しますか？', style: typo.bodyMedium),
@@ -276,8 +277,8 @@ class _ReceiptBatchImportSheetState
                   Expanded(
                     child: Text(
                       _isMobilePlatform
-                          ? '📷 領収書 連続撮影・一括取込'
-                          : '🖼️ 証憑 一括アップロード（画像・PDF）',
+                          ? '領収書 連続撮影・一括取込'
+                          : '証憑 一括アップロード（画像・PDF）',
                       style: typo.titleMedium.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
@@ -407,7 +408,7 @@ class _ReceiptBatchImportSheetState
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(
-                              Icons.receipt_long_rounded,
+                              ModuleType.expense.icon,
                               size: 36,
                               color: palette.textSecondary.withValues(
                                 alpha: 0.6,

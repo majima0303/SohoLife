@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/constants/module_type.dart';
+
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
@@ -57,11 +59,7 @@ class SalesHomeCard extends ConsumerWidget {
           color: palette.primaryContainer,
           borderRadius: BorderRadius.circular(8),
         ),
-        child: Icon(
-          Icons.monetization_on_rounded,
-          color: palette.primary,
-          size: 18,
-        ),
+        child: Icon(ModuleType.sales.icon, color: palette.primary, size: 18),
       ),
       hasPendingTask: hasWarning,
       isCriticalAlert: hasOverdueReceivable,

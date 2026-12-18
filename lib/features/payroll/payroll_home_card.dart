@@ -163,11 +163,7 @@ class PayrollHomeCard extends ConsumerWidget {
           color: palette.primaryContainer,
           borderRadius: BorderRadius.circular(8),
         ),
-        child: Icon(
-          Icons.account_balance_wallet_rounded,
-          color: palette.primary,
-          size: 18,
-        ),
+        child: Icon(ModuleType.payroll.icon, color: palette.primary, size: 18),
       ),
       hasPendingTask: hasPendingTask,
       isCriticalAlert: overdueRecords.isNotEmpty,

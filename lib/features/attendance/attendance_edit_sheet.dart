@@ -243,8 +243,14 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceEditSheet> {
                         children: [
                           Row(
                             children: [
+                              Icon(
+                                ModuleType.attendance.icon,
+                                color: palette.primary,
+                                size: 18,
+                              ),
+                              const SizedBox(width: 8),
                               Text(
-                                '✈️ 勤怠打刻・詳細編集',
+                                '勤怠打刻・詳細編集',
                                 style: typo.titleMedium.copyWith(
                                   fontFamily: 'Monospace',
                                   fontWeight: FontWeight.bold,
@@ -898,7 +904,7 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceEditSheet> {
                                         }
                                       : null,
                                   child: Text(
-                                    '⚡ 100%',
+                                    '100%',
                                     style: typo.caption.copyWith(
                                       color: palette.primary,
                                       fontFamily: 'Monospace',

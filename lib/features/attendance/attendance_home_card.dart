@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/constants/module_type.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
-import '../../core/theme/soho_theme_extension.dart';
 import '../../core/theme/soho_theme_extension.dart';
 import '../../core/widgets/cockpit_module_card.dart';
 import '../settings/settings_provider.dart';
@@ -98,7 +98,7 @@ class AttendanceHomeCard extends ConsumerWidget {
           borderRadius: BorderRadius.circular(8),
         ),
         child: Icon(
-          Icons.access_time_filled_rounded,
+          ModuleType.attendance.icon,
           color: palette.primary,
           size: 18,
         ),

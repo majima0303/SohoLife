@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/constants/module_type.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
@@ -97,7 +98,7 @@ class _AccountingSettingsSectionState
           Row(
             children: [
               Icon(
-                Icons.account_balance_rounded,
+                ModuleType.accounting.icon,
                 color: palette.primary,
                 size: 18,
               ),
@@ -417,13 +418,24 @@ class _AccountingSettingsSectionState
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      '🔒 $y年度（確定ロック済）',
-                      style: typo.bodySmall.copyWith(
-                        color: palette.textPrimary,
-                        fontWeight: FontWeight.bold,
-                        fontFamily: 'Monospace',
-                      ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.lock_rounded,
+                          size: 15,
+                          color: palette.success,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          '$y年度（確定ロック済）',
+                          style: typo.bodySmall.copyWith(
+                            color: palette.textPrimary,
+                            fontWeight: FontWeight.bold,
+                            fontFamily: 'Monospace',
+                          ),
+                        ),
+                      ],
                     ),
                     if (isAdmin)
                       TextButton(

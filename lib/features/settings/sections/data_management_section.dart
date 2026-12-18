@@ -185,7 +185,7 @@ class _DataManagementSectionState extends ConsumerState<DataManagementSection> {
 
         final proceed = await SohoConfirmDeleteDialog.show(
           context,
-          title: '⚠️ この端末のデータの方が新しいです（先祖返り防止）',
+          title: 'この端末のデータの方が新しいです（先祖返り防止）',
           itemName: '読込ファイル更新日時: $fileDateStr ／ この端末の最新日時: $localDateStr',
           message:
               '選択されたファイルは、現在この端末内にあるデータよりも古い日時のデータです。\n'

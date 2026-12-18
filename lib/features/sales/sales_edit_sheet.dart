@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/constants/module_type.dart';
 import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
@@ -610,12 +611,12 @@ class _SalesQuickSheetState extends ConsumerState<SalesEditSheet> {
                   SohoSheetHeader(
                     palette: palette,
                     typo: typo,
-                    icon: Icons.monetization_on_rounded,
+                    icon: ModuleType.sales.icon,
                     title: _isNewFromEstimate
-                        ? '💰 見積から単月請求書作成 (${_currentEditRecord!.displayCode})'
+                        ? '見積から単月請求書作成 (${_currentEditRecord!.displayCode})'
                         : isExistingEdit
-                        ? '💰 販売・明細編集 (${_currentEditRecord!.displayCode})'
-                        : '💰 見積・売上新規登録',
+                        ? '販売・明細編集 (${_currentEditRecord!.displayCode})'
+                        : '見積・売上新規登録',
                     actions: [
                       if (isExistingEdit) ...[
                         IconButton(
@@ -961,11 +962,21 @@ class _SalesQuickSheetState extends ConsumerState<SalesEditSheet> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          '📅 日付・期間設定',
-                          style: typo.bodySmall.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.calendar_today_rounded,
+                              size: 15,
+                              color: palette.primary,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              '日付・期間設定',
+                              style: typo.bodySmall.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 8),
                         Row(

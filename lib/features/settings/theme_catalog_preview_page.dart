@@ -61,7 +61,7 @@ class _ThemeCatalogPreviewPageState
         elevation: 0,
         iconTheme: IconThemeData(color: palette.textPrimary),
         title: Text(
-          '🎨 テーマ・文字サイズ プレビュー',
+          'テーマ・文字サイズ プレビュー',
           style: typo.titleMedium.copyWith(fontFamily: 'Monospace'),
         ),
         flexibleSpace: ClipRect(

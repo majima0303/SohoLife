@@ -956,7 +956,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                 SohoSheetHeader(
                   palette: palette,
                   typo: typo,
-                  icon: Icons.account_balance_wallet_rounded,
+                  icon: ModuleType.payroll.icon,
                   title: sheetTitle,
                   actions: [
                     IconButton(

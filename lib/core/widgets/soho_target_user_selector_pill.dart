@@ -18,7 +18,7 @@ class MemberSelectorStatusInfo {
   const MemberSelectorStatusInfo({required this.dotColor, this.statusLabel});
 }
 
-/// 👥 全業務画面共通・対象者切替バー（2名以上 ＆ admin/accountant操作時のみ表示）
+/// 全業務画面共通・対象者切替バー（2名以上 ＆ admin/accountant操作時のみ表示）
 /// ※ 内部 userId は一切表示せず、displayName のみ描画する
 class SohoTargetUserSelectorPill extends ConsumerWidget {
   final AppThemePalette palette;
@@ -242,10 +242,23 @@ class SohoTargetUserSelectorPill extends ConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  '👥 対象メンバーを選択 (${activeMembers.length}名)',
-                  style: typo.titleMedium,
+                Row(
+                  children: [
+                    Icon(
+                      Icons.people_alt_outlined,
+                      size: 18,
+                      color: palette.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '対象メンバーを選択 (${activeMembers.length}名)',
+                        style: typo.titleMedium,
+                      ),
+                    ),
+                  ],
                 ),
+
                 const SizedBox(height: 10),
                 TextField(
                   autofocus: true,
@@ -289,9 +302,6 @@ class SohoTargetUserSelectorPill extends ConsumerWidget {
                           },
                         ),
 
-                      // ==========================================
-                      // FILE: lib/core/widgets/soho_target_user_selector_pill.dart (3/3)
-                      // ==========================================
                       ...filtered.map((m) {
                         final isSel = effectiveSelected == m.userId;
                         final st = memberStatusBuilder?.call(m);

@@ -133,7 +133,7 @@ class _PendingTasksAccordionState extends ConsumerState<PendingTasksAccordion> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          '${_cleanTitle(widget.alerts.first.moduleType.title)}: ${widget.alerts.first.message}',
+                          '${widget.alerts.first.moduleType.title}: ${widget.alerts.first.message}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: typo.bodySmall.copyWith(
@@ -182,8 +182,6 @@ class _PendingTasksAccordionState extends ConsumerState<PendingTasksAccordion> {
       ),
     );
   }
-
-  String _cleanTitle(String raw) => raw.replaceFirst(RegExp(r'^[^\s]+\s*'), '');
 
   Widget _buildTwoColumnTaskList(BuildContext context, SohoTypography typo) {
     final rows = <Widget>[];
@@ -249,14 +247,22 @@ class _PendingTasksAccordionState extends ConsumerState<PendingTasksAccordion> {
                   color: accent.withValues(alpha: bgAlpha),
                   borderRadius: BorderRadius.circular(6),
                 ),
-                child: Text(
-                  _cleanTitle(alert.moduleType.title),
-                  style: typo.caption.copyWith(
-                    color: accent,
-                    fontWeight: FontWeight.bold,
-                  ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(alert.moduleType.icon, size: 12, color: accent),
+                    const SizedBox(width: 4),
+                    Text(
+                      alert.moduleType.title,
+                      style: typo.caption.copyWith(
+                        color: accent,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
                 ),
               ),
+
               const SizedBox(width: 8),
               Expanded(
                 child: Text(

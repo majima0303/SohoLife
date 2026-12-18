@@ -965,9 +965,11 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
             const SizedBox(height: 14),
             SohoSectionHeader(
               palette: palette,
+              icon: Icons.attach_file_rounded,
               title:
-                  '📎 添付された控除証明書・源泉徴収票 (${selectedRecord.certificateImageIds.length}件)',
+                  '添付された控除証明書・源泉徴収票 (${selectedRecord.certificateImageIds.length}件)',
             ),
+
             SohoGroupedCard(
               palette: palette,
               child: Column(
@@ -1008,8 +1010,9 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
           const SizedBox(height: 14),
           SohoSectionHeader(
             palette: palette,
+            icon: Icons.calendar_month_rounded,
             title:
-                '📅 ${selectedRecord.yearKey}年中 支給給与明細の集計根拠 (${targetYearPayrolls.length}ヶ月分)',
+                '${selectedRecord.yearKey}年中 支給給与明細の集計根拠 (${targetYearPayrolls.length}ヶ月分)',
             trailing: canEdit
                 ? GestureDetector(
                     onTap: () async {
@@ -1023,16 +1026,28 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
                         ),
                       );
                     },
-                    child: Text(
-                      '[ 🔄 給与台帳から再集計 ]',
-                      style: typo.caption.copyWith(
-                        color: palette.primary,
-                        fontWeight: FontWeight.bold,
-                      ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.refresh_rounded,
+                          size: 13,
+                          color: palette.primary,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          '給与台帳から再集計',
+                          style: typo.caption.copyWith(
+                            color: palette.primary,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
                     ),
                   )
                 : null,
           ),
+
           SohoGroupedCard(
             palette: palette,
             child: targetYearPayrolls.isEmpty

@@ -17,7 +17,7 @@ import '../settings/settings_provider.dart';
 import 'expense_model.dart';
 import 'expense_provider.dart';
 
-/// ⚙️ 経費モジュール専用設定セクション (ExpenseSettingsSection - spec_expense-v8.md 準拠)
+/// 経費モジュール専用設定セクション (ExpenseSettingsSection - spec_expense-v8.md 準拠)
 class ExpenseSettingsSection extends ConsumerStatefulWidget {
   const ExpenseSettingsSection({super.key});
 
@@ -72,14 +72,23 @@ class _ExpenseSettingsSectionState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '⚙️ 基本識別 ＆ 優先精算設定',
-                  style: typo.bodyMedium.copyWith(
-                    color: palette.primary,
-                    fontWeight: FontWeight.bold,
-                    fontFamily: 'Monospace',
-                  ),
+                Row(
+                  children: [
+                    Icon(Icons.tune_rounded, size: 18, color: palette.primary),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '基本識別 ＆ 優先精算設定',
+                        style: typo.bodyMedium.copyWith(
+                          color: palette.primary,
+                          fontWeight: FontWeight.bold,
+                          fontFamily: 'Monospace',
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
+
                 const SizedBox(height: 10),
                 Row(
                   children: [
@@ -163,15 +172,29 @@ class _ExpenseSettingsSectionState
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Expanded(
-                      child: Text(
-                        '🏢 定額固定費マスタ (自動起票設定)',
-                        style: typo.bodyMedium.copyWith(
-                          color: palette.primary,
-                          fontWeight: FontWeight.bold,
-                          fontFamily: 'Monospace',
-                        ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.business_rounded,
+                            size: 18,
+                            color: palette.primary,
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              '定額固定費マスタ (自動起票設定)',
+                              style: typo.bodyMedium.copyWith(
+                                color: palette.primary,
+                                fontWeight: FontWeight.bold,
+                                fontFamily: 'Monospace',
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
+
                     IconButton(
                       icon: Icon(
                         Icons.add_circle_outline,
@@ -288,14 +311,27 @@ class _ExpenseSettingsSectionState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '📋 勘定科目マスタ管理 (参照整合性ガード付き)',
-                  style: typo.bodyMedium.copyWith(
-                    color: palette.primary,
-                    fontWeight: FontWeight.bold,
-                    fontFamily: 'Monospace',
-                  ),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.list_alt_rounded,
+                      size: 18,
+                      color: palette.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '勘定科目マスタ管理 (参照整合性ガード付き)',
+                        style: typo.bodyMedium.copyWith(
+                          color: palette.primary,
+                          fontWeight: FontWeight.bold,
+                          fontFamily: 'Monospace',
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
+
                 const SizedBox(height: 8),
                 Text(
                   '※使用実績のある科目は誤消去防止のため物理削除がロックされます。非表示切り替えを活用してください。',
@@ -458,12 +494,27 @@ class _ExpenseSettingsSectionState
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    initial == null ? '🏢 定額固定費マスタ追加' : '✏️ 定額固定費マスタ編集',
-                    style: typo.titleMedium.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                  Row(
+                    children: [
+                      Icon(
+                        initial == null
+                            ? Icons.business_rounded
+                            : Icons.edit_rounded,
+                        size: 18,
+                        color: palette.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          initial == null ? '定額固定費マスタ追加' : '定額固定費マスタ編集',
+                          style: typo.titleMedium.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
+
                   const SizedBox(height: 14),
                   TextField(
                     controller: titleCtrl,
@@ -705,7 +756,7 @@ class _ExpenseSettingsSectionState
   }
 }
 
-/// 🤖 Gemini APIキー設定 ＆ 接続テストカード
+/// Gemini APIキー設定 ＆ 接続テストカード
 class GeminiOcrSettingsCard extends ConsumerStatefulWidget {
   final AppThemePalette palette;
 
@@ -829,14 +880,26 @@ class _GeminiOcrSettingsCardState extends ConsumerState<GeminiOcrSettingsCard> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  '🤖 領収書OCR・Gemini API設定',
-                  style: typo.bodyMedium.copyWith(
-                    color: palette.primary,
-                    fontWeight: FontWeight.bold,
-                    fontFamily: 'Monospace',
-                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.auto_awesome_rounded,
+                      size: 18,
+                      color: palette.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '領収書OCR・Gemini API設定',
+                      style: typo.bodyMedium.copyWith(
+                        color: palette.primary,
+                        fontWeight: FontWeight.bold,
+                        fontFamily: 'Monospace',
+                      ),
+                    ),
+                  ],
                 ),
+
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,

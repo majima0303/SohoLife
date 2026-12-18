@@ -270,14 +270,27 @@ class _HomePageState extends ConsumerState<HomePage> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Flexible(
-                  child: Text(
-                    '✈️ SOHO LIFE',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: typo.titleMedium.copyWith(
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0.3,
-                    ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Transform.rotate(
+                        angle: 1.5708, // 90度回転（右向き）
+                        child: Icon(
+                          Icons.flight_rounded,
+                          color: palette.primary,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        'SOHO LIFE',
+                        style: typo.titleLarge.copyWith(
+                          fontFamily: 'Monospace',
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 1.0,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 if (!isCompact) ...[

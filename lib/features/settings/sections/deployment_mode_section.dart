@@ -30,9 +30,15 @@ class DeploymentModeSection extends ConsumerWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
+                Icon(
+                  Icons.cloud_sync_rounded,
+                  color: palette.primary,
+                  size: 18,
+                ),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '🧭 運用スタイル・データ保存先',
+                    '運用スタイル・データ保存先',
                     style: typo.titleMedium.copyWith(
                       color: palette.primary,
                       fontWeight: FontWeight.bold,
@@ -178,18 +184,24 @@ class DeploymentModeSection extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        '🛠️【開発検証用】契約プラン状態',
-                        style: typo.bodySmall.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: palette.textPrimary,
-                        ),
-                      ),
-                      Text(
-                        '現在: ${deployment.subscriptionPlan.label}',
-                        style: typo.caption.copyWith(
-                          color: palette.textSecondary,
-                        ),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.build_outlined,
+                            size: 14,
+                            color: palette.textSecondary,
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              '【開発検証用】契約プラン状態',
+                              style: typo.bodySmall.copyWith(
+                                fontWeight: FontWeight.bold,
+                                color: palette.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),

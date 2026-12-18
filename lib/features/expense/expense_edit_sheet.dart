@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/features/expense/expense_edit_sheet.dart (1/4)
-// ==========================================
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -12,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/constants/module_type.dart';
 import '../../core/models/base_record.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
@@ -359,10 +357,23 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
         context: context,
         builder: (ctx) => AlertDialog(
           backgroundColor: palette.card,
-          title: Text(
-            '⚠️ 重複登録の可能性',
-            style: typo.titleMedium.copyWith(fontWeight: FontWeight.bold),
+          title: Row(
+            children: [
+              Icon(
+                Icons.warning_amber_rounded,
+                color: palette.warning,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '重複登録の可能性',
+                  style: typo.titleMedium.copyWith(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
           ),
+
           content: Text(
             '同一日付・同一金額・同一支払先の経費がすでに存在します。二重保存しますか？',
             style: typo.bodySmall.copyWith(color: palette.textSecondary),
@@ -527,11 +538,11 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
                   SohoSheetHeader(
                     palette: palette,
                     typo: typo,
-                    icon: Icons.receipt_long_rounded,
+                    icon: ModuleType.expense.icon,
 
                     title: isDraftRecord
-                        ? '🤖 OCR仮登録の確認・確定'
-                        : (isEditing ? '📸 経費明細の編集' : '📸 経費クイック登録'),
+                        ? 'OCR仮登録の確認・確定'
+                        : (isEditing ? '経費明細の編集' : '経費クイック登録'),
                     actions: [
                       if (isEditing && !isReadOnly)
                         IconButton(
@@ -705,7 +716,7 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
                                     const SizedBox(width: 10),
                                     Expanded(
                                       child: Text(
-                                        '🤖 AIがレシートの内容を読み取っています...（数秒で自動入力されます）',
+                                        'AIがレシートの内容を読み取っています...（数秒で自動入力されます）',
                                         style: typo.caption.copyWith(
                                           fontWeight: FontWeight.bold,
                                         ),
@@ -1536,7 +1547,7 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
         backgroundColor: palette.card,
-        title: Text('📸 電帳法 証憑添付 (画像/PDF)', style: typo.titleMedium),
+        title: Text('電帳法 証憑添付 (画像/PDF)', style: typo.titleMedium),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

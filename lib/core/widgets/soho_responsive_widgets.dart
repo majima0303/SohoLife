@@ -807,19 +807,18 @@ class SohoGroupedCard extends StatelessWidget {
   }
 }
 
-// ==========================================
-// FILE: lib/core/widgets/soho_responsive_widgets.dart (5/5)
-// ==========================================
 /// 📑 共通セクション見出し行
 class SohoSectionHeader extends ConsumerWidget {
   final AppThemePalette palette;
   final String title;
+  final IconData? icon;
   final Widget? trailing;
 
   const SohoSectionHeader({
     super.key,
     required this.palette,
     required this.title,
+    this.icon,
     this.trailing,
   });
 
@@ -833,6 +832,10 @@ class SohoSectionHeader extends ConsumerWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
+          if (icon != null) ...[
+            Icon(icon, size: 15, color: palette.primary),
+            const SizedBox(width: 6),
+          ],
           Expanded(
             child: Text(
               title,

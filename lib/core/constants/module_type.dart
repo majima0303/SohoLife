@@ -75,19 +75,19 @@ enum ModuleType {
   String get title {
     switch (this) {
       case ModuleType.attendance:
-        return '📌 勤怠管理';
+        return '勤怠管理'; //📌
       case ModuleType.expense:
-        return '📸 経費管理';
+        return '経費管理'; //📸
       case ModuleType.payroll:
-        return '👔 給与・報酬';
+        return '給与・報酬'; //👔
       case ModuleType.sales:
-        return '💰 販売・売上管理';
+        return '販売・売上管理'; //💰
       case ModuleType.accounting:
-        return '📒 会計・帳簿';
+        return '会計・帳簿'; //📒
       case ModuleType.yearEndTax:
-        return '📑 年末調整';
+        return '年末調整'; //📑
       case ModuleType.taxPayment:
-        return '🏛️ 納税管理';
+        return '納税管理'; //🏛️
     }
   }
 
@@ -127,26 +127,6 @@ enum ModuleType {
         return Icons.assignment_rounded;
       case ModuleType.taxPayment:
         return Icons.account_balance_rounded;
-    }
-  }
-
-  /// 絵文字アイコン (Text ウィジェット用)
-  String get iconEmoji {
-    switch (this) {
-      case ModuleType.attendance:
-        return '📌';
-      case ModuleType.expense:
-        return '📸';
-      case ModuleType.payroll:
-        return '👔';
-      case ModuleType.sales:
-        return '💰';
-      case ModuleType.accounting:
-        return '📒';
-      case ModuleType.yearEndTax:
-        return '📑';
-      case ModuleType.taxPayment:
-        return '🏛️';
     }
   }
 

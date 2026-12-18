@@ -100,9 +100,23 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  editPreset != null ? '🏢 取引先マスタ編集' : '🏢 取引先マスタ新規登録',
-                  style: typo.titleMedium.copyWith(fontWeight: FontWeight.bold),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.business_rounded,
+                      size: 18,
+                      color: palette.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        editPreset != null ? '取引先マスタ編集' : '取引先マスタ新規登録',
+                        style: typo.titleMedium.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 14),
                 TextField(
@@ -347,12 +361,12 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: 8),
-        Text(
-          '💰 販売・売上管理 詳細設定',
-          style: typo.titleMedium.copyWith(fontFamily: 'Monospace'),
-        ),
-        const SizedBox(height: 12),
+        // const SizedBox(height: 8),
+        // Text(
+        //   '販売・売上管理 詳細設定',
+        //   style: typo.titleMedium.copyWith(fontFamily: 'Monospace'),
+        // ),
+        // const SizedBox(height: 12),
 
         // 1. 自動採番プレフィックス設定 (見積 / 請求)
         Container(
@@ -441,12 +455,28 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    '🏢 取引先マスタ一覧 (${salesSettings.clientPresets.length}件)',
-                    style: typo.bodyMedium.copyWith(
-                      fontWeight: FontWeight.bold,
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.business_rounded,
+                          size: 18,
+                          color: palette.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            '取引先マスタ一覧 (${salesSettings.clientPresets.length}件)',
+                            style: typo.bodyMedium.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
+
                   IconButton(
                     icon: Icon(
                       Icons.add_circle_outline_rounded,

@@ -33,26 +33,6 @@ class SettingsPage extends ConsumerStatefulWidget {
 class _SettingsPageState extends ConsumerState<SettingsPage> {
   String _selectedItemId = 'deployment';
 
-  /// ホーム画面のコックピットカードと完全に同一のアイコンを返却
-  IconData _getModuleIcon(ModuleType type) {
-    switch (type) {
-      case ModuleType.attendance:
-        return Icons.access_time_filled_rounded;
-      case ModuleType.expense:
-        return Icons.receipt_long_rounded;
-      case ModuleType.sales:
-        return Icons.payments_rounded;
-      case ModuleType.payroll:
-        return Icons.account_balance_wallet_rounded;
-      case ModuleType.accounting:
-        return Icons.account_balance_rounded;
-      case ModuleType.yearEndTax:
-        return Icons.fact_check_outlined;
-      case ModuleType.taxPayment:
-        return Icons.request_quote_rounded;
-    }
-  }
-
   void _openSubPage(
     BuildContext context, {
     required String title,
@@ -285,13 +265,21 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     return Scaffold(
       backgroundColor: palette.background,
       appBar: AppBar(
-        title: Text(
-          '⚙️ 設定・環境構築',
-          style: typo.titleMedium.copyWith(
-            fontFamily: 'Monospace',
-            fontWeight: FontWeight.bold,
-          ),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.settings_rounded, color: palette.primary, size: 20),
+            const SizedBox(width: 8),
+            Text(
+              '設定・環境構築',
+              style: typo.titleMedium.copyWith(
+                fontFamily: 'Monospace',
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ],
         ),
+
         backgroundColor: palette.card.withValues(alpha: 0.85),
         elevation: 0,
         flexibleSpace: ClipRect(
@@ -556,7 +544,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Icon(
-                          _getModuleIcon(type),
+                          type.icon,
                           color: isSelected
                               ? palette.onPrimary
                               : (isRegistered

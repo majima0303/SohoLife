@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/core/widgets/soho_glass_app_bar.dart (1/1)
-// ==========================================
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -53,8 +50,7 @@ class SohoGlassAppBar extends ConsumerWidget implements PreferredSizeWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  title ??
-                      moduleType.title.replaceFirst(RegExp(r'^[^\s]+\s*'), ''),
+                  title ?? moduleType.title,
                   style: typo.titleMedium.copyWith(fontFamily: 'Monospace'),
                   overflow: TextOverflow.ellipsis,
                 ),

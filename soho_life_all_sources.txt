@@ -307,19 +307,19 @@ enum ModuleType {
   String get title {
     switch (this) {
       case ModuleType.attendance:
-        return '📌 勤怠管理';
+        return '勤怠管理'; //📌
       case ModuleType.expense:
-        return '📸 経費管理';
+        return '経費管理'; //📸
       case ModuleType.payroll:
-        return '👔 給与・報酬';
+        return '給与・報酬'; //👔
       case ModuleType.sales:
-        return '💰 販売・売上管理';
+        return '販売・売上管理'; //💰
       case ModuleType.accounting:
-        return '📒 会計・帳簿';
+        return '会計・帳簿'; //📒
       case ModuleType.yearEndTax:
-        return '📑 年末調整';
+        return '年末調整'; //📑
       case ModuleType.taxPayment:
-        return '🏛️ 納税管理';
+        return '納税管理'; //🏛️
     }
   }
 
@@ -359,26 +359,6 @@ enum ModuleType {
         return Icons.assignment_rounded;
       case ModuleType.taxPayment:
         return Icons.account_balance_rounded;
-    }
-  }
-
-  /// 絵文字アイコン (Text ウィジェット用)
-  String get iconEmoji {
-    switch (this) {
-      case ModuleType.attendance:
-        return '📌';
-      case ModuleType.expense:
-        return '📸';
-      case ModuleType.payroll:
-        return '👔';
-      case ModuleType.sales:
-        return '💰';
-      case ModuleType.accounting:
-        return '📒';
-      case ModuleType.yearEndTax:
-        return '📑';
-      case ModuleType.taxPayment:
-        return '🏛️';
     }
   }
 
@@ -4966,9 +4946,6 @@ class SohoConfirmDeleteDialog {
 ================================================================================
 FILE: lib\core\widgets\soho_glass_app_bar.dart
 ================================================================================
-// ==========================================
-// FILE: lib/core/widgets/soho_glass_app_bar.dart (1/1)
-// ==========================================
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -5021,8 +4998,7 @@ class SohoGlassAppBar extends ConsumerWidget implements PreferredSizeWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  title ??
-                      moduleType.title.replaceFirst(RegExp(r'^[^\s]+\s*'), ''),
+                  title ?? moduleType.title,
                   style: typo.titleMedium.copyWith(fontFamily: 'Monospace'),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -8203,6 +8179,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/constants/module_type.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
@@ -8403,10 +8380,10 @@ class _ManualJournalSheetState extends ConsumerState<AccountingEditSheet> {
                   SohoSheetHeader(
                     palette: palette,
                     typo: typo,
-                    icon: Icons.account_balance_rounded,
+                    icon: ModuleType.accounting.icon,
                     title: isEdit
-                        ? '📒 特例仕訳編集 (${widget.editEntry!.displayCode})'
-                        : '📒 特例ダイレクト仕訳登録',
+                        ? '特例仕訳編集 (${widget.editEntry!.displayCode})'
+                        : '特例ダイレクト仕訳登録',
                   ),
                   // 1. ワンタップ定型テンプレート
                   Text(
@@ -8693,6 +8670,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/constants/module_type.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
@@ -8735,7 +8713,7 @@ class AccountingHomeCard extends ConsumerWidget {
           borderRadius: BorderRadius.circular(8),
         ),
         child: Icon(
-          Icons.account_balance_rounded,
+          ModuleType.accounting.icon,
           color: palette.primary,
           size: 18,
         ),
@@ -10815,6 +10793,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/constants/module_type.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
@@ -10910,7 +10889,7 @@ class _AccountingSettingsSectionState
           Row(
             children: [
               Icon(
-                Icons.account_balance_rounded,
+                ModuleType.accounting.icon,
                 color: palette.primary,
                 size: 18,
               ),
@@ -15890,9 +15869,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/constants/module_type.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
-import '../../core/theme/soho_theme_extension.dart';
 import '../../core/theme/soho_theme_extension.dart';
 import '../../core/widgets/cockpit_module_card.dart';
 import '../settings/settings_provider.dart';
@@ -15986,7 +15965,7 @@ class AttendanceHomeCard extends ConsumerWidget {
           borderRadius: BorderRadius.circular(8),
         ),
         child: Icon(
-          Icons.access_time_filled_rounded,
+          ModuleType.attendance.icon,
           color: palette.primary,
           size: 18,
         ),
@@ -18646,6 +18625,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../core/constants/module_type.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
@@ -18788,7 +18768,7 @@ class _ReceiptBatchImportSheetState
           builder: (ctx) => AlertDialog(
             backgroundColor: palette.card,
             title: Text(
-              '📷 撮影完了（現在 ${_pendingFiles.length}枚）',
+              '撮影完了（現在 ${_pendingFiles.length}枚）',
               style: typo.titleMedium,
             ),
             content: Text('続けて次の領収書を撮影しますか？', style: typo.bodyMedium),
@@ -18915,8 +18895,8 @@ class _ReceiptBatchImportSheetState
                   Expanded(
                     child: Text(
                       _isMobilePlatform
-                          ? '📷 領収書 連続撮影・一括取込'
-                          : '🖼️ 証憑 一括アップロード（画像・PDF）',
+                          ? '領収書 連続撮影・一括取込'
+                          : '証憑 一括アップロード（画像・PDF）',
                       style: typo.titleMedium.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
@@ -19046,7 +19026,7 @@ class _ReceiptBatchImportSheetState
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(
-                              Icons.receipt_long_rounded,
+                              ModuleType.expense.icon,
                               size: 36,
                               color: palette.textSecondary.withValues(
                                 alpha: 0.6,
@@ -19489,7 +19469,7 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            Icons.receipt_long_rounded,
+            ModuleType.expense.icon,
             size: 48,
             color: palette.textSecondary.withValues(alpha: 0.6),
           ),
@@ -20468,6 +20448,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/constants/module_type.dart';
 import '../../core/models/base_record.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
@@ -20983,11 +20964,11 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
                   SohoSheetHeader(
                     palette: palette,
                     typo: typo,
-                    icon: Icons.receipt_long_rounded,
+                    icon: ModuleType.expense.icon,
 
                     title: isDraftRecord
-                        ? '🤖 OCR仮登録の確認・確定'
-                        : (isEditing ? '📸 経費明細の編集' : '📸 経費クイック登録'),
+                        ? 'OCR仮登録の確認・確定'
+                        : (isEditing ? '経費明細の編集' : '経費クイック登録'),
                     actions: [
                       if (isEditing && !isReadOnly)
                         IconButton(
@@ -21992,7 +21973,7 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
         backgroundColor: palette.card,
-        title: Text('📸 電帳法 証憑添付 (画像/PDF)', style: typo.titleMedium),
+        title: Text('電帳法 証憑添付 (画像/PDF)', style: typo.titleMedium),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -22155,6 +22136,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/constants/module_type.dart';
 import '../../core/models/base_record.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
@@ -22240,11 +22222,7 @@ class ExpenseHomeCard extends ConsumerWidget {
           color: palette.primaryContainer,
           borderRadius: BorderRadius.circular(8),
         ),
-        child: Icon(
-          Icons.receipt_long_rounded,
-          color: palette.primary,
-          size: 18,
-        ),
+        child: Icon(ModuleType.expense.icon, color: palette.primary, size: 18),
       ),
       hasPendingTask: hasPendingTask,
       isCriticalAlert: hasCriticalExpense,
@@ -26538,14 +26516,27 @@ class _HomePageState extends ConsumerState<HomePage> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Flexible(
-                  child: Text(
-                    '✈️ SOHO LIFE',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: typo.titleMedium.copyWith(
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0.3,
-                    ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Transform.rotate(
+                        angle: 1.5708, // 90度回転（右向き）
+                        child: Icon(
+                          Icons.flight_rounded,
+                          color: palette.primary,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        'SOHO LIFE',
+                        style: typo.titleLarge.copyWith(
+                          fontFamily: 'Monospace',
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 1.0,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 if (!isCompact) ...[
@@ -26974,7 +26965,7 @@ class _PendingTasksAccordionState extends ConsumerState<PendingTasksAccordion> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          '${_cleanTitle(widget.alerts.first.moduleType.title)}: ${widget.alerts.first.message}',
+                          '${widget.alerts.first.moduleType.title}: ${widget.alerts.first.message}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: typo.bodySmall.copyWith(
@@ -27023,8 +27014,6 @@ class _PendingTasksAccordionState extends ConsumerState<PendingTasksAccordion> {
       ),
     );
   }
-
-  String _cleanTitle(String raw) => raw.replaceFirst(RegExp(r'^[^\s]+\s*'), '');
 
   Widget _buildTwoColumnTaskList(BuildContext context, SohoTypography typo) {
     final rows = <Widget>[];
@@ -27090,14 +27079,22 @@ class _PendingTasksAccordionState extends ConsumerState<PendingTasksAccordion> {
                   color: accent.withValues(alpha: bgAlpha),
                   borderRadius: BorderRadius.circular(6),
                 ),
-                child: Text(
-                  _cleanTitle(alert.moduleType.title),
-                  style: typo.caption.copyWith(
-                    color: accent,
-                    fontWeight: FontWeight.bold,
-                  ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(alert.moduleType.icon, size: 12, color: accent),
+                    const SizedBox(width: 4),
+                    Text(
+                      alert.moduleType.title,
+                      style: typo.caption.copyWith(
+                        color: accent,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
                 ),
               ),
+
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -28499,11 +28496,7 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
             borderWidth: 1.2,
             child: Row(
               children: [
-                Icon(
-                  Icons.receipt_long_rounded,
-                  color: palette.primary,
-                  size: 20,
-                ),
+                Icon(ModuleType.expense.icon, color: palette.primary, size: 20),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Column(
@@ -30074,7 +30067,7 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
                 SohoSheetHeader(
                   palette: palette,
                   typo: typo,
-                  icon: Icons.account_balance_wallet_rounded,
+                  icon: ModuleType.payroll.icon,
                   title: sheetTitle,
                   actions: [
                     IconButton(
@@ -30638,11 +30631,7 @@ class PayrollHomeCard extends ConsumerWidget {
           color: palette.primaryContainer,
           borderRadius: BorderRadius.circular(8),
         ),
-        child: Icon(
-          Icons.account_balance_wallet_rounded,
-          color: palette.primary,
-          size: 18,
-        ),
+        child: Icon(ModuleType.payroll.icon, color: palette.primary, size: 18),
       ),
       hasPendingTask: hasPendingTask,
       isCriticalAlert: overdueRecords.isNotEmpty,
@@ -35545,9 +35534,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/sales/sales_detail_page.dart (7/7)
-  // ==========================================
   Widget _buildLinkedInvoicesCard({
     required AppThemePalette palette,
     required SohoTypography typo,
@@ -35973,6 +35959,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/constants/module_type.dart';
 import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
@@ -36578,12 +36565,12 @@ class _SalesQuickSheetState extends ConsumerState<SalesEditSheet> {
                   SohoSheetHeader(
                     palette: palette,
                     typo: typo,
-                    icon: Icons.monetization_on_rounded,
+                    icon: ModuleType.sales.icon,
                     title: _isNewFromEstimate
-                        ? '💰 見積から単月請求書作成 (${_currentEditRecord!.displayCode})'
+                        ? '見積から単月請求書作成 (${_currentEditRecord!.displayCode})'
                         : isExistingEdit
-                        ? '💰 販売・明細編集 (${_currentEditRecord!.displayCode})'
-                        : '💰 見積・売上新規登録',
+                        ? '販売・明細編集 (${_currentEditRecord!.displayCode})'
+                        : '見積・売上新規登録',
                     actions: [
                       if (isExistingEdit) ...[
                         IconButton(
@@ -37478,11 +37465,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesEditSheet> {
         children: [
           Row(
             children: [
-              Icon(
-                Icons.receipt_long_rounded,
-                size: 15,
-                color: palette.primary,
-              ),
+              Icon(ModuleType.expense.icon, size: 15, color: palette.primary),
               const SizedBox(width: 6),
               Text(
                 '紐づく請求書状況 (${validInvoices.length} / $contractMonths件)',
@@ -37549,6 +37532,8 @@ FILE: lib\features\sales\sales_home_card.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/constants/module_type.dart';
+
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
@@ -37605,11 +37590,7 @@ class SalesHomeCard extends ConsumerWidget {
           color: palette.primaryContainer,
           borderRadius: BorderRadius.circular(8),
         ),
-        child: Icon(
-          Icons.monetization_on_rounded,
-          color: palette.primary,
-          size: 18,
-        ),
+        child: Icon(ModuleType.sales.icon, color: palette.primary, size: 18),
       ),
       hasPendingTask: hasWarning,
       isCriticalAlert: hasOverdueReceivable,
@@ -41315,26 +41296,6 @@ class SettingsPage extends ConsumerStatefulWidget {
 class _SettingsPageState extends ConsumerState<SettingsPage> {
   String _selectedItemId = 'deployment';
 
-  /// ホーム画面のコックピットカードと完全に同一のアイコンを返却
-  IconData _getModuleIcon(ModuleType type) {
-    switch (type) {
-      case ModuleType.attendance:
-        return Icons.access_time_filled_rounded;
-      case ModuleType.expense:
-        return Icons.receipt_long_rounded;
-      case ModuleType.sales:
-        return Icons.payments_rounded;
-      case ModuleType.payroll:
-        return Icons.account_balance_wallet_rounded;
-      case ModuleType.accounting:
-        return Icons.account_balance_rounded;
-      case ModuleType.yearEndTax:
-        return Icons.fact_check_outlined;
-      case ModuleType.taxPayment:
-        return Icons.request_quote_rounded;
-    }
-  }
-
   void _openSubPage(
     BuildContext context, {
     required String title,
@@ -41567,13 +41528,21 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     return Scaffold(
       backgroundColor: palette.background,
       appBar: AppBar(
-        title: Text(
-          '⚙️ 設定・環境構築',
-          style: typo.titleMedium.copyWith(
-            fontFamily: 'Monospace',
-            fontWeight: FontWeight.bold,
-          ),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.settings_rounded, color: palette.primary, size: 20),
+            const SizedBox(width: 8),
+            Text(
+              '設定・環境構築',
+              style: typo.titleMedium.copyWith(
+                fontFamily: 'Monospace',
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ],
         ),
+
         backgroundColor: palette.card.withValues(alpha: 0.85),
         elevation: 0,
         flexibleSpace: ClipRect(
@@ -41838,7 +41807,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Icon(
-                          _getModuleIcon(type),
+                          type.icon,
                           color: isSelected
                               ? palette.onPrimary
                               : (isRegistered
@@ -47984,6 +47953,8 @@ import 'package:intl/intl.dart';
 
 import '../../core/theme/soho_theme_extension.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
+import '../../core/widgets/soho_common_widgets.dart'
+    show SohoSheetHeader, sohoInputDecoration;
 import 'tax_payment_model.dart';
 import 'tax_payment_provider.dart';
 
@@ -48131,30 +48102,19 @@ class _TaxPaymentEditSheetState extends ConsumerState<TaxPaymentEditSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(Icons.account_balance, color: palette.primary, size: 20),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '${r.taxCategory.label}（${r.displayCode}）',
-                  style: typo.titleMedium.copyWith(
-                    fontFamily: 'Monospace',
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              IconButton(
-                onPressed: () => Navigator.of(context).pop(),
-                icon: Icon(Icons.close, color: palette.textSecondary),
-              ),
-            ],
+          SohoSheetHeader(
+            palette: palette,
+            typo: typo,
+            icon: Icons.account_balance,
+            title: '${r.taxCategory.label}（${r.displayCode}）',
+            showDivider: false,
           ),
           Text(
             '${r.targetPeriod} / 法定期限: ${DateFormat('yyyy/MM/dd').format(r.dueDate)}',
             style: typo.bodySmall.copyWith(color: palette.textSecondary),
           ),
-          const Divider(height: 20),
+          Divider(height: 20, color: palette.border),
+
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
@@ -48212,13 +48172,11 @@ class _TaxPaymentEditSheetState extends ConsumerState<TaxPaymentEditSheet> {
               fontWeight: FontWeight.bold,
             ),
             onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(
+            decoration: sohoInputDecoration(
+              palette,
+              typo,
               labelText: isFinal ? '申告書 確定年税額（円）' : '納付書 確定税額（円）',
-              labelStyle: typo.bodySmall.copyWith(color: palette.textSecondary),
               prefixText: '¥ ',
-              filled: true,
-              fillColor: palette.background.withValues(alpha: 0.6),
-              border: const OutlineInputBorder(),
             ),
           ),
           if (isFinal && r.interimDeductedTax > 0) ...[
@@ -51513,7 +51471,8 @@ import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/vault/receipt_storage_repository.dart';
-import '../../core/widgets/soho_common_widgets.dart';
+import '../../core/widgets/soho_common_widgets.dart'
+    show SohoSheetHeader, sohoInputDecoration;
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
 import '../settings/settings_provider.dart';

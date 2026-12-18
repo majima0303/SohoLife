@@ -251,14 +251,18 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
         _buildSearchAndFilterSection(palette, typo),
         const SizedBox(height: 12),
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              '📋 販売・売上明細一覧 (${filteredRecords.length}件)',
-              style: typo.bodyMedium.copyWith(fontWeight: FontWeight.bold),
+            Icon(Icons.list_alt_rounded, size: 16, color: palette.primary),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                '販売・売上明細一覧 (${filteredRecords.length}件)',
+                style: typo.bodyMedium.copyWith(fontWeight: FontWeight.bold),
+              ),
             ),
           ],
         ),
+
         const SizedBox(height: 8),
         if (filteredRecords.isEmpty)
           Container(
@@ -982,13 +986,26 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    '✅ 入金消込履歴',
-                    style: typo.bodyMedium.copyWith(
-                      color: palette.success,
-                      fontWeight: FontWeight.bold,
-                    ),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.check_circle_outline_rounded,
+                        size: 16,
+                        color: palette.success,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          '入金消込履歴',
+                          style: typo.bodyMedium.copyWith(
+                            color: palette.success,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
+
                   Divider(height: 18, color: palette.border),
                   ...record.paymentHistory.map((p) {
                     return Padding(
@@ -1116,9 +1133,21 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  '💰 入金登録・消込 (${record.displayCode})',
-                  style: typo.titleMedium,
+                Row(
+                  children: [
+                    Icon(
+                      ModuleType.sales.icon,
+                      size: 18,
+                      color: palette.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '入金登録・消込 (${record.displayCode})',
+                        style: typo.titleMedium,
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 8),
                 Text(
@@ -1310,9 +1339,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/sales/sales_detail_page.dart (7/7)
-  // ==========================================
   Widget _buildLinkedInvoicesCard({
     required AppThemePalette palette,
     required SohoTypography typo,

@@ -206,7 +206,12 @@ class _PayrollSettingsSectionState
           // =================================================================
           // 🏢 会社単位の設定（全社員・役員共通の支払日ルール・源泉税計算方式）
           // =================================================================
-          SohoSectionHeader(palette: palette, title: '🏢 会社単位の設定（支給ルール・税計算方式）'),
+          SohoSectionHeader(
+            palette: palette,
+            icon: Icons.business_rounded,
+            title: '会社単位の設定（支給ルール・税計算方式）',
+          ),
+
           SohoGroupedCard(
             palette: palette,
             child: Column(
@@ -451,7 +456,8 @@ class _PayrollSettingsSectionState
           ],
           SohoSectionHeader(
             palette: palette,
-            title: '👤 個人単位の設定（$displayRecipientLabel）',
+            icon: Icons.person_outline_rounded,
+            title: '個人単位の設定（$displayRecipientLabel）',
             trailing: canManagePayroll
                 ? Row(
                     mainAxisSize: MainAxisSize.min,

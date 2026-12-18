@@ -313,10 +313,25 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                '📊 $fiscalYear年度 決算クイック指標',
-                style: typo.bodyMedium.copyWith(fontWeight: FontWeight.bold),
+              Row(
+                children: [
+                  Icon(
+                    Icons.analytics_rounded,
+                    size: 18,
+                    color: palette.primary,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '$fiscalYear年度 決算クイック指標',
+                      style: typo.bodyMedium.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
               ),
+
               Divider(height: 18, color: palette.border),
               _buildAccountRow(palette, typo, '売上高', statements.totalSales),
               _buildAccountRow(
@@ -535,7 +550,8 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     required bool isClosed,
   }) {
     final statusColor = isClosed ? palette.success : palette.primary;
-    final statusText = isClosed ? '🔒 決算確定・繰越済' : '📝 期中進行中（リアルタイム合成）';
+    final statusIcon = isClosed ? Icons.lock_rounded : Icons.edit_note_rounded;
+    final statusText = isClosed ? '決算確定・繰越済' : '期中進行中（リアルタイム合成）';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -576,12 +592,19 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                   width: 1.0,
                 ),
               ),
-              child: Text(
-                statusText,
-                style: typo.bodySmall.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: statusColor,
-                ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(statusIcon, size: 14, color: statusColor),
+                  const SizedBox(width: 5),
+                  Text(
+                    statusText,
+                    style: typo.bodySmall.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: statusColor,
+                    ),
+                  ),
+                ],
               ),
             ),
             Container(
@@ -664,10 +687,25 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                '📈 損益計算書 (P/L) サマリー',
-                style: typo.titleMedium.copyWith(fontWeight: FontWeight.bold),
+              Row(
+                children: [
+                  Icon(
+                    Icons.trending_up_rounded,
+                    size: 18,
+                    color: palette.primary,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '損益計算書 (P/L) サマリー',
+                      style: typo.titleMedium.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
               ),
+
               Divider(color: palette.border),
               _buildAccountRow(palette, typo, '売上高', statements.totalSales),
               _buildAccountRow(
@@ -721,12 +759,28 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    '⚖️ 貸借対照表 (B/S) 期末残高',
-                    style: typo.titleMedium.copyWith(
-                      fontWeight: FontWeight.bold,
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.balance_rounded,
+                          size: 18,
+                          color: palette.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            '貸借対照表 (B/S) 期末残高',
+                            style: typo.titleMedium.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
+                  const SizedBox(width: 8),
                   SohoStatusBadge(
                     label: statements.isBalanced ? '貸借一致 OK' : '貸借不一致',
                     color: statements.isBalanced
@@ -1355,12 +1409,25 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    '📤 決算書 PDF ＆ 会計データ出力',
-                    style: typo.titleMedium.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.ios_share_rounded,
+                        size: 18,
+                        color: palette.primary,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          '決算書 PDF ＆ 会計データ出力',
+                          style: typo.titleMedium.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
+
                   const SizedBox(height: 12),
                   Text(
                     '■ PDF レポート出力（印刷・保存・共有）',

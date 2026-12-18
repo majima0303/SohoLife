@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/constants/module_type.dart';
 import '../../core/models/base_record.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
@@ -88,11 +89,7 @@ class ExpenseHomeCard extends ConsumerWidget {
           color: palette.primaryContainer,
           borderRadius: BorderRadius.circular(8),
         ),
-        child: Icon(
-          Icons.receipt_long_rounded,
-          color: palette.primary,
-          size: 18,
-        ),
+        child: Icon(ModuleType.expense.icon, color: palette.primary, size: 18),
       ),
       hasPendingTask: hasPendingTask,
       isCriticalAlert: hasCriticalExpense,

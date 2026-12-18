@@ -12,7 +12,7 @@ import '../settings/settings_provider.dart';
 import 'attendance_model.dart';
 import 'attendance_provider.dart';
 
-/// ⚡ 平日予定一括セットモーダルダイアログ (BatchScheduleDialog)
+///  平日予定一括セットモーダルダイアログ (BatchScheduleDialog)
 ///
 /// `spec_attendance-v7.md` & `spec_core-v5.md` 確定仕様に100%準拠。
 /// - 対象月の全日程 (1日〜末日) に対し、平日の予定工数を一括設定。
@@ -112,7 +112,7 @@ class _BatchScheduleDialogState
                           ),
                           const SizedBox(width: 8),
                           Text(
-                            '⚡ 平日予定一括セット',
+                            '平日予定一括セット',
                             style: typo.titleMedium.copyWith(
                               fontWeight: FontWeight.bold,
                             ),

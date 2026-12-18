@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/constants/module_type.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
@@ -204,10 +205,10 @@ class _ManualJournalSheetState extends ConsumerState<AccountingEditSheet> {
                   SohoSheetHeader(
                     palette: palette,
                     typo: typo,
-                    icon: Icons.account_balance_rounded,
+                    icon: ModuleType.accounting.icon,
                     title: isEdit
-                        ? '📒 特例仕訳編集 (${widget.editEntry!.displayCode})'
-                        : '📒 特例ダイレクト仕訳登録',
+                        ? '特例仕訳編集 (${widget.editEntry!.displayCode})'
+                        : '特例ダイレクト仕訳登録',
                   ),
                   // 1. ワンタップ定型テンプレート
                   Text(
