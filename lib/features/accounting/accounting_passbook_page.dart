@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/features/accounting/annual_ledger_sheet.dart (1/2)
-// ==========================================
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -9,6 +6,7 @@ import '../../core/constants/module_type.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
 import '../../core/widgets/soho_glass_app_bar.dart';
@@ -300,9 +298,6 @@ class _AnnualLedgerSheetState extends ConsumerState<AccountingPassbookPage> {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/accounting/annual_ledger_sheet.dart (2/2)
-  // ==========================================
   Widget _buildMonthPassbookCard({
     required AppThemePalette palette,
     required SohoTypography typo,

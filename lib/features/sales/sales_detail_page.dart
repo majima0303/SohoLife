@@ -11,6 +11,7 @@ import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/record_helper.dart';
@@ -70,9 +71,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
     final monthRange = ref.watch(selectedSalesMonthRangeProvider);
     final isTwoPane = ResponsiveHelper.isTwoPane(context);
 
-    final isFiscalYearClosed = accSettings.closedFiscalYears.contains(
-      fiscalYear,
-    );
+    final isFiscalYearClosed = ref.watchIsFiscalYearClosed(fiscalYear);
 
     final fiscalYearRecords = ref.watch(fiscalYearSalesProvider);
     final periodRecords = ref.watch(periodFilteredSalesProvider);
@@ -471,11 +470,8 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
   }) {
     final baseDate =
         record.invoiceDate ?? record.estimateDate ?? record.createdAt;
-    final isRecordClosed = BusinessDayHelper.isClosedFiscalYear(
-      targetDate: baseDate,
-      fiscalEndMonth: fiscalEndMonth,
-      closedFiscalYears: closedFiscalYears,
-    );
+    final isRecordClosed = ref.watchIsDateClosed(baseDate);
+
     final statusColor = _statusColor(palette, record);
 
     final dateLabel = record.invoiceDate != null
@@ -1166,12 +1162,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                       initialDate: paidDate,
                       firstDate: DateTime(2020),
                       lastDate: DateTime(2030),
-                      selectableDayPredicate: (day) =>
-                          !BusinessDayHelper.isClosedFiscalYear(
-                            targetDate: day,
-                            fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-                            closedFiscalYears: accSettings.closedFiscalYears,
-                          ),
+                      selectableDayPredicate: (day) => !ref.isDateClosed(day),
                     );
                     if (picked != null) {
                       setSheetState(() => paidDate = picked);
@@ -1601,12 +1592,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                       initialDate: cancelledAt,
                       firstDate: DateTime(2020),
                       lastDate: DateTime(2030),
-                      selectableDayPredicate: (day) =>
-                          !BusinessDayHelper.isClosedFiscalYear(
-                            targetDate: day,
-                            fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-                            closedFiscalYears: accSettings.closedFiscalYears,
-                          ),
+                      selectableDayPredicate: (day) => !ref.isDateClosed(day),
                     );
                     if (picked != null) {
                       setSheetState(() => cancelledAt = picked);

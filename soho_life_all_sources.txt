@@ -1952,6 +1952,97 @@ class ResponsiveHelper {
 
 
 ================================================================================
+FILE: lib\core\utils\soho_domain_guard.dart
+================================================================================
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../features/accounting/accounting_provider.dart';
+import '../../features/settings/settings_provider.dart';
+import 'business_day_helper.dart';
+
+/// 🛡️ 業務ロジック・過年度繰越ロック・RBAC権限判定の共通ガード拡張 (Ref用：Provider/Notifier内部向け)
+extension SohoRefDomainGuard on Ref {
+  /// 指定日が繰越確定済み会計年度に属するかを判定（単発読み取り）
+  bool isDateClosed(DateTime? targetDate) {
+    if (targetDate == null) return false;
+    final appSettings = read(settingsProvider);
+    final accSettings = read(accountingSettingsProvider);
+    return BusinessDayHelper.isClosedFiscalYear(
+      targetDate: targetDate,
+      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
+      closedFiscalYears: accSettings.closedFiscalYears,
+    );
+  }
+
+  /// 指定年度が繰越確定済みかを判定（単発読み取り）
+  bool isFiscalYearClosed(int fiscalYear) {
+    final accSettings = read(accountingSettingsProvider);
+    return accSettings.closedFiscalYears.contains(fiscalYear);
+  }
+
+  /// 管理者または経理担当権限を持つか（単発読み取り）
+  bool get canManageRecords => read(settingsProvider).canManageRecords;
+
+  /// 指定ユーザーのレコードを操作・編集可能か（単発読み取り）
+  bool canEditUserRecord(String recordUserId) =>
+      read(settingsProvider).canEditUserRecord(recordUserId);
+}
+
+/// 🛡️ 業務ロジック・過年度繰越ロック・RBAC権限判定の共通ガード拡張 (WidgetRef用：UI/Sheet向け)
+extension SohoWidgetRefDomainGuard on WidgetRef {
+  /// 指定日が繰越確定済み会計年度に属するかを監視判定（UIリアクティブ更新用）
+  bool watchIsDateClosed(DateTime? targetDate) {
+    if (targetDate == null) return false;
+    final appSettings = watch(settingsProvider);
+    final accSettings = watch(accountingSettingsProvider);
+    return BusinessDayHelper.isClosedFiscalYear(
+      targetDate: targetDate,
+      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
+      closedFiscalYears: accSettings.closedFiscalYears,
+    );
+  }
+
+  /// 指定日が繰越確定済み会計年度に属するかを判定（イベントハンドラ内の単発読み取り用）
+  bool isDateClosed(DateTime? targetDate) {
+    if (targetDate == null) return false;
+    final appSettings = read(settingsProvider);
+    final accSettings = read(accountingSettingsProvider);
+    return BusinessDayHelper.isClosedFiscalYear(
+      targetDate: targetDate,
+      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
+      closedFiscalYears: accSettings.closedFiscalYears,
+    );
+  }
+
+  /// 指定年度が繰越確定済みかを監視判定（UIリアクティブ更新用）
+  bool watchIsFiscalYearClosed(int fiscalYear) {
+    final accSettings = watch(accountingSettingsProvider);
+    return accSettings.closedFiscalYears.contains(fiscalYear);
+  }
+
+  /// 指定年度が繰越確定済みかを判定（単発読み取り用）
+  bool isFiscalYearClosed(int fiscalYear) {
+    final accSettings = read(accountingSettingsProvider);
+    return accSettings.closedFiscalYears.contains(fiscalYear);
+  }
+
+  /// 管理者または経理担当権限を持つかを監視判定
+  bool get watchCanManageRecords => watch(settingsProvider).canManageRecords;
+
+  /// 管理者または経理担当権限を持つかを単発読み取り
+  bool get canManageRecords => read(settingsProvider).canManageRecords;
+
+  /// 指定ユーザーのレコードを操作・編集可能かを監視判定
+  bool watchCanEditUserRecord(String recordUserId) =>
+      watch(settingsProvider).canEditUserRecord(recordUserId);
+
+  /// 指定ユーザーのレコードを操作・編集可能かを単発読み取り
+  bool canEditUserRecord(String recordUserId) =>
+      read(settingsProvider).canEditUserRecord(recordUserId);
+}
+
+
+================================================================================
 FILE: lib\core\utils\tax_rounding_helper.dart
 ================================================================================
 /// 🧮 税計算の端数処理・消費税算出・管理コード採番ヘルパー（全モジュール共通）
@@ -2135,15 +2226,14 @@ FILE: lib\core\vault\deployment_mode_provider.dart
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/settings/settings_provider.dart';
-import '../../features/settings/tenant_member_model.dart';
 import 'local_device_settings_storage.dart';
 
 /// 🧭 4つの運用パターン定義（11_deployment_and_sync_modes.md 第1章準拠）
 enum DeploymentPattern {
-  pattern1SingleLocal('① 1人1端末（ローカル）'),
-  pattern2aCloudDrive('②-1 1人複数端末（ドライブ）'),
-  pattern2bSingleCloudDb('②-2 1人複数端末（クラウドDB）'),
-  pattern3MultiUserCloudDb('③ 複数人チーム（クラウドDB）');
+  pattern1SingleLocal('1人1端末（ローカル）'),
+  pattern2aCloudDrive('1人複数端末（ドライブ）'),
+  pattern2bSingleCloudDb('1人複数端末（クラウドDB）'),
+  pattern3MultiUserCloudDb('複数人チーム（クラウドDB）');
 
   final String badgeLabel;
   const DeploymentPattern(this.badgeLabel);
@@ -2236,13 +2326,13 @@ import 'package:path_provider/path_provider.dart';
 
 /// 🗄️ データ保存先・同期モード（第3階層 端末ローカル設定）
 enum StorageLocationMode {
-  local('local', '① 1人1端末（ローカル完結）', '端末内にのみ保存。シンプル運用向け'),
+  local('local', '端末内に保存（ローカル完結）', '1台の端末内にのみデータを保存するシンプル運用向け'),
   cloudDrive(
     'cloudDrive',
-    '②-1 1人複数端末（ドライブ連携）',
-    'iCloud / Google Drive等で統合JSON手動連携',
+    'クラウドドライブ連携（手動同期）',
+    'iCloud / Google Drive 等の共有フォルダ経由で複数端末と連携',
   ),
-  cloudDb('cloudDb', '②-2 / ③ クラウドDB（自動同期）', '複数端末・チームでのリアルタイム自動同期');
+  cloudDb('cloudDb', 'クラウドDB（自動同期）', '1人での複数端末利用や、複数人チームでのリアルタイム同期');
 
   final String code;
   final String label;
@@ -8260,9 +8350,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/constants/module_type.dart';
-import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
@@ -9655,9 +9744,6 @@ class AccountingModule implements SohoModule {
 ================================================================================
 FILE: lib\features\accounting\accounting_passbook_page.dart
 ================================================================================
-// ==========================================
-// FILE: lib/features/accounting/annual_ledger_sheet.dart (1/2)
-// ==========================================
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -9666,6 +9752,7 @@ import '../../core/constants/module_type.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
 import '../../core/widgets/soho_glass_app_bar.dart';
@@ -9957,9 +10044,6 @@ class _AnnualLedgerSheetState extends ConsumerState<AccountingPassbookPage> {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/accounting/annual_ledger_sheet.dart (2/2)
-  // ==========================================
   Widget _buildMonthPassbookCard({
     required AppThemePalette palette,
     required SohoTypography typo,
@@ -10264,6 +10348,7 @@ FILE: lib\features\accounting\accounting_provider.dart
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/base_record.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
@@ -10462,25 +10547,15 @@ class ManualJournalListNotifier
     load();
   }
 
-  bool _isClosedDate(DateTime date) {
-    final appSettings = _ref.read(settingsProvider);
-    final accSettings = _ref.read(accountingSettingsProvider);
-    return BusinessDayHelper.isClosedFiscalYear(
-      targetDate: date,
-      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-      closedFiscalYears: accSettings.closedFiscalYears,
-    );
-  }
-
   Future<void> load() async {
     final list = await _repo.loadAllRecords();
     state = list;
   }
 
   Future<void> saveEntry(ManualJournalEntry entry) async {
-    if (_isClosedDate(entry.date)) return;
+    if (_ref.isDateClosed(entry.date)) return;
     final idx = state.indexWhere((e) => e.id == entry.id);
-    if (idx != -1 && _isClosedDate(state[idx].date)) return;
+    if (idx != -1 && _ref.isDateClosed(state[idx].date)) return;
 
     await _repo.saveRecord(entry);
     await load();
@@ -10488,7 +10563,7 @@ class ManualJournalListNotifier
 
   Future<void> deleteEntry(String id) async {
     final idx = state.indexWhere((e) => e.id == id);
-    if (idx != -1 && _isClosedDate(state[idx].date)) return;
+    if (idx != -1 && _ref.isDateClosed(state[idx].date)) return;
 
     await _repo.deleteRecord(id);
     await load();
@@ -13360,13 +13435,13 @@ import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../core/widgets/soho_common_widgets.dart' show SohoLockBanner;
 import '../../core/widgets/soho_glass_app_bar.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
 import '../../core/widgets/soho_target_user_selector_pill.dart';
-import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import 'attendance_edit_sheet.dart';
 import 'attendance_model.dart';
@@ -13436,9 +13511,9 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
   Widget build(BuildContext context) {
     final rawAttendanceMap = ref.watch(attendanceProvider);
     final settings = ref.watch(attendanceSettingsProvider);
-    final appSettings = ref.watch(settingsProvider);
-    final accSettings = ref.watch(accountingSettingsProvider);
-    final (:palette, :typo, settings: _) = ref.watchSohoTheme(context);
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
+      context,
+    );
     final isTwoPane = ResponsiveHelper.isTwoPane(context);
 
     final year = _selectedMonth.year;
@@ -13446,11 +13521,8 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     final daysInMonth = DateTime(year, month + 1, 0).day;
     final monthPrefix = '$year-${month.toString().padLeft(2, '0')}-';
 
-    final isClosedYear = BusinessDayHelper.isClosedFiscalYear(
-      targetDate: DateTime(year, month, 15),
-      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-      closedFiscalYears: accSettings.closedFiscalYears,
-    );
+    final isClosedYear = ref.watchIsDateClosed(DateTime(year, month, 15));
+
     final currentActorUserId = appSettings.activeMemberId.isNotEmpty
         ? appSettings.activeMemberId
         : appSettings.userId;
@@ -14901,6 +14973,7 @@ import '../../core/constants/module_type.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/widgets/soho_common_widgets.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
@@ -15049,11 +15122,8 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceEditSheet> {
         : const <SalesRecord>[];
 
     final targetDate = DateTime.tryParse(_targetDateKey) ?? DateTime.now();
-    final isClosedYear = BusinessDayHelper.isClosedFiscalYear(
-      targetDate: targetDate,
-      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-      closedFiscalYears: accSettings.closedFiscalYears,
-    );
+    final isClosedYear = ref.watchIsDateClosed(targetDate);
+
     final taskCandidates = _buildTaskCandidates(
       isSalesEnabled: isSalesEnabled,
       attSettings: settings,
@@ -16996,6 +17066,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/utils/business_day_helper.dart';
 import '../../core/vault/receipt_storage_repository.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import 'attendance_model.dart';
@@ -17018,16 +17089,6 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
   String get _currentUserId {
     final s = _ref.read(settingsProvider);
     return s.activeMemberId.isNotEmpty ? s.activeMemberId : s.userId;
-  }
-
-  bool _isDateLocked(DateTime date) {
-    final appSettings = _ref.read(settingsProvider);
-    final accSettings = _ref.read(accountingSettingsProvider);
-    return BusinessDayHelper.isClosedFiscalYear(
-      targetDate: date,
-      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-      closedFiscalYears: accSettings.closedFiscalYears,
-    );
   }
 
   /// Vaultから全勤怠レコードを読み込み (旧形式の単一日付キーもユーザーID付きへ互換正規化)
@@ -17073,7 +17134,7 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
     DateTime month, {
     String? targetUserId,
   }) async {
-    if (_isDateLocked(DateTime(month.year, month.month, 15))) return;
+    if (_ref.isDateClosed(DateTime(month.year, month.month, 15))) return;
 
     final uid = targetUserId ?? _currentUserId;
     final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
@@ -17116,7 +17177,7 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
     required bool overwriteExisting,
     String? targetUserId,
   }) async {
-    if (_isDateLocked(DateTime(targetMonth.year, targetMonth.month, 15))) {
+    if (_ref.isDateClosed(DateTime(targetMonth.year, targetMonth.month, 15))) {
       return;
     }
 
@@ -17174,7 +17235,7 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
   /// 出勤処理（現在操作中ユーザーに紐づけて保存）
   Future<void> clockIn({DateTime? customTime}) async {
     final now = customTime ?? DateTime.now();
-    if (_isDateLocked(now)) return;
+    if (_ref.isDateClosed(now)) return;
 
     final uid = _currentUserId;
     final key = todayKey();
@@ -17196,7 +17257,7 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
   /// 退勤処理（現在操作中ユーザーに紐づけて保存）
   Future<void> clockOut({DateTime? customTime}) async {
     final now = customTime ?? DateTime.now();
-    if (_isDateLocked(now)) return;
+    if (_ref.isDateClosed(now)) return;
 
     final uid = _currentUserId;
     final key = todayKey();
@@ -17229,7 +17290,7 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
   /// 勤怠レコードの直接更新・保存
   Future<void> updateRecord(AttendanceRecord record) async {
     final targetDate = DateTime.tryParse(record.dateKey) ?? DateTime.now();
-    if (_isDateLocked(targetDate)) return;
+    if (_ref.isDateClosed(targetDate)) return;
 
     final uid = record.userId.isNotEmpty ? record.userId : _currentUserId;
     final compositeKey = composeRecordKey(uid, record.dateKey);
@@ -17245,7 +17306,7 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
   /// 指定ユーザー・指定日付のレコード論理削除
   Future<void> deleteRecord(String dateKey, {String? targetUserId}) async {
     final targetDate = DateTime.tryParse(dateKey) ?? DateTime.now();
-    if (_isDateLocked(targetDate)) return;
+    if (_ref.isDateClosed(targetDate)) return;
 
     final uid = targetUserId ?? _currentUserId;
     final compositeKey = composeRecordKey(uid, dateKey);
@@ -19355,7 +19416,7 @@ import '../../core/models/base_record.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
-import '../../core/utils/business_day_helper.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
@@ -19365,7 +19426,6 @@ import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../../core/widgets/soho_glass_app_bar.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
 import '../../core/widgets/soho_target_user_selector_pill.dart';
-import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import '../settings/tenant_member_model.dart';
 import 'expense_edit_sheet.dart';
@@ -19431,7 +19491,6 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
   Widget build(BuildContext context) {
     final expensesMap = ref.watch(expenseProvider);
     final expenseSettings = ref.watch(expenseSettingsProvider);
-    final accSettings = ref.watch(accountingSettingsProvider);
     final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
     );
@@ -19440,7 +19499,7 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
 
     initPeriodIfNeeded(fiscalEndMonth);
 
-    final isClosedYear = accSettings.isFiscalYearClosed(selectedFiscalYear);
+    final isClosedYear = ref.watchIsFiscalYearClosed(selectedFiscalYear);
 
     final fiscalMonths = FiscalYearHelper.getMonthsInFiscalYear(
       fiscalYear: selectedFiscalYear,
@@ -20585,7 +20644,7 @@ import '../../core/models/base_record.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
-import '../../core/utils/business_day_helper.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/vault/local_device_settings_storage.dart';
 import '../../core/vault/receipt_storage_repository.dart';
@@ -20786,22 +20845,12 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
     return RegExp(r'^T\d{13}$').hasMatch(trimmed);
   }
 
-  bool isDateClosed(DateTime targetDate) {
-    final appSettings = ref.read(settingsProvider);
-    final accSettings = ref.read(accountingSettingsProvider);
-    return BusinessDayHelper.isClosedFiscalYear(
-      targetDate: targetDate,
-      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-      closedFiscalYears: accSettings.closedFiscalYears,
-    );
-  }
-
   void saveRecord(
     AppThemePalette palette,
     SohoTypography typo, {
     bool keepForNext = false,
   }) {
-    if (isDateClosed(selectedDate)) {
+    if (ref.isDateClosed(selectedDate)) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: const Text('確定済みの過年度日付では登録・更新できません'),
@@ -21067,7 +21116,8 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
     final isEditing = widget.initialRecord != null;
     final isDraftRecord =
         isEditing && widget.initialRecord!.status == ApprovalStatus.draft;
-    final isClosedYear = isDateClosed(selectedDate);
+    final isClosedYear = ref.watchIsDateClosed(selectedDate);
+
     final isSettlementLocked =
         isEditing &&
         widget.initialRecord!.isReimbursable &&
@@ -24134,6 +24184,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/models/base_record.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/record_helper.dart';
 import '../accounting/accounting_provider.dart';
@@ -24150,16 +24201,6 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
     loadExpenses();
   }
 
-  bool _isClosedDate(DateTime date) {
-    final appSettings = _ref.read(settingsProvider);
-    final accSettings = _ref.read(accountingSettingsProvider);
-    return BusinessDayHelper.isClosedFiscalYear(
-      targetDate: date,
-      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-      closedFiscalYears: accSettings.closedFiscalYears,
-    );
-  }
-
   /// Vaultから有効な(isDeleted == false)全経費レコードを読み込み
   Future<void> loadExpenses() async {
     try {
@@ -24172,10 +24213,11 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
 
   /// 経費レコードの追加・更新 (upsert / 過年度ロック＆編集保護ガード付き)
   Future<void> saveExpense(ExpenseRecord record) async {
-    if (_isClosedDate(record.date)) return;
+    if (_ref.isDateClosed(record.date)) return;
+
     final existing = state[record.id];
     if (existing != null) {
-      if (_isClosedDate(existing.date)) return;
+      if (_ref.isDateClosed(existing.date)) return;
       if (existing.isReimbursable &&
           existing.settlementStatus != SettlementStatus.unsettled) {
         return;
@@ -24217,7 +24259,7 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
   }) async {
     final existing = state[id];
     if (existing != null) {
-      if (_isClosedDate(existing.date)) return;
+      if (_ref.isDateClosed(existing.date)) return;
       if (existing.isReimbursable &&
           existing.settlementStatus != SettlementStatus.unsettled) {
         return;
@@ -24259,7 +24301,7 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
     List<String>? targetIds,
   }) async {
     final now = settlementDate ?? DateTime.now();
-    if (_isClosedDate(now)) return;
+    if (_ref.isDateClosed(now)) return;
 
     final today = DateTime.now();
     final todayDateOnly = DateTime(today.year, today.month, today.day);
@@ -24276,7 +24318,7 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
     for (final entry in state.entries) {
       final rec = entry.value;
       if (targetIds != null && !targetIds.contains(rec.id)) continue;
-      if (_isClosedDate(rec.date)) continue;
+      if (_ref.isDateClosed(rec.date)) continue;
 
       if (rec.isReimbursable &&
           rec.settlementStatus == SettlementStatus.unsettled) {
@@ -24330,7 +24372,7 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
           rec.settlementDate!.month,
           rec.settlementDate!.day,
         );
-        if (!sDate.isAfter(todayOnly) && !_isClosedDate(sDate)) {
+        if (!sDate.isAfter(todayOnly) && !_ref.isDateClosed(sDate)) {
           final beforeSnap = rec.toJson()..['auditLogs'] = [];
           final auditLog = ExpenseAuditLog(
             id: RecordHelper.generateRecordId('aud'),
@@ -27701,6 +27743,7 @@ import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/responsive_helper.dart';
@@ -28278,9 +28321,7 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
         : resolveFiscalYearForDate(DateTime.now(), effectiveFiscalEnd);
     final String activeUserId = selectedUserId ?? appSettings.userId;
 
-    final bool canEditRole =
-        appSettings.userRole == UserRole.admin ||
-        appSettings.userRole == UserRole.accountant;
+    final bool canEditRole = ref.watchCanManageRecords;
 
     final List<String> fiscalMonthKeys = buildFiscalMonthKeys(
       currentFiscalYear,
@@ -28992,11 +29033,7 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
     }
 
     final isBonus = selectedRecord.isBonus;
-    final isClosedYear = BusinessDayHelper.isClosedFiscalYear(
-      targetDate: selectedRecord.scheduledPayDate,
-      fiscalEndMonth: effectiveFiscalEnd,
-      closedFiscalYears: closedFiscalYears,
-    );
+    final isClosedYear = ref.watchIsDateClosed(selectedRecord.scheduledPayDate);
     final bool canEditThisRecord =
         canEditRole &&
         !isClosedYear &&
@@ -29330,6 +29367,7 @@ import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/responsive_helper.dart';
@@ -29717,14 +29755,9 @@ class _PayrollEditSheetState extends ConsumerState<PayrollEditSheet> {
         ? widget.closedFiscalYears
         : accSettings.closedFiscalYears;
     final int effectiveFiscalEnd = appSettings.effectiveFiscalEndMonth;
-    final isClosedYear = BusinessDayHelper.isClosedFiscalYear(
-      targetDate: record.scheduledPayDate,
-      fiscalEndMonth: effectiveFiscalEnd,
-      closedFiscalYears: effectiveClosedYears,
-    );
-    final canEditRole =
-        appSettings.userRole == UserRole.admin ||
-        appSettings.userRole == UserRole.accountant;
+    final isClosedYear = ref.watchIsDateClosed(record.scheduledPayDate);
+
+    final canEditRole = ref.watchCanManageRecords;
     final isEditable =
         canEditRole &&
         !isClosedYear &&
@@ -31800,6 +31833,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/constants/module_type.dart';
 import '../../core/models/base_record.dart';
 import '../../core/services/notification_service.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
@@ -31956,16 +31990,6 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     loadAll();
   }
 
-  bool _isClosedPayDate(DateTime payDate) {
-    final appSettings = _ref.read(settingsProvider);
-    final accSettings = _ref.read(accountingSettingsProvider);
-    return BusinessDayHelper.isClosedFiscalYear(
-      targetDate: payDate,
-      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-      closedFiscalYears: accSettings.closedFiscalYears,
-    );
-  }
-
   /// 対象ユーザーIDから受給者氏名・扶養親族数を解決する（UID非表示・表示名統一）
   ({String employeeName, int dependentsCount}) _resolveTargetProfile(
     String targetUserId,
@@ -32038,7 +32062,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
         ? BusinessDayHelper.adjustBackward(rawPayDate)
         : DateTime(rawPayDate.year, rawPayDate.month, rawPayDate.day);
 
-    if (_isClosedPayDate(resolvedPayDate)) return const <PayrollRecord>[];
+    if (_ref.isDateClosed(resolvedPayDate)) return const <PayrollRecord>[];
 
     final monthKey =
         '${resolvedPayDate.year}-${resolvedPayDate.month.toString().padLeft(2, '0')}';
@@ -32132,7 +32156,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
         master: master,
         appSettings: appSettings,
       );
-      if (_isClosedPayDate(record.scheduledPayDate)) continue;
+      if (_ref.isDateClosed(record.scheduledPayDate)) continue;
       updatedRecords.add(record);
       createdCount++;
     }
@@ -32162,7 +32186,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
       appSettings: appSettings,
     );
 
-    if (_isClosedPayDate(created.scheduledPayDate)) {
+    if (_ref.isDateClosed(created.scheduledPayDate)) {
       return created;
     }
 
@@ -32179,7 +32203,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     PayrollRecord record, {
     bool applyToFuturePlannedMonths = false,
   }) async {
-    if (_isClosedPayDate(record.scheduledPayDate)) return;
+    if (_ref.isDateClosed(record.scheduledPayDate)) return;
 
     final appSettings = _ref.read(settingsProvider);
     final profile = _resolveTargetProfile(record.userId);
@@ -32199,7 +32223,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
           r.userId == record.userId &&
           r.monthKey.compareTo(record.monthKey) > 0 &&
           r.payrollStatus == PayrollStatus.planned &&
-          !_isClosedPayDate(r.scheduledPayDate)) {
+          !_ref.isDateClosed(r.scheduledPayDate)) {
         // 未来の planned 月には固定項目のみ反映（残業代・立替経費・年調・賞与は保護）
         return r.copyWith(
           updatedBy: appSettings.userId,
@@ -32328,7 +32352,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
       monthKey: monthKey,
     );
     if (record.isBonus) return;
-    if (_isClosedPayDate(record.scheduledPayDate)) return;
+    if (_ref.isDateClosed(record.scheduledPayDate)) return;
     if (record.payrollStatus != PayrollStatus.planned) return;
     final appSettings = _ref.read(settingsProvider);
     if (!appSettings.isModuleEnabled(ModuleType.expense)) return;
@@ -32358,7 +32382,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
   }) async {
     final index = state.records.indexWhere((r) => r.id == payrollRecordId);
     if (index != -1 &&
-        _isClosedPayDate(state.records[index].scheduledPayDate)) {
+        _ref.isDateClosed(state.records[index].scheduledPayDate)) {
       return;
     }
     final appSettings = _ref.read(settingsProvider);
@@ -32384,7 +32408,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     if (index == -1) return;
     final record = state.records[index];
     if (record.isBonus) return;
-    if (_isClosedPayDate(record.scheduledPayDate)) return;
+    if (_ref.isDateClosed(record.scheduledPayDate)) return;
     if (record.payrollStatus != PayrollStatus.planned) return;
     final appSettings = _ref.read(settingsProvider);
     if (!appSettings.isModuleEnabled(ModuleType.expense)) return;
@@ -32406,7 +32430,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     if (index == -1) return;
     final target = state.records[index];
     if (target.isBonus) return;
-    if (_isClosedPayDate(target.scheduledPayDate)) return;
+    if (_ref.isDateClosed(target.scheduledPayDate)) return;
     final appSettings = _ref.read(settingsProvider);
     if (!appSettings.isModuleEnabled(ModuleType.expense)) return;
     final expenses = _ref.read(expenseProvider);
@@ -32435,7 +32459,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
     final index = state.records.indexWhere((r) => r.id == payrollRecordId);
     if (index == -1) return false;
     final target = state.records[index];
-    if (_isClosedPayDate(target.scheduledPayDate)) return false;
+    if (_ref.isDateClosed(target.scheduledPayDate)) return false;
     if (target.payrollStatus != PayrollStatus.planned) return false;
     final appSettings = _ref.read(settingsProvider);
     if (!target.isBonus && appSettings.isModuleEnabled(ModuleType.expense)) {
@@ -32520,7 +32544,7 @@ class PayrollNotifier extends StateNotifier<PayrollState> {
       targetUserId: targetUserId,
       monthKey: monthKey,
     );
-    if (_isClosedPayDate(record.scheduledPayDate)) return;
+    if (_ref.isDateClosed(record.scheduledPayDate)) return;
     if (record.payrollStatus != PayrollStatus.planned) return;
     final appSettings = _ref.read(settingsProvider);
     final updated = record.copyWith(
@@ -34449,6 +34473,7 @@ import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/record_helper.dart';
@@ -34508,9 +34533,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
     final monthRange = ref.watch(selectedSalesMonthRangeProvider);
     final isTwoPane = ResponsiveHelper.isTwoPane(context);
 
-    final isFiscalYearClosed = accSettings.closedFiscalYears.contains(
-      fiscalYear,
-    );
+    final isFiscalYearClosed = ref.watchIsFiscalYearClosed(fiscalYear);
 
     final fiscalYearRecords = ref.watch(fiscalYearSalesProvider);
     final periodRecords = ref.watch(periodFilteredSalesProvider);
@@ -34909,11 +34932,8 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
   }) {
     final baseDate =
         record.invoiceDate ?? record.estimateDate ?? record.createdAt;
-    final isRecordClosed = BusinessDayHelper.isClosedFiscalYear(
-      targetDate: baseDate,
-      fiscalEndMonth: fiscalEndMonth,
-      closedFiscalYears: closedFiscalYears,
-    );
+    final isRecordClosed = ref.watchIsDateClosed(baseDate);
+
     final statusColor = _statusColor(palette, record);
 
     final dateLabel = record.invoiceDate != null
@@ -35604,12 +35624,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                       initialDate: paidDate,
                       firstDate: DateTime(2020),
                       lastDate: DateTime(2030),
-                      selectableDayPredicate: (day) =>
-                          !BusinessDayHelper.isClosedFiscalYear(
-                            targetDate: day,
-                            fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-                            closedFiscalYears: accSettings.closedFiscalYears,
-                          ),
+                      selectableDayPredicate: (day) => !ref.isDateClosed(day),
                     );
                     if (picked != null) {
                       setSheetState(() => paidDate = picked);
@@ -36039,12 +36054,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                       initialDate: cancelledAt,
                       firstDate: DateTime(2020),
                       lastDate: DateTime(2030),
-                      selectableDayPredicate: (day) =>
-                          !BusinessDayHelper.isClosedFiscalYear(
-                            targetDate: day,
-                            fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-                            closedFiscalYears: accSettings.closedFiscalYears,
-                          ),
+                      selectableDayPredicate: (day) => !ref.isDateClosed(day),
                     );
                     if (picked != null) {
                       setSheetState(() => cancelledAt = picked);
@@ -36207,6 +36217,7 @@ import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/record_helper.dart';
@@ -36214,7 +36225,6 @@ import '../../core/widgets/soho_common_widgets.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../../core/widgets/soho_common_widgets.dart'
     show SohoLockBanner, SohoSheetHeader;
-import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import 'sales_model.dart';
 import 'sales_provider.dart';
@@ -36352,17 +36362,6 @@ class _SalesQuickSheetState extends ConsumerState<SalesEditSheet> {
     _emailController.dispose();
     _memoController.dispose();
     super.dispose();
-  }
-
-  bool _isDateClosed(DateTime? targetDate) {
-    if (targetDate == null) return false;
-    final appSettings = ref.read(settingsProvider);
-    final accSettings = ref.read(accountingSettingsProvider);
-    return BusinessDayHelper.isClosedFiscalYear(
-      targetDate: targetDate,
-      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-      closedFiscalYears: accSettings.closedFiscalYears,
-    );
   }
 
   void _applyClientPreset(ClientPreset preset) {
@@ -36506,7 +36505,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesEditSheet> {
       return null;
     }
     final targetCheckDate = _invoiceDate ?? _estimateDate ?? DateTime.now();
-    if (_isDateClosed(targetCheckDate)) {
+    if (ref.isDateClosed(targetCheckDate)) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: const Text('確定済みの過年度日付では登録・更新できません'),
@@ -36698,7 +36697,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesEditSheet> {
     final rec = _currentEditRecord;
     if (rec == null) return;
     final isLocked =
-        _isDateClosed(_invoiceDate ?? _estimateDate ?? DateTime.now()) ||
+        ref.isDateClosed(_invoiceDate ?? _estimateDate ?? DateTime.now()) ||
         _selectedStatus == SalesStatus.cancelled ||
         _selectedStatus == SalesStatus.badDebt;
     SalesRecord baseRecord = rec;
@@ -36754,7 +36753,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesEditSheet> {
     final hasParentEstimate = _currentEditRecord?.sourceEstimateId != null;
 
     final currentCheckDate = _invoiceDate ?? _estimateDate ?? DateTime.now();
-    final isClosedYear = _isDateClosed(currentCheckDate);
+    final isClosedYear = ref.watchIsDateClosed(currentCheckDate);
 
     // 過年度ロック・入金完了・取消済・貸倒済のロック判定
     final isPostPaymentLocked =
@@ -39052,6 +39051,7 @@ FILE: lib\features\sales\sales_provider.dart
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/vault/receipt_storage_repository.dart';
@@ -39098,17 +39098,6 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
     loadRecords();
   }
 
-  bool _isClosedDate(DateTime? targetDate) {
-    if (targetDate == null) return false;
-    final appSettings = _ref.read(settingsProvider);
-    final accSettings = _ref.read(accountingSettingsProvider);
-    return BusinessDayHelper.isClosedFiscalYear(
-      targetDate: targetDate,
-      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-      closedFiscalYears: accSettings.closedFiscalYears,
-    );
-  }
-
   DateTime _resolveRecordBaseDate(SalesRecord r) {
     return r.invoiceDate ?? r.estimateDate ?? r.createdAt;
   }
@@ -39135,7 +39124,7 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
   /// 販売レコードの追加・更新（過年度ロックガード ＆ 訂正理由 auditReason 対応）
   Future<void> saveRecord(SalesRecord record, {String? auditReason}) async {
     final baseDate = _resolveRecordBaseDate(record);
-    if (_isClosedDate(baseDate)) return;
+    if (_ref.isDateClosed(baseDate)) return;
 
     final appSettings = _ref.read(settingsProvider);
     final isNew = !state.any((r) => r.id == record.id);
@@ -39143,7 +39132,7 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
 
     if (!isNew) {
       final existing = state.firstWhere((r) => r.id == record.id);
-      if (_isClosedDate(_resolveRecordBaseDate(existing))) return;
+      if (_ref.isDateClosed(_resolveRecordBaseDate(existing))) return;
       final operatorId = appSettings.userId;
       if (existing.salesStatus.hasAccountingEntry) {
         final cleanSnapshot = existing.copyWith(auditLogs: const []).toJson();
@@ -39458,9 +39447,9 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
 
   /// 請求確定 (confirmBill) -> billed（共通設定 AppSettings の発行者スナップショットを焼付）
   Future<void> confirmBill(String id, DateTime targetInvoiceDate) async {
-    if (_isClosedDate(targetInvoiceDate)) return;
+    if (_ref.isDateClosed(targetInvoiceDate)) return;
     final record = state.firstWhere((r) => r.id == id);
-    if (_isClosedDate(_resolveRecordBaseDate(record))) return;
+    if (_ref.isDateClosed(_resolveRecordBaseDate(record))) return;
 
     final monthKey = DateFormat('yyyy-MM').format(targetInvoiceDate);
     final rawDueDate = DateTime(
@@ -39503,9 +39492,9 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
     SalesPaymentEntry entry,
     bool markAsReceived,
   ) async {
-    if (_isClosedDate(entry.paidDate)) return;
+    if (_ref.isDateClosed(entry.paidDate)) return;
     final record = state.firstWhere((r) => r.id == id);
-    if (_isClosedDate(_resolveRecordBaseDate(record))) return;
+    if (_ref.isDateClosed(_resolveRecordBaseDate(record))) return;
 
     final updatedHistory = List<SalesPaymentEntry>.from(record.paymentHistory)
       ..add(entry);
@@ -39550,9 +39539,9 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
     String reason,
     DateTime cancelledAt,
   ) async {
-    if (_isClosedDate(cancelledAt)) return;
+    if (_ref.isDateClosed(cancelledAt)) return;
     final record = state.firstWhere((r) => r.id == id);
-    if (_isClosedDate(_resolveRecordBaseDate(record))) return;
+    if (_ref.isDateClosed(_resolveRecordBaseDate(record))) return;
     final operatorId = _ref.read(settingsProvider).userId;
     final cleanSnap = record.copyWith(auditLogs: const []).toJson();
     final auditLog = SalesAuditLog(
@@ -39581,7 +39570,7 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
   /// 貸倒処理 (markBadDebt)
   Future<void> markBadDebt(String id, String reason) async {
     final record = state.firstWhere((r) => r.id == id);
-    if (_isClosedDate(_resolveRecordBaseDate(record))) return;
+    if (_ref.isDateClosed(_resolveRecordBaseDate(record))) return;
     final operatorId = _ref.read(settingsProvider).userId;
     final cleanSnap = record.copyWith(auditLogs: const []).toJson();
     final auditLog = SalesAuditLog(
@@ -39610,7 +39599,8 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
   /// 論理削除 (deleteRecord)
   Future<void> deleteRecord(String id) async {
     final idx = state.indexWhere((r) => r.id == id);
-    if (idx != -1 && _isClosedDate(_resolveRecordBaseDate(state[idx]))) return;
+    if (idx != -1 && _ref.isDateClosed(_resolveRecordBaseDate(state[idx])))
+      return;
     await _repository.deleteSalesRecord(id);
     await loadRecords();
   }
@@ -42237,9 +42227,6 @@ class _CommonMenuItem {
 ================================================================================
 FILE: lib\features\settings\settings_provider.dart
 ================================================================================
-// ==========================================
-// FILE: lib/features/settings/settings_provider.dart (1/8)
-// ==========================================
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -42339,9 +42326,6 @@ class NotificationRuleConfig {
       moduleTitle: '勤怠管理（月次締め・打刻漏れ）',
       daysBefore: 3,
     ),
-    // ==========================================
-    // FILE: lib/features/settings/settings_provider.dart (2/8)
-    // ==========================================
     '200000': NotificationRuleConfig(
       ruleId: '200000',
       moduleTitle: '販売管理（入金期日リマインド）',
@@ -42449,15 +42433,20 @@ class AppSettings {
   String get employeeName => currentMember.employeeName;
   int get dependentsCount => currentMember.dependentsCount;
 
-  // ==========================================
-  // FILE: lib/features/settings/settings_provider.dart (3/8)
-  // ==========================================
   // 3ロール RBAC 権限判定ゲッター
   bool get isAdmin => userRole == UserRole.admin;
   bool get isAccountant => userRole == UserRole.accountant;
   bool get isMember => userRole == UserRole.member;
-  bool get canApproveAndManagePayroll => isAdmin || isAccountant;
-  bool get canSwitchTargetUser => isMultiUserMode && (isAdmin || isAccountant);
+
+  /// 管理者または経理担当（全モジュールの承認・確定・一括操作・マスタ管理可）
+  bool get canManageRecords => isAdmin || isAccountant;
+
+  /// 指定された userId のレコードを操作・編集可能か（管理者/経理、または本人レコード）
+  bool canEditUserRecord(String recordUserId) =>
+      canManageRecords || recordUserId == userId;
+
+  bool get canApproveAndManagePayroll => canManageRecords;
+  bool get canSwitchTargetUser => isMultiUserMode && canManageRecords;
   bool get canEditTenantAndSeal => isAdmin;
   bool get canManageMembers => isAdmin;
 
@@ -42565,9 +42554,6 @@ class AppSettings {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/settings/settings_provider.dart (4/8)
-  // ==========================================
   Map<String, dynamic> toJson() {
     return {
       'companyName': companyName,
@@ -42684,9 +42670,6 @@ class AppSettings {
   }
 }
 
-// ==========================================
-// FILE: lib/features/settings/settings_provider.dart (5/8)
-// ==========================================
 /// ⚙️ アプリ共通設定 StateNotifier (`spec_core-v5.md` / 1人複数端末クラウドドライブ対応)
 class SettingsNotifier extends StateNotifier<AppSettings> {
   final VaultStorage _vaultStorage;
@@ -42800,9 +42783,6 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     } catch (_) {}
   }
 
-  // ==========================================
-  // FILE: lib/features/settings/settings_provider.dart (6/8)
-  // ==========================================
   Future<TenantManifest?> inspectCloudDriveDirectory(String dirPath) async {
     final trimmed = dirPath.trim();
     if (trimmed.isEmpty) return null;
@@ -42936,9 +42916,6 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     return null;
   }
 
-  // ==========================================
-  // FILE: lib/features/settings/settings_provider.dart (7/8)
-  // ==========================================
   Future<void> updateEmployeeTaxProfile({
     String? employeeName,
     int? dependentsCount,
@@ -45284,7 +45261,7 @@ import '../../../core/theme/soho_theme_extension.dart';
 import '../../../core/vault/deployment_mode_provider.dart';
 import '../../../core/vault/local_device_settings_storage.dart';
 
-/// 🧭 グループA-0：運用スタイル・保存先設定（① / ②-1 / ②-2 / ③ 切替入口カード）
+/// 運用スタイル・保存先設定（切替入口カード）
 class DeploymentModeSection extends ConsumerWidget {
   const DeploymentModeSection({super.key});
 
@@ -45309,20 +45286,27 @@ class DeploymentModeSection extends ConsumerWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Icon(
-                  Icons.cloud_sync_rounded,
-                  color: palette.primary,
-                  size: 18,
-                ),
-                const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    '運用スタイル・データ保存先',
-                    style: typo.titleMedium.copyWith(
-                      color: palette.primary,
-                      fontWeight: FontWeight.bold,
-                      fontFamily: 'Monospace',
-                    ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.cloud_sync_rounded,
+                        color: palette.primary,
+                        size: 18,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          '運用スタイル・データ保存先',
+                          style: typo.bodyMedium.copyWith(
+                            color: palette.primary,
+                            fontWeight: FontWeight.bold,
+                            fontFamily: 'Monospace',
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -45455,6 +45439,44 @@ class DeploymentModeSection extends ConsumerWidget {
                 ),
               );
             }),
+            const SizedBox(height: 4),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: palette.background,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: palette.border),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.info_outline_rounded,
+                    size: 16,
+                    color: palette.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      switch (deployment.storageMode) {
+                        StorageLocationMode.local =>
+                          'データは外部サーバーへ送信されず、この端末内のみに安全に保存されます。',
+                        StorageLocationMode.cloudDrive => '「データ管理・バックアップ」から統合バックアップJSONを書き出し、iCloud Drive や Google Drive に保存して別端末で読み込んでください。',
+                        StorageLocationMode.cloudDb =>
+                          deployment.isMultiUserMode
+                              ? '現在、複数人チームモード（有効メンバー ${settings.activeMembers.length}名）で稼働中です。権限管理は「基本・事業者情報」から行えます。'
+                              : '現在は1名（管理者）でのクラウドDB利用中です。「基本・事業者情報」で有効メンバーを2名以上にすると自動でチーム運用に切り替わります。',
+                      },
+                      style: typo.caption.copyWith(
+                        color: palette.textSecondary,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
             Divider(height: 20, color: palette.border),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -49277,6 +49299,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/services/notification_service.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
 import '../accounting/accounting_provider.dart';
@@ -49449,15 +49472,9 @@ class TaxPaymentNotifier extends StateNotifier<TaxPaymentState> {
   }
 
   bool _isLocked(TaxPaymentRecord record) {
-    final appSettings = _ref.read(settingsProvider);
-    final accSettings = _ref.read(accountingSettingsProvider);
     final checkDate =
         record.paidDate ?? record.fiscalClosingDate ?? record.dueDate;
-    return BusinessDayHelper.isClosedFiscalYear(
-      targetDate: checkDate,
-      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-      closedFiscalYears: accSettings.closedFiscalYears,
-    );
+    return _ref.isDateClosed(checkDate);
   }
 }
 
@@ -50468,6 +50485,7 @@ import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/responsive_helper.dart';
@@ -50603,7 +50621,7 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
     );
     final accSettings = ref.watch(accountingSettingsProvider);
 
-    final bool canEditRole = appSettings.canApproveAndManagePayroll;
+    final bool canEditRole = ref.watchCanManageRecords;
     final int selectedYear = yetState.selectedYear;
     final String selectedYearKey = selectedYear.toString();
     final String activeUserId = canEditRole
@@ -50675,11 +50693,7 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
     final List<int> closedFiscalYears = List<int>.from(
       accSettings.closedFiscalYears,
     );
-    final bool isClosedYear = BusinessDayHelper.isClosedFiscalYear(
-      targetDate: DateTime(selectedYear, 12, 31),
-      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-      closedFiscalYears: closedFiscalYears,
-    );
+    final bool isClosedYear = ref.watchIsFiscalYearClosed(selectedYear);
 
     final List<PayrollRecord> targetYearPayrolls =
         payrollState.records
@@ -51039,10 +51053,11 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
     final roleLabel = _resolveUserRoleLabel(appSettings, selectedRecord.userId);
 
     final bool isCompleted = selectedRecord.isCompleted;
-    final bool canEdit =
+    final canEdit =
         !isClosedYear &&
         !isCompleted &&
-        (canEditRole || selectedRecord.userId == appSettings.userId);
+        ref.watchCanEditUserRecord(selectedRecord.userId);
+
     final double diff = selectedRecord.adjustmentAmount;
 
     final Color diffColor = diff > 0
@@ -51782,6 +51797,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/vault/receipt_storage_repository.dart';
@@ -53662,6 +53678,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/base_record.dart';
 import '../../core/services/notification_service.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../accounting/accounting_provider.dart';
 import '../payroll/payroll_model.dart';
@@ -53718,16 +53735,6 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
         ),
       ) {
     _initLoad();
-  }
-
-  bool _isYearClosed(int year) {
-    final appSettings = _ref.read(settingsProvider);
-    final accSettings = _ref.read(accountingSettingsProvider);
-    return BusinessDayHelper.isClosedFiscalYear(
-      targetDate: DateTime(year, 12, 31),
-      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-      closedFiscalYears: accSettings.closedFiscalYears,
-    );
   }
 
   Future<void> _initLoad() async {
@@ -53833,7 +53840,7 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
       ),
     );
 
-    if (_isYearClosed(year) && existing != null) {
+    if (_ref.isFiscalYearClosed(year) && existing != null) {
       return;
     }
 
@@ -53852,7 +53859,7 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
   /// ① 下書き保存（入力中）
   Future<void> saveDraft(YearEndTaxRecord draftInput) async {
     final year = int.tryParse(draftInput.yearKey) ?? DateTime.now().year;
-    if (_isYearClosed(year)) return;
+    if (_ref.isFiscalYearClosed(year)) return;
 
     final appSettings = _ref.read(settingsProvider);
     final calculated = YearEndTaxCalculator.calculate(
@@ -53873,7 +53880,7 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
     final parsedYear =
         int.tryParse(input.yearKey.replaceAll(RegExp(r'[^0-9]'), '')) ??
         state.selectedYear;
-    if (_isYearClosed(parsedYear)) return;
+    if (_ref.isFiscalYearClosed(parsedYear)) return;
 
     final appSettings = _ref.read(settingsProvider);
     final calculated = YearEndTaxCalculator.calculate(
@@ -53906,7 +53913,7 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
     final year =
         int.tryParse(input.yearKey.replaceAll(RegExp(r'[^0-9]'), '')) ??
         state.selectedYear;
-    if (_isYearClosed(year)) return;
+    if (_ref.isFiscalYearClosed(year)) return;
 
     final effectiveApproverId =
         (approverUserId != null && approverUserId.isNotEmpty)
@@ -53981,7 +53988,7 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
     if (!appSettings.canApproveAndManagePayroll) return;
 
     final year = int.tryParse(input.yearKey) ?? DateTime.now().year;
-    if (_isYearClosed(year)) return;
+    if (_ref.isFiscalYearClosed(year)) return;
 
     final rejected = input.copyWith(
       updatedBy: appSettings.userId,
@@ -54004,7 +54011,7 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
     }
 
     final year = int.tryParse(completedRecord.yearKey) ?? DateTime.now().year;
-    if (_isYearClosed(year)) {
+    if (_ref.isFiscalYearClosed(year)) {
       return '会計モジュールで年度末繰越が確定済みの年度のため、ロック解除・再年調はできません。';
     }
     final unlocked = completedRecord.copyWith(

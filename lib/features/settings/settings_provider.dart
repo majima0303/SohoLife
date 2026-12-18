@@ -1,6 +1,3 @@
-// ==========================================
-// FILE: lib/features/settings/settings_provider.dart (1/8)
-// ==========================================
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -100,9 +97,6 @@ class NotificationRuleConfig {
       moduleTitle: '勤怠管理（月次締め・打刻漏れ）',
       daysBefore: 3,
     ),
-    // ==========================================
-    // FILE: lib/features/settings/settings_provider.dart (2/8)
-    // ==========================================
     '200000': NotificationRuleConfig(
       ruleId: '200000',
       moduleTitle: '販売管理（入金期日リマインド）',
@@ -210,15 +204,20 @@ class AppSettings {
   String get employeeName => currentMember.employeeName;
   int get dependentsCount => currentMember.dependentsCount;
 
-  // ==========================================
-  // FILE: lib/features/settings/settings_provider.dart (3/8)
-  // ==========================================
   // 3ロール RBAC 権限判定ゲッター
   bool get isAdmin => userRole == UserRole.admin;
   bool get isAccountant => userRole == UserRole.accountant;
   bool get isMember => userRole == UserRole.member;
-  bool get canApproveAndManagePayroll => isAdmin || isAccountant;
-  bool get canSwitchTargetUser => isMultiUserMode && (isAdmin || isAccountant);
+
+  /// 管理者または経理担当（全モジュールの承認・確定・一括操作・マスタ管理可）
+  bool get canManageRecords => isAdmin || isAccountant;
+
+  /// 指定された userId のレコードを操作・編集可能か（管理者/経理、または本人レコード）
+  bool canEditUserRecord(String recordUserId) =>
+      canManageRecords || recordUserId == userId;
+
+  bool get canApproveAndManagePayroll => canManageRecords;
+  bool get canSwitchTargetUser => isMultiUserMode && canManageRecords;
   bool get canEditTenantAndSeal => isAdmin;
   bool get canManageMembers => isAdmin;
 
@@ -326,9 +325,6 @@ class AppSettings {
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/settings/settings_provider.dart (4/8)
-  // ==========================================
   Map<String, dynamic> toJson() {
     return {
       'companyName': companyName,
@@ -445,9 +441,6 @@ class AppSettings {
   }
 }
 
-// ==========================================
-// FILE: lib/features/settings/settings_provider.dart (5/8)
-// ==========================================
 /// ⚙️ アプリ共通設定 StateNotifier (`spec_core-v5.md` / 1人複数端末クラウドドライブ対応)
 class SettingsNotifier extends StateNotifier<AppSettings> {
   final VaultStorage _vaultStorage;
@@ -561,9 +554,6 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     } catch (_) {}
   }
 
-  // ==========================================
-  // FILE: lib/features/settings/settings_provider.dart (6/8)
-  // ==========================================
   Future<TenantManifest?> inspectCloudDriveDirectory(String dirPath) async {
     final trimmed = dirPath.trim();
     if (trimmed.isEmpty) return null;
@@ -697,9 +687,6 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     return null;
   }
 
-  // ==========================================
-  // FILE: lib/features/settings/settings_provider.dart (7/8)
-  // ==========================================
   Future<void> updateEmployeeTaxProfile({
     String? employeeName,
     int? dependentsCount,

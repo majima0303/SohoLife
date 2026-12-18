@@ -13,6 +13,7 @@ import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/responsive_helper.dart';
@@ -148,7 +149,7 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
     );
     final accSettings = ref.watch(accountingSettingsProvider);
 
-    final bool canEditRole = appSettings.canApproveAndManagePayroll;
+    final bool canEditRole = ref.watchCanManageRecords;
     final int selectedYear = yetState.selectedYear;
     final String selectedYearKey = selectedYear.toString();
     final String activeUserId = canEditRole
@@ -220,11 +221,7 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
     final List<int> closedFiscalYears = List<int>.from(
       accSettings.closedFiscalYears,
     );
-    final bool isClosedYear = BusinessDayHelper.isClosedFiscalYear(
-      targetDate: DateTime(selectedYear, 12, 31),
-      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-      closedFiscalYears: closedFiscalYears,
-    );
+    final bool isClosedYear = ref.watchIsFiscalYearClosed(selectedYear);
 
     final List<PayrollRecord> targetYearPayrolls =
         payrollState.records
@@ -584,10 +581,11 @@ class _YearEndTaxDetailPageState extends ConsumerState<YearEndTaxDetailPage> {
     final roleLabel = _resolveUserRoleLabel(appSettings, selectedRecord.userId);
 
     final bool isCompleted = selectedRecord.isCompleted;
-    final bool canEdit =
+    final canEdit =
         !isClosedYear &&
         !isCompleted &&
-        (canEditRole || selectedRecord.userId == appSettings.userId);
+        ref.watchCanEditUserRecord(selectedRecord.userId);
+
     final double diff = selectedRecord.adjustmentAmount;
 
     final Color diffColor = diff > 0

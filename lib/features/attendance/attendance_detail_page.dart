@@ -13,13 +13,13 @@ import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../core/widgets/soho_common_widgets.dart' show SohoLockBanner;
 import '../../core/widgets/soho_glass_app_bar.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
 import '../../core/widgets/soho_target_user_selector_pill.dart';
-import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import 'attendance_edit_sheet.dart';
 import 'attendance_model.dart';
@@ -89,9 +89,9 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
   Widget build(BuildContext context) {
     final rawAttendanceMap = ref.watch(attendanceProvider);
     final settings = ref.watch(attendanceSettingsProvider);
-    final appSettings = ref.watch(settingsProvider);
-    final accSettings = ref.watch(accountingSettingsProvider);
-    final (:palette, :typo, settings: _) = ref.watchSohoTheme(context);
+    final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
+      context,
+    );
     final isTwoPane = ResponsiveHelper.isTwoPane(context);
 
     final year = _selectedMonth.year;
@@ -99,11 +99,8 @@ class _AttendanceDetailPageState extends ConsumerState<AttendanceDetailPage> {
     final daysInMonth = DateTime(year, month + 1, 0).day;
     final monthPrefix = '$year-${month.toString().padLeft(2, '0')}-';
 
-    final isClosedYear = BusinessDayHelper.isClosedFiscalYear(
-      targetDate: DateTime(year, month, 15),
-      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-      closedFiscalYears: accSettings.closedFiscalYears,
-    );
+    final isClosedYear = ref.watchIsDateClosed(DateTime(year, month, 15));
+
     final currentActorUserId = appSettings.activeMemberId.isNotEmpty
         ? appSettings.activeMemberId
         : appSettings.userId;

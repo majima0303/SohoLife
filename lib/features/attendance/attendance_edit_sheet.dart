@@ -9,6 +9,7 @@ import '../../core/constants/module_type.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/widgets/soho_common_widgets.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
@@ -157,11 +158,8 @@ class _AttendanceBottomSheetState extends ConsumerState<AttendanceEditSheet> {
         : const <SalesRecord>[];
 
     final targetDate = DateTime.tryParse(_targetDateKey) ?? DateTime.now();
-    final isClosedYear = BusinessDayHelper.isClosedFiscalYear(
-      targetDate: targetDate,
-      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-      closedFiscalYears: accSettings.closedFiscalYears,
-    );
+    final isClosedYear = ref.watchIsDateClosed(targetDate);
+
     final taskCandidates = _buildTaskCandidates(
       isSalesEnabled: isSalesEnabled,
       attSettings: settings,

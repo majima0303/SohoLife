@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/models/base_record.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/record_helper.dart';
 import '../accounting/accounting_provider.dart';
@@ -18,16 +19,6 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
     loadExpenses();
   }
 
-  bool _isClosedDate(DateTime date) {
-    final appSettings = _ref.read(settingsProvider);
-    final accSettings = _ref.read(accountingSettingsProvider);
-    return BusinessDayHelper.isClosedFiscalYear(
-      targetDate: date,
-      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-      closedFiscalYears: accSettings.closedFiscalYears,
-    );
-  }
-
   /// Vaultから有効な(isDeleted == false)全経費レコードを読み込み
   Future<void> loadExpenses() async {
     try {
@@ -40,10 +31,11 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
 
   /// 経費レコードの追加・更新 (upsert / 過年度ロック＆編集保護ガード付き)
   Future<void> saveExpense(ExpenseRecord record) async {
-    if (_isClosedDate(record.date)) return;
+    if (_ref.isDateClosed(record.date)) return;
+
     final existing = state[record.id];
     if (existing != null) {
-      if (_isClosedDate(existing.date)) return;
+      if (_ref.isDateClosed(existing.date)) return;
       if (existing.isReimbursable &&
           existing.settlementStatus != SettlementStatus.unsettled) {
         return;
@@ -85,7 +77,7 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
   }) async {
     final existing = state[id];
     if (existing != null) {
-      if (_isClosedDate(existing.date)) return;
+      if (_ref.isDateClosed(existing.date)) return;
       if (existing.isReimbursable &&
           existing.settlementStatus != SettlementStatus.unsettled) {
         return;
@@ -127,7 +119,7 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
     List<String>? targetIds,
   }) async {
     final now = settlementDate ?? DateTime.now();
-    if (_isClosedDate(now)) return;
+    if (_ref.isDateClosed(now)) return;
 
     final today = DateTime.now();
     final todayDateOnly = DateTime(today.year, today.month, today.day);
@@ -144,7 +136,7 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
     for (final entry in state.entries) {
       final rec = entry.value;
       if (targetIds != null && !targetIds.contains(rec.id)) continue;
-      if (_isClosedDate(rec.date)) continue;
+      if (_ref.isDateClosed(rec.date)) continue;
 
       if (rec.isReimbursable &&
           rec.settlementStatus == SettlementStatus.unsettled) {
@@ -198,7 +190,7 @@ class ExpenseNotifier extends StateNotifier<Map<String, ExpenseRecord>> {
           rec.settlementDate!.month,
           rec.settlementDate!.day,
         );
-        if (!sDate.isAfter(todayOnly) && !_isClosedDate(sDate)) {
+        if (!sDate.isAfter(todayOnly) && !_ref.isDateClosed(sDate)) {
           final beforeSnap = rec.toJson()..['auditLogs'] = [];
           final auditLog = ExpenseAuditLog(
             id: RecordHelper.generateRecordId('aud'),

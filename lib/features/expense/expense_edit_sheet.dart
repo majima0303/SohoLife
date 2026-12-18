@@ -14,7 +14,7 @@ import '../../core/models/base_record.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
-import '../../core/utils/business_day_helper.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/vault/local_device_settings_storage.dart';
 import '../../core/vault/receipt_storage_repository.dart';
@@ -215,22 +215,12 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
     return RegExp(r'^T\d{13}$').hasMatch(trimmed);
   }
 
-  bool isDateClosed(DateTime targetDate) {
-    final appSettings = ref.read(settingsProvider);
-    final accSettings = ref.read(accountingSettingsProvider);
-    return BusinessDayHelper.isClosedFiscalYear(
-      targetDate: targetDate,
-      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-      closedFiscalYears: accSettings.closedFiscalYears,
-    );
-  }
-
   void saveRecord(
     AppThemePalette palette,
     SohoTypography typo, {
     bool keepForNext = false,
   }) {
-    if (isDateClosed(selectedDate)) {
+    if (ref.isDateClosed(selectedDate)) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: const Text('確定済みの過年度日付では登録・更新できません'),
@@ -496,7 +486,8 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
     final isEditing = widget.initialRecord != null;
     final isDraftRecord =
         isEditing && widget.initialRecord!.status == ApprovalStatus.draft;
-    final isClosedYear = isDateClosed(selectedDate);
+    final isClosedYear = ref.watchIsDateClosed(selectedDate);
+
     final isSettlementLocked =
         isEditing &&
         widget.initialRecord!.isReimbursable &&

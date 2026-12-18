@@ -9,6 +9,7 @@ import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/responsive_helper.dart';
@@ -586,9 +587,7 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
         : resolveFiscalYearForDate(DateTime.now(), effectiveFiscalEnd);
     final String activeUserId = selectedUserId ?? appSettings.userId;
 
-    final bool canEditRole =
-        appSettings.userRole == UserRole.admin ||
-        appSettings.userRole == UserRole.accountant;
+    final bool canEditRole = ref.watchCanManageRecords;
 
     final List<String> fiscalMonthKeys = buildFiscalMonthKeys(
       currentFiscalYear,
@@ -1300,11 +1299,7 @@ class PayrollDetailPageState extends ConsumerState<PayrollDetailPage> {
     }
 
     final isBonus = selectedRecord.isBonus;
-    final isClosedYear = BusinessDayHelper.isClosedFiscalYear(
-      targetDate: selectedRecord.scheduledPayDate,
-      fiscalEndMonth: effectiveFiscalEnd,
-      closedFiscalYears: closedFiscalYears,
-    );
+    final isClosedYear = ref.watchIsDateClosed(selectedRecord.scheduledPayDate);
     final bool canEditThisRecord =
         canEditRole &&
         !isClosedYear &&

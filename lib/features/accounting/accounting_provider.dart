@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/base_record.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
@@ -199,25 +200,15 @@ class ManualJournalListNotifier
     load();
   }
 
-  bool _isClosedDate(DateTime date) {
-    final appSettings = _ref.read(settingsProvider);
-    final accSettings = _ref.read(accountingSettingsProvider);
-    return BusinessDayHelper.isClosedFiscalYear(
-      targetDate: date,
-      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-      closedFiscalYears: accSettings.closedFiscalYears,
-    );
-  }
-
   Future<void> load() async {
     final list = await _repo.loadAllRecords();
     state = list;
   }
 
   Future<void> saveEntry(ManualJournalEntry entry) async {
-    if (_isClosedDate(entry.date)) return;
+    if (_ref.isDateClosed(entry.date)) return;
     final idx = state.indexWhere((e) => e.id == entry.id);
-    if (idx != -1 && _isClosedDate(state[idx].date)) return;
+    if (idx != -1 && _ref.isDateClosed(state[idx].date)) return;
 
     await _repo.saveRecord(entry);
     await load();
@@ -225,7 +216,7 @@ class ManualJournalListNotifier
 
   Future<void> deleteEntry(String id) async {
     final idx = state.indexWhere((e) => e.id == id);
-    if (idx != -1 && _isClosedDate(state[idx].date)) return;
+    if (idx != -1 && _ref.isDateClosed(state[idx].date)) return;
 
     await _repo.deleteRecord(id);
     await load();

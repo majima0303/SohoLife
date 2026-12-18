@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/base_record.dart';
 import '../../core/services/notification_service.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../accounting/accounting_provider.dart';
 import '../payroll/payroll_model.dart';
@@ -60,16 +61,6 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
         ),
       ) {
     _initLoad();
-  }
-
-  bool _isYearClosed(int year) {
-    final appSettings = _ref.read(settingsProvider);
-    final accSettings = _ref.read(accountingSettingsProvider);
-    return BusinessDayHelper.isClosedFiscalYear(
-      targetDate: DateTime(year, 12, 31),
-      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-      closedFiscalYears: accSettings.closedFiscalYears,
-    );
   }
 
   Future<void> _initLoad() async {
@@ -175,7 +166,7 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
       ),
     );
 
-    if (_isYearClosed(year) && existing != null) {
+    if (_ref.isFiscalYearClosed(year) && existing != null) {
       return;
     }
 
@@ -194,7 +185,7 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
   /// ① 下書き保存（入力中）
   Future<void> saveDraft(YearEndTaxRecord draftInput) async {
     final year = int.tryParse(draftInput.yearKey) ?? DateTime.now().year;
-    if (_isYearClosed(year)) return;
+    if (_ref.isFiscalYearClosed(year)) return;
 
     final appSettings = _ref.read(settingsProvider);
     final calculated = YearEndTaxCalculator.calculate(
@@ -215,7 +206,7 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
     final parsedYear =
         int.tryParse(input.yearKey.replaceAll(RegExp(r'[^0-9]'), '')) ??
         state.selectedYear;
-    if (_isYearClosed(parsedYear)) return;
+    if (_ref.isFiscalYearClosed(parsedYear)) return;
 
     final appSettings = _ref.read(settingsProvider);
     final calculated = YearEndTaxCalculator.calculate(
@@ -248,7 +239,7 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
     final year =
         int.tryParse(input.yearKey.replaceAll(RegExp(r'[^0-9]'), '')) ??
         state.selectedYear;
-    if (_isYearClosed(year)) return;
+    if (_ref.isFiscalYearClosed(year)) return;
 
     final effectiveApproverId =
         (approverUserId != null && approverUserId.isNotEmpty)
@@ -323,7 +314,7 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
     if (!appSettings.canApproveAndManagePayroll) return;
 
     final year = int.tryParse(input.yearKey) ?? DateTime.now().year;
-    if (_isYearClosed(year)) return;
+    if (_ref.isFiscalYearClosed(year)) return;
 
     final rejected = input.copyWith(
       updatedBy: appSettings.userId,
@@ -346,7 +337,7 @@ class YearEndTaxNotifier extends StateNotifier<YearEndTaxState> {
     }
 
     final year = int.tryParse(completedRecord.yearKey) ?? DateTime.now().year;
-    if (_isYearClosed(year)) {
+    if (_ref.isFiscalYearClosed(year)) {
       return '会計モジュールで年度末繰越が確定済みの年度のため、ロック解除・再年調はできません。';
     }
     final unlocked = completedRecord.copyWith(

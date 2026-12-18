@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/vault/receipt_storage_repository.dart';
@@ -47,17 +48,6 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
     loadRecords();
   }
 
-  bool _isClosedDate(DateTime? targetDate) {
-    if (targetDate == null) return false;
-    final appSettings = _ref.read(settingsProvider);
-    final accSettings = _ref.read(accountingSettingsProvider);
-    return BusinessDayHelper.isClosedFiscalYear(
-      targetDate: targetDate,
-      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-      closedFiscalYears: accSettings.closedFiscalYears,
-    );
-  }
-
   DateTime _resolveRecordBaseDate(SalesRecord r) {
     return r.invoiceDate ?? r.estimateDate ?? r.createdAt;
   }
@@ -84,7 +74,7 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
   /// 販売レコードの追加・更新（過年度ロックガード ＆ 訂正理由 auditReason 対応）
   Future<void> saveRecord(SalesRecord record, {String? auditReason}) async {
     final baseDate = _resolveRecordBaseDate(record);
-    if (_isClosedDate(baseDate)) return;
+    if (_ref.isDateClosed(baseDate)) return;
 
     final appSettings = _ref.read(settingsProvider);
     final isNew = !state.any((r) => r.id == record.id);
@@ -92,7 +82,7 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
 
     if (!isNew) {
       final existing = state.firstWhere((r) => r.id == record.id);
-      if (_isClosedDate(_resolveRecordBaseDate(existing))) return;
+      if (_ref.isDateClosed(_resolveRecordBaseDate(existing))) return;
       final operatorId = appSettings.userId;
       if (existing.salesStatus.hasAccountingEntry) {
         final cleanSnapshot = existing.copyWith(auditLogs: const []).toJson();
@@ -407,9 +397,9 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
 
   /// 請求確定 (confirmBill) -> billed（共通設定 AppSettings の発行者スナップショットを焼付）
   Future<void> confirmBill(String id, DateTime targetInvoiceDate) async {
-    if (_isClosedDate(targetInvoiceDate)) return;
+    if (_ref.isDateClosed(targetInvoiceDate)) return;
     final record = state.firstWhere((r) => r.id == id);
-    if (_isClosedDate(_resolveRecordBaseDate(record))) return;
+    if (_ref.isDateClosed(_resolveRecordBaseDate(record))) return;
 
     final monthKey = DateFormat('yyyy-MM').format(targetInvoiceDate);
     final rawDueDate = DateTime(
@@ -452,9 +442,9 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
     SalesPaymentEntry entry,
     bool markAsReceived,
   ) async {
-    if (_isClosedDate(entry.paidDate)) return;
+    if (_ref.isDateClosed(entry.paidDate)) return;
     final record = state.firstWhere((r) => r.id == id);
-    if (_isClosedDate(_resolveRecordBaseDate(record))) return;
+    if (_ref.isDateClosed(_resolveRecordBaseDate(record))) return;
 
     final updatedHistory = List<SalesPaymentEntry>.from(record.paymentHistory)
       ..add(entry);
@@ -499,9 +489,9 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
     String reason,
     DateTime cancelledAt,
   ) async {
-    if (_isClosedDate(cancelledAt)) return;
+    if (_ref.isDateClosed(cancelledAt)) return;
     final record = state.firstWhere((r) => r.id == id);
-    if (_isClosedDate(_resolveRecordBaseDate(record))) return;
+    if (_ref.isDateClosed(_resolveRecordBaseDate(record))) return;
     final operatorId = _ref.read(settingsProvider).userId;
     final cleanSnap = record.copyWith(auditLogs: const []).toJson();
     final auditLog = SalesAuditLog(
@@ -530,7 +520,7 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
   /// 貸倒処理 (markBadDebt)
   Future<void> markBadDebt(String id, String reason) async {
     final record = state.firstWhere((r) => r.id == id);
-    if (_isClosedDate(_resolveRecordBaseDate(record))) return;
+    if (_ref.isDateClosed(_resolveRecordBaseDate(record))) return;
     final operatorId = _ref.read(settingsProvider).userId;
     final cleanSnap = record.copyWith(auditLogs: const []).toJson();
     final auditLog = SalesAuditLog(
@@ -559,7 +549,8 @@ class SalesRecordListNotifier extends StateNotifier<List<SalesRecord>> {
   /// 論理削除 (deleteRecord)
   Future<void> deleteRecord(String id) async {
     final idx = state.indexWhere((r) => r.id == id);
-    if (idx != -1 && _isClosedDate(_resolveRecordBaseDate(state[idx]))) return;
+    if (idx != -1 && _ref.isDateClosed(_resolveRecordBaseDate(state[idx])))
+      return;
     await _repository.deleteSalesRecord(id);
     await loadRecords();
   }

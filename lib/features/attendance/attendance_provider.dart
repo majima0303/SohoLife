@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/utils/business_day_helper.dart';
 import '../../core/vault/receipt_storage_repository.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import 'attendance_model.dart';
@@ -25,16 +26,6 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
   String get _currentUserId {
     final s = _ref.read(settingsProvider);
     return s.activeMemberId.isNotEmpty ? s.activeMemberId : s.userId;
-  }
-
-  bool _isDateLocked(DateTime date) {
-    final appSettings = _ref.read(settingsProvider);
-    final accSettings = _ref.read(accountingSettingsProvider);
-    return BusinessDayHelper.isClosedFiscalYear(
-      targetDate: date,
-      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-      closedFiscalYears: accSettings.closedFiscalYears,
-    );
   }
 
   /// Vaultから全勤怠レコードを読み込み (旧形式の単一日付キーもユーザーID付きへ互換正規化)
@@ -80,7 +71,7 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
     DateTime month, {
     String? targetUserId,
   }) async {
-    if (_isDateLocked(DateTime(month.year, month.month, 15))) return;
+    if (_ref.isDateClosed(DateTime(month.year, month.month, 15))) return;
 
     final uid = targetUserId ?? _currentUserId;
     final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
@@ -123,7 +114,7 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
     required bool overwriteExisting,
     String? targetUserId,
   }) async {
-    if (_isDateLocked(DateTime(targetMonth.year, targetMonth.month, 15))) {
+    if (_ref.isDateClosed(DateTime(targetMonth.year, targetMonth.month, 15))) {
       return;
     }
 
@@ -181,7 +172,7 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
   /// 出勤処理（現在操作中ユーザーに紐づけて保存）
   Future<void> clockIn({DateTime? customTime}) async {
     final now = customTime ?? DateTime.now();
-    if (_isDateLocked(now)) return;
+    if (_ref.isDateClosed(now)) return;
 
     final uid = _currentUserId;
     final key = todayKey();
@@ -203,7 +194,7 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
   /// 退勤処理（現在操作中ユーザーに紐づけて保存）
   Future<void> clockOut({DateTime? customTime}) async {
     final now = customTime ?? DateTime.now();
-    if (_isDateLocked(now)) return;
+    if (_ref.isDateClosed(now)) return;
 
     final uid = _currentUserId;
     final key = todayKey();
@@ -236,7 +227,7 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
   /// 勤怠レコードの直接更新・保存
   Future<void> updateRecord(AttendanceRecord record) async {
     final targetDate = DateTime.tryParse(record.dateKey) ?? DateTime.now();
-    if (_isDateLocked(targetDate)) return;
+    if (_ref.isDateClosed(targetDate)) return;
 
     final uid = record.userId.isNotEmpty ? record.userId : _currentUserId;
     final compositeKey = composeRecordKey(uid, record.dateKey);
@@ -252,7 +243,7 @@ class AttendanceNotifier extends StateNotifier<Map<String, AttendanceRecord>> {
   /// 指定ユーザー・指定日付のレコード論理削除
   Future<void> deleteRecord(String dateKey, {String? targetUserId}) async {
     final targetDate = DateTime.tryParse(dateKey) ?? DateTime.now();
-    if (_isDateLocked(targetDate)) return;
+    if (_ref.isDateClosed(targetDate)) return;
 
     final uid = targetUserId ?? _currentUserId;
     final compositeKey = composeRecordKey(uid, dateKey);

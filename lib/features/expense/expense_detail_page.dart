@@ -11,7 +11,7 @@ import '../../core/models/base_record.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
-import '../../core/utils/business_day_helper.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
@@ -21,7 +21,6 @@ import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../../core/widgets/soho_glass_app_bar.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
 import '../../core/widgets/soho_target_user_selector_pill.dart';
-import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import '../settings/tenant_member_model.dart';
 import 'expense_edit_sheet.dart';
@@ -87,7 +86,6 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
   Widget build(BuildContext context) {
     final expensesMap = ref.watch(expenseProvider);
     final expenseSettings = ref.watch(expenseSettingsProvider);
-    final accSettings = ref.watch(accountingSettingsProvider);
     final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
     );
@@ -96,7 +94,7 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
 
     initPeriodIfNeeded(fiscalEndMonth);
 
-    final isClosedYear = accSettings.isFiscalYearClosed(selectedFiscalYear);
+    final isClosedYear = ref.watchIsFiscalYearClosed(selectedFiscalYear);
 
     final fiscalMonths = FiscalYearHelper.getMonthsInFiscalYear(
       fiscalYear: selectedFiscalYear,

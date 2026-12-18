@@ -10,6 +10,7 @@ import '../../core/presentation/soho_document_preview_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/record_helper.dart';
@@ -17,7 +18,6 @@ import '../../core/widgets/soho_common_widgets.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../../core/widgets/soho_common_widgets.dart'
     show SohoLockBanner, SohoSheetHeader;
-import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
 import 'sales_model.dart';
 import 'sales_provider.dart';
@@ -155,17 +155,6 @@ class _SalesQuickSheetState extends ConsumerState<SalesEditSheet> {
     _emailController.dispose();
     _memoController.dispose();
     super.dispose();
-  }
-
-  bool _isDateClosed(DateTime? targetDate) {
-    if (targetDate == null) return false;
-    final appSettings = ref.read(settingsProvider);
-    final accSettings = ref.read(accountingSettingsProvider);
-    return BusinessDayHelper.isClosedFiscalYear(
-      targetDate: targetDate,
-      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-      closedFiscalYears: accSettings.closedFiscalYears,
-    );
   }
 
   void _applyClientPreset(ClientPreset preset) {
@@ -309,7 +298,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesEditSheet> {
       return null;
     }
     final targetCheckDate = _invoiceDate ?? _estimateDate ?? DateTime.now();
-    if (_isDateClosed(targetCheckDate)) {
+    if (ref.isDateClosed(targetCheckDate)) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: const Text('確定済みの過年度日付では登録・更新できません'),
@@ -501,7 +490,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesEditSheet> {
     final rec = _currentEditRecord;
     if (rec == null) return;
     final isLocked =
-        _isDateClosed(_invoiceDate ?? _estimateDate ?? DateTime.now()) ||
+        ref.isDateClosed(_invoiceDate ?? _estimateDate ?? DateTime.now()) ||
         _selectedStatus == SalesStatus.cancelled ||
         _selectedStatus == SalesStatus.badDebt;
     SalesRecord baseRecord = rec;
@@ -557,7 +546,7 @@ class _SalesQuickSheetState extends ConsumerState<SalesEditSheet> {
     final hasParentEstimate = _currentEditRecord?.sourceEstimateId != null;
 
     final currentCheckDate = _invoiceDate ?? _estimateDate ?? DateTime.now();
-    final isClosedYear = _isDateClosed(currentCheckDate);
+    final isClosedYear = ref.watchIsDateClosed(currentCheckDate);
 
     // 過年度ロック・入金完了・取消済・貸倒済のロック判定
     final isPostPaymentLocked =

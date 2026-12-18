@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/services/notification_service.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/business_day_helper.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
 import '../accounting/accounting_provider.dart';
@@ -175,15 +176,9 @@ class TaxPaymentNotifier extends StateNotifier<TaxPaymentState> {
   }
 
   bool _isLocked(TaxPaymentRecord record) {
-    final appSettings = _ref.read(settingsProvider);
-    final accSettings = _ref.read(accountingSettingsProvider);
     final checkDate =
         record.paidDate ?? record.fiscalClosingDate ?? record.dueDate;
-    return BusinessDayHelper.isClosedFiscalYear(
-      targetDate: checkDate,
-      fiscalEndMonth: appSettings.effectiveFiscalEndMonth,
-      closedFiscalYears: accSettings.closedFiscalYears,
-    );
+    return _ref.isDateClosed(checkDate);
   }
 }
 
