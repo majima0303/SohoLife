@@ -15,7 +15,8 @@ import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
-import '../../core/widgets/soho_common_widgets.dart' show SohoLockBanner;
+import '../../core/widgets/soho_common_widgets.dart'
+    show SohoLockBanner, SohoSearchField, sohoInputDecoration;
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../../core/widgets/soho_glass_app_bar.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
@@ -39,6 +40,7 @@ class ExpenseDetailPage extends ConsumerStatefulWidget {
 }
 
 class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
+  final TextEditingController _searchController = TextEditingController();
   String searchQuery = '';
   String? selectedCategory;
   int selectedSegment = 0; // 0: すべて, 1: 事業決済, 2: 立替(未精算), 3: 立替(精算済)
@@ -61,6 +63,12 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     });
   }
 
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
   void initPeriodIfNeeded(int fiscalEndMonth) {
     if (initializedPeriod) return;
     selectedFiscalYear = FiscalYearHelper.getCurrentFiscalYear(
@@ -70,37 +78,6 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     startMonthIndex = 0;
     endMonthIndex = 11;
     initializedPeriod = true;
-  }
-
-  InputDecoration buildInputDecoration(
-    AppThemePalette palette,
-    SohoTypography typo, {
-    String? hintText,
-    Widget? prefixIcon,
-  }) {
-    return InputDecoration(
-      hintText: hintText,
-      hintStyle: typo.bodySmall.copyWith(
-        color: palette.textSecondary.withValues(alpha: 0.65),
-      ),
-      prefixIcon: prefixIcon,
-      isDense: true,
-      filled: true,
-      fillColor: palette.background,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.border, width: 1.2),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.border, width: 1.2),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.primary, width: 1.6),
-      ),
-    );
   }
 
   // ==========================================
@@ -651,20 +628,14 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Column(
               children: [
-                TextField(
-                  style: typo.bodyMedium,
-                  decoration: buildInputDecoration(
-                    palette,
-                    typo,
-                    hintText: '摘要・支払先名・管理コードで検索...',
-                    prefixIcon: Icon(
-                      Icons.search_rounded,
-                      color: palette.textSecondary,
-                      size: 18,
-                    ),
-                  ),
+                SohoSearchField(
+                  palette: palette,
+                  typo: typo,
+                  controller: _searchController,
+                  hintText: '摘要・支払先名・管理コードで検索...',
                   onChanged: (String v) => setState(() => searchQuery = v),
                 ),
+
                 const SizedBox(height: 8),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,

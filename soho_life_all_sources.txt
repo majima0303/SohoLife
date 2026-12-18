@@ -6628,7 +6628,8 @@ import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
-import '../../core/widgets/soho_common_widgets.dart' show SohoLockBanner;
+import '../../core/widgets/soho_common_widgets.dart'
+    show SohoLockBanner, SohoSearchField, sohoInputDecoration;
 import '../../core/widgets/soho_glass_app_bar.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
 import '../expense/expense_provider.dart';
@@ -6650,6 +6651,7 @@ class AccountingDetailPage extends ConsumerStatefulWidget {
 }
 
 class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
+  final TextEditingController _searchController = TextEditingController();
   int _selectedTab = 0; // 0: PL/BS, 1: 仕訳帳, 2: 総勘定元帳
   String _searchQuery = '';
   String _selectedAccount = '普通預金';
@@ -6660,6 +6662,12 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _refreshAccountingData();
     });
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   /// 最新の全業務データ（売上・経費・給与・会計設定・特例仕訳）と集計キャッシュを強制リフレッシュ
@@ -6673,40 +6681,6 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     ref.invalidate(fiscalYearLedgerEntriesProvider);
     ref.invalidate(fiscalYearFinancialStatementsProvider);
     ref.invalidate(fiscalYearPassbookRowsProvider);
-  }
-
-  InputDecoration _buildInputDecoration(
-    AppThemePalette palette,
-    SohoTypography typo, {
-    String? labelText,
-    String? hintText,
-    Widget? prefixIcon,
-  }) {
-    return InputDecoration(
-      labelText: labelText,
-      labelStyle: typo.bodySmall.copyWith(color: palette.textSecondary),
-      hintText: hintText,
-      hintStyle: typo.bodySmall.copyWith(
-        color: palette.textSecondary.withValues(alpha: 0.65),
-      ),
-      prefixIcon: prefixIcon,
-      isDense: true,
-      filled: true,
-      fillColor: palette.background,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.border, width: 1.2),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.border, width: 1.2),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.primary, width: 1.6),
-      ),
-    );
   }
 
   @override
@@ -7471,15 +7445,12 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     final df = DateFormat('yyyy/MM/dd');
     return Column(
       children: [
-        TextField(
-          decoration: _buildInputDecoration(
-            palette,
-            typo,
-            hintText: '勘定科目・摘要・伝票番号で仕訳を検索',
-            prefixIcon: const Icon(Icons.search_rounded, size: 18),
-          ),
-          style: typo.bodySmall,
-          onChanged: (v) => setState(() => _searchQuery = v),
+        SohoSearchField(
+          palette: palette,
+          typo: typo,
+          controller: _searchController,
+          hintText: '勘定科目・摘要・伝票番号で仕訳を検索',
+          onChanged: (val) => setState(() => _searchQuery = val),
         ),
         const SizedBox(height: 12),
         if (entries.isEmpty)
@@ -7657,7 +7628,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
           initialValue: targetAccount,
           dropdownColor: palette.card,
           style: typo.bodyMedium,
-          decoration: _buildInputDecoration(
+          decoration: sohoInputDecoration(
             palette,
             typo,
             labelText: '勘定科目を選択（総勘定元帳）',
@@ -10857,6 +10828,7 @@ import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
+import '../../core/widgets/soho_common_widgets.dart' show sohoInputDecoration;
 import '../settings/settings_provider.dart';
 import 'accounting_model.dart';
 import 'accounting_provider.dart';
@@ -10910,38 +10882,6 @@ class _AccountingSettingsSectionState
 
   double _parse(TextEditingController c) =>
       double.tryParse(c.text.trim()) ?? 0.0;
-
-  InputDecoration _buildInputDecoration(
-    AppThemePalette palette,
-    SohoTypography typo, {
-    String? labelText,
-    String? hintText,
-  }) {
-    return InputDecoration(
-      labelText: labelText,
-      labelStyle: typo.caption,
-      hintText: hintText,
-      hintStyle: typo.bodySmall.copyWith(
-        color: palette.textSecondary.withValues(alpha: 0.7),
-      ),
-      isDense: true,
-      filled: true,
-      fillColor: palette.background,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.border, width: 1.2),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.border, width: 1.2),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.primary, width: 1.6),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -11021,7 +10961,7 @@ class _AccountingSettingsSectionState
             initialValue: accSettings.taxableType,
             dropdownColor: palette.card,
             style: typo.bodySmall.copyWith(color: palette.textPrimary),
-            decoration: _buildInputDecoration(
+            decoration: sohoInputDecoration(
               palette,
               typo,
               labelText: '消費税の課税区分',
@@ -11053,7 +10993,7 @@ class _AccountingSettingsSectionState
             initialValue: accSettings.taxAccountingMethod,
             dropdownColor: palette.card,
             style: typo.bodySmall.copyWith(color: palette.textPrimary),
-            decoration: _buildInputDecoration(
+            decoration: sohoInputDecoration(
               palette,
               typo,
               labelText: '消費税の経理方式',
@@ -11357,8 +11297,15 @@ class _AccountingSettingsSectionState
         controller: controller,
         enabled: enabled,
         keyboardType: TextInputType.number,
+        textAlign: TextAlign.right,
         onChanged: (_) => setState(() {}),
-        decoration: _buildInputDecoration(palette, typo, labelText: label),
+        decoration: sohoInputDecoration(
+          palette,
+          typo,
+          labelText: label,
+          readOnly: !enabled,
+          prefixText: '¥ ',
+        ),
         style: typo.bodySmall.copyWith(
           color: enabled ? palette.textPrimary : palette.textSecondary,
           fontFamily: 'Monospace',
@@ -11394,7 +11341,7 @@ class _AccountingSettingsSectionState
             const SizedBox(height: 12),
             TextField(
               controller: reasonCtrl,
-              decoration: _buildInputDecoration(
+              decoration: sohoInputDecoration(
                 palette,
                 typo,
                 labelText: '解除理由（必須）*',
@@ -19305,7 +19252,8 @@ import '../../core/utils/business_day_helper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
-import '../../core/widgets/soho_common_widgets.dart' show SohoLockBanner;
+import '../../core/widgets/soho_common_widgets.dart'
+    show SohoLockBanner, SohoSearchField, sohoInputDecoration;
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../../core/widgets/soho_glass_app_bar.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
@@ -19329,6 +19277,7 @@ class ExpenseDetailPage extends ConsumerStatefulWidget {
 }
 
 class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
+  final TextEditingController _searchController = TextEditingController();
   String searchQuery = '';
   String? selectedCategory;
   int selectedSegment = 0; // 0: すべて, 1: 事業決済, 2: 立替(未精算), 3: 立替(精算済)
@@ -19351,6 +19300,12 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     });
   }
 
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
   void initPeriodIfNeeded(int fiscalEndMonth) {
     if (initializedPeriod) return;
     selectedFiscalYear = FiscalYearHelper.getCurrentFiscalYear(
@@ -19360,37 +19315,6 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     startMonthIndex = 0;
     endMonthIndex = 11;
     initializedPeriod = true;
-  }
-
-  InputDecoration buildInputDecoration(
-    AppThemePalette palette,
-    SohoTypography typo, {
-    String? hintText,
-    Widget? prefixIcon,
-  }) {
-    return InputDecoration(
-      hintText: hintText,
-      hintStyle: typo.bodySmall.copyWith(
-        color: palette.textSecondary.withValues(alpha: 0.65),
-      ),
-      prefixIcon: prefixIcon,
-      isDense: true,
-      filled: true,
-      fillColor: palette.background,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.border, width: 1.2),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.border, width: 1.2),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.primary, width: 1.6),
-      ),
-    );
   }
 
   // ==========================================
@@ -19941,20 +19865,14 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Column(
               children: [
-                TextField(
-                  style: typo.bodyMedium,
-                  decoration: buildInputDecoration(
-                    palette,
-                    typo,
-                    hintText: '摘要・支払先名・管理コードで検索...',
-                    prefixIcon: Icon(
-                      Icons.search_rounded,
-                      color: palette.textSecondary,
-                      size: 18,
-                    ),
-                  ),
+                SohoSearchField(
+                  palette: palette,
+                  typo: typo,
+                  controller: _searchController,
+                  hintText: '摘要・支払先名・管理コードで検索...',
                   onChanged: (String v) => setState(() => searchQuery = v),
                 ),
+
                 const SizedBox(height: 8),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
@@ -25395,6 +25313,8 @@ import '../../core/utils/record_helper.dart';
 import '../../core/vault/local_device_settings_storage.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
+import '../../core/widgets/soho_common_widgets.dart' show sohoInputDecoration;
+
 import '../settings/settings_provider.dart';
 import 'expense_model.dart';
 import 'expense_provider.dart';
@@ -25425,38 +25345,6 @@ class _ExpenseSettingsSectionState
     _prefixController.dispose();
     _newCategoryController.dispose();
     super.dispose();
-  }
-
-  InputDecoration _buildInputDecoration(
-    AppThemePalette palette,
-    SohoTypography typo, {
-    String? labelText,
-    String? hintText,
-  }) {
-    return InputDecoration(
-      labelText: labelText,
-      labelStyle: typo.bodySmall.copyWith(color: palette.textSecondary),
-      hintText: hintText,
-      hintStyle: typo.bodySmall.copyWith(
-        color: palette.textSecondary.withValues(alpha: 0.7),
-      ),
-      isDense: true,
-      filled: true,
-      fillColor: palette.background,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.border, width: 1.2),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.border, width: 1.2),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.primary, width: 1.6),
-      ),
-    );
   }
 
   @override
@@ -25510,7 +25398,7 @@ class _ExpenseSettingsSectionState
                               fontWeight: FontWeight.bold,
                               fontFamily: 'Monospace',
                             ),
-                            decoration: _buildInputDecoration(palette, typo),
+                            decoration: sohoInputDecoration(palette, typo),
                             onChanged: (val) =>
                                 settingsNotifier.updateAutoPrefix(val),
                           ),
@@ -25795,7 +25683,7 @@ class _ExpenseSettingsSectionState
                         style: typo.bodySmall.copyWith(
                           color: palette.textPrimary,
                         ),
-                        decoration: _buildInputDecoration(
+                        decoration: sohoInputDecoration(
                           palette,
                           typo,
                           hintText: '新しい勘定科目名を追加',
@@ -25882,7 +25770,7 @@ class _ExpenseSettingsSectionState
                   TextField(
                     controller: titleCtrl,
                     style: typo.bodySmall.copyWith(color: palette.textPrimary),
-                    decoration: _buildInputDecoration(
+                    decoration: sohoInputDecoration(
                       palette,
                       typo,
                       labelText: '件名・摘要 (例: 事務所家賃)',
@@ -25892,21 +25780,23 @@ class _ExpenseSettingsSectionState
                   TextField(
                     controller: amountCtrl,
                     keyboardType: TextInputType.number,
+                    textAlign: TextAlign.right,
                     style: typo.bodySmall.copyWith(
                       color: palette.textPrimary,
                       fontFamily: 'Monospace',
                     ),
-                    decoration: _buildInputDecoration(
+                    decoration: sohoInputDecoration(
                       palette,
                       typo,
                       labelText: '金額 (税込¥)',
+                      prefixText: '¥ ',
                     ),
                   ),
                   const SizedBox(height: 10),
                   TextField(
                     controller: vendorCtrl,
                     style: typo.bodySmall.copyWith(color: palette.textPrimary),
-                    decoration: _buildInputDecoration(
+                    decoration: sohoInputDecoration(
                       palette,
                       typo,
                       labelText: '支払先 (例: ○○不動産)',
@@ -25937,7 +25827,7 @@ class _ExpenseSettingsSectionState
                     onChanged: (val) {
                       if (val != null) setSheetState(() => category = val);
                     },
-                    decoration: _buildInputDecoration(
+                    decoration: sohoInputDecoration(
                       palette,
                       typo,
                       labelText: '勘定科目',
@@ -25950,7 +25840,7 @@ class _ExpenseSettingsSectionState
                       color: palette.textPrimary,
                       fontFamily: 'Monospace',
                     ),
-                    decoration: _buildInputDecoration(
+                    decoration: sohoInputDecoration(
                       palette,
                       typo,
                       labelText: 'インボイスNo (T13桁・任意)',
@@ -25970,7 +25860,7 @@ class _ExpenseSettingsSectionState
                                 : palette.textPrimary,
                             fontFamily: 'Monospace',
                           ),
-                          decoration: _buildInputDecoration(
+                          decoration: sohoInputDecoration(
                             palette,
                             typo,
                             labelText: isMonthEnd
@@ -34407,7 +34297,8 @@ import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
-import '../../core/widgets/soho_common_widgets.dart' show SohoLockBanner;
+import '../../core/widgets/soho_common_widgets.dart'
+    show SohoLockBanner, SohoSearchField, sohoInputDecoration;
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../../core/widgets/soho_glass_app_bar.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
@@ -34444,40 +34335,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
       _searchController.text = estimateCode;
       _selectedStatusLabelFilter = null;
     });
-  }
-
-  InputDecoration _buildInputDecoration(
-    AppThemePalette palette,
-    SohoTypography typo, {
-    String? labelText,
-    String? hintText,
-    Widget? prefixIcon,
-  }) {
-    return InputDecoration(
-      labelText: labelText,
-      labelStyle: typo.bodySmall.copyWith(color: palette.textSecondary),
-      hintText: hintText,
-      hintStyle: typo.bodySmall.copyWith(
-        color: palette.textSecondary.withValues(alpha: 0.65),
-      ),
-      prefixIcon: prefixIcon,
-      isDense: true,
-      filled: true,
-      fillColor: palette.background,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.border, width: 1.2),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.border, width: 1.2),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.primary, width: 1.6),
-      ),
-    );
   }
 
   // ==========================================
@@ -34589,7 +34446,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
         title: '販売・売上管理',
         actions: [
           IconButton(
-            icon: Icon(Icons.add_rounded, color: palette.primary),
+            icon: Icon(Icons.add_circle_rounded, color: palette.primary),
             tooltip: '新規作成',
             onPressed: () {
               showModalBottomSheet(
@@ -34796,31 +34653,14 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        TextField(
+        SohoSearchField(
+          palette: palette,
+          typo: typo,
           controller: _searchController,
-          decoration:
-              _buildInputDecoration(
-                palette,
-                typo,
-                hintText: '件名・取引先・管理コード・見積番号・メモで検索',
-                prefixIcon: const Icon(Icons.search_rounded, size: 18),
-              ).copyWith(
-                suffixIcon: _searchQuery.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.close_rounded, size: 18),
-                        tooltip: '検索をクリア',
-                        onPressed: () {
-                          setState(() {
-                            _searchQuery = '';
-                            _searchController.clear();
-                          });
-                        },
-                      )
-                    : null,
-              ),
-          style: typo.bodyMedium,
+          hintText: '件名・取引先・管理コード・見積番号・メモで検索',
           onChanged: (val) => setState(() => _searchQuery = val),
         ),
+
         const SizedBox(height: 8),
         Wrap(
           spacing: 6,
@@ -35599,11 +35439,13 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 TextField(
                   controller: receivedController,
                   keyboardType: TextInputType.number,
+                  textAlign: TextAlign.right,
                   style: typo.bodyMedium.copyWith(fontFamily: 'Monospace'),
-                  decoration: _buildInputDecoration(
+                  decoration: sohoInputDecoration(
                     palette,
                     typo,
                     labelText: '口座着金額 (円)',
+                    prefixText: '¥ ',
                   ),
                   onChanged: (_) => setSheetState(() {}),
                 ),
@@ -35611,11 +35453,13 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 TextField(
                   controller: feeController,
                   keyboardType: TextInputType.number,
+                  textAlign: TextAlign.right,
                   style: typo.bodyMedium.copyWith(fontFamily: 'Monospace'),
-                  decoration: _buildInputDecoration(
+                  decoration: sohoInputDecoration(
                     palette,
                     typo,
                     labelText: '差引振込手数料 (円)',
+                    prefixText: '¥ ',
                   ),
                   onChanged: (_) => setSheetState(() {}),
                 ),
@@ -35623,11 +35467,13 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 TextField(
                   controller: withholdingController,
                   keyboardType: TextInputType.number,
+                  textAlign: TextAlign.right,
                   style: typo.bodyMedium.copyWith(fontFamily: 'Monospace'),
-                  decoration: _buildInputDecoration(
+                  decoration: sohoInputDecoration(
                     palette,
                     typo,
                     labelText: '源泉徴収天引き額 (円)',
+                    prefixText: '¥ ',
                   ),
                   onChanged: (_) => setSheetState(() {}),
                 ),
@@ -35635,11 +35481,13 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 TextField(
                   controller: discountController,
                   keyboardType: TextInputType.number,
+                  textAlign: TextAlign.right,
                   style: typo.bodyMedium.copyWith(fontFamily: 'Monospace'),
-                  decoration: _buildInputDecoration(
+                  decoration: sohoInputDecoration(
                     palette,
                     typo,
                     labelText: '値引き・調整額 (円)',
+                    prefixText: '¥ ',
                   ),
                   onChanged: (_) => setSheetState(() {}),
                 ),
@@ -36029,7 +35877,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 TextField(
                   controller: reasonController,
                   style: typo.bodyMedium,
-                  decoration: _buildInputDecoration(
+                  decoration: sohoInputDecoration(
                     palette,
                     typo,
                     labelText: '取消理由 (必須)',
@@ -36104,11 +35952,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
             TextField(
               controller: reasonController,
               style: typo.bodyMedium,
-              decoration: _buildInputDecoration(
-                palette,
-                typo,
-                labelText: '貸倒理由',
-              ),
+              decoration: sohoInputDecoration(palette, typo, labelText: '貸倒理由'),
             ),
             const SizedBox(height: 16),
             Row(
@@ -39980,6 +39824,8 @@ import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
+import '../../core/widgets/soho_common_widgets.dart' show sohoInputDecoration;
+
 import '../settings/settings_provider.dart';
 import 'sales_model.dart';
 import 'sales_provider.dart';
@@ -40014,38 +39860,6 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
     _estPrefixController.dispose();
     _invPrefixController.dispose();
     super.dispose();
-  }
-
-  InputDecoration _buildInputDecoration(
-    AppThemePalette palette,
-    SohoTypography typo, {
-    String? labelText,
-    String? hintText,
-  }) {
-    return InputDecoration(
-      labelText: labelText,
-      labelStyle: typo.bodySmall.copyWith(color: palette.textSecondary),
-      hintText: hintText,
-      hintStyle: typo.bodySmall.copyWith(
-        color: palette.textSecondary.withValues(alpha: 0.7),
-      ),
-      isDense: true,
-      filled: true,
-      fillColor: palette.background,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.border, width: 1.2),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.border, width: 1.2),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.primary, width: 1.6),
-      ),
-    );
   }
 
   void _savePrefixSettings() {
@@ -40111,7 +39925,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                 TextField(
                   controller: nameCtrl,
                   style: typo.bodySmall.copyWith(color: palette.textPrimary),
-                  decoration: _buildInputDecoration(
+                  decoration: sohoInputDecoration(
                     palette,
                     typo,
                     labelText: '取引先名称 (会社名/屋号) *',
@@ -40126,7 +39940,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                         style: typo.bodySmall.copyWith(
                           color: palette.textPrimary,
                         ),
-                        decoration: _buildInputDecoration(
+                        decoration: sohoInputDecoration(
                           palette,
                           typo,
                           labelText: '部署名',
@@ -40140,7 +39954,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                         style: typo.bodySmall.copyWith(
                           color: palette.textPrimary,
                         ),
-                        decoration: _buildInputDecoration(
+                        decoration: sohoInputDecoration(
                           palette,
                           typo,
                           labelText: '担当者名',
@@ -40158,7 +39972,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                         style: typo.bodySmall.copyWith(
                           color: palette.textPrimary,
                         ),
-                        decoration: _buildInputDecoration(
+                        decoration: sohoInputDecoration(
                           palette,
                           typo,
                           labelText: 'メールアドレス',
@@ -40173,7 +39987,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                         style: typo.bodySmall.copyWith(
                           color: palette.textPrimary,
                         ),
-                        decoration: _buildInputDecoration(
+                        decoration: sohoInputDecoration(
                           palette,
                           typo,
                           labelText: '敬称',
@@ -40191,7 +40005,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                 TextField(
                   controller: payTermsCtrl,
                   style: typo.bodySmall.copyWith(color: palette.textPrimary),
-                  decoration: _buildInputDecoration(
+                  decoration: sohoInputDecoration(
                     palette,
                     typo,
                     hintText: '例: 当月末締め翌月末払い',
@@ -40378,7 +40192,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                   Expanded(
                     child: TextField(
                       controller: _estPrefixController,
-                      decoration: _buildInputDecoration(
+                      decoration: sohoInputDecoration(
                         palette,
                         typo,
                         labelText: '見積書 (初期値 EST-)',
@@ -40393,7 +40207,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                   Expanded(
                     child: TextField(
                       controller: _invPrefixController,
-                      decoration: _buildInputDecoration(
+                      decoration: sohoInputDecoration(
                         palette,
                         typo,
                         labelText: '請求書 (初期値 INV-)',
@@ -42029,7 +41843,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         ? modulePlugin.buildSettingsSection(context) as Widget?
         : null;
     final canOpenDetail = isActive && settingsSection != null;
-    final moduleKey = 'module${type.id}';
+    final moduleKey = 'module_${type.id}';
+
     return Card(
       color: isSelected
           ? palette.primary.withValues(alpha: 0.10)
@@ -45272,12 +45087,9 @@ FILE: lib\features\settings\sections\deployment_mode_section.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/soho_theme_extension.dart';
 import '../../../core/vault/deployment_mode_provider.dart';
 import '../../../core/vault/local_device_settings_storage.dart';
-import '../settings_provider.dart';
 
 /// 🧭 グループA-0：運用スタイル・保存先設定（① / ②-1 / ②-2 / ③ 切替入口カード）
 class DeploymentModeSection extends ConsumerWidget {
@@ -45288,6 +45100,7 @@ class DeploymentModeSection extends ConsumerWidget {
     final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
     final deployment = ref.watch(deploymentStateProvider);
     final configNotifier = ref.read(localDeviceConfigProvider.notifier);
+    final canManageDeployment = !settings.isMember;
 
     return Card(
       color: palette.card,
@@ -45346,87 +45159,100 @@ class DeploymentModeSection extends ConsumerWidget {
               final isLocked =
                   requiresPro && !deployment.subscriptionPlan.isPro;
 
-              return Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                decoration: BoxDecoration(
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Material(
                   color: isSelected
                       ? palette.primary.withValues(alpha: 0.10)
                       : palette.background,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: isSelected ? palette.primary : palette.border,
-                    width: isSelected ? 1.4 : 0.9,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    side: BorderSide(
+                      color: isSelected ? palette.primary : palette.border,
+                      width: isSelected ? 1.4 : 0.9,
+                    ),
                   ),
-                ),
-                child: ListTile(
-                  dense: true,
-                  leading: Icon(
-                    isSelected
-                        ? Icons.radio_button_checked_rounded
-                        : Icons.radio_button_off_rounded,
-                    color: isSelected ? palette.primary : palette.textSecondary,
-                    size: 20,
-                  ),
-                  title: Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          mode.label,
-                          style: typo.bodyMedium.copyWith(
-                            color: palette.textPrimary,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      if (requiresPro) ...[
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 1,
-                          ),
-                          decoration: BoxDecoration(
-                            color:
-                                (isLocked
-                                        ? palette.textSecondary
-                                        : palette.success)
-                                    .withValues(alpha: 0.18),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
+                  child: ListTile(
+                    dense: true,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    leading: Icon(
+                      isSelected
+                          ? Icons.radio_button_checked_rounded
+                          : Icons.radio_button_off_rounded,
+                      color: isSelected
+                          ? palette.primary
+                          : palette.textSecondary,
+                      size: 20,
+                    ),
+                    title: Row(
+                      children: [
+                        Flexible(
                           child: Text(
-                            isLocked ? 'Pro限定' : 'Pro有効',
-                            style: typo.badge.copyWith(
+                            mode.label,
+                            style: typo.bodyMedium.copyWith(
+                              color: palette.textPrimary,
                               fontWeight: FontWeight.bold,
-                              color: isLocked
-                                  ? palette.textSecondary
-                                  : palette.success,
                             ),
                           ),
                         ),
+                        if (requiresPro) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color:
+                                  (isLocked
+                                          ? palette.textSecondary
+                                          : palette.success)
+                                      .withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              isLocked ? 'Pro限定' : 'Pro有効',
+                              style: typo.badge.copyWith(
+                                fontWeight: FontWeight.bold,
+                                color: isLocked
+                                    ? palette.textSecondary
+                                    : palette.success,
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
+                    subtitle: Text(
+                      mode.description,
+                      style: typo.caption.copyWith(
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                    onTap: !canManageDeployment
+                        ? null
+                        : () async {
+                            if (isLocked) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'クラウドDB自動同期は Pro プランで利用可能です（下の開発用トグルで試せます）',
+                                    style: typo.bodySmall.copyWith(
+                                      color: palette.onPrimary,
+                                    ),
+                                  ),
+                                  backgroundColor: palette.primary,
+                                ),
+                              );
+                              return;
+                            }
+                            await configNotifier.updateStorageLocation(
+                              mode: mode,
+                            );
+                          },
                   ),
-                  subtitle: Text(
-                    mode.description,
-                    style: typo.caption.copyWith(color: palette.textSecondary),
-                  ),
-                  onTap: () async {
-                    if (isLocked) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'クラウドDB自動同期は Pro プランで利用可能です（下の開発用トグルで試せます）',
-                            style: typo.bodySmall.copyWith(
-                              color: palette.onPrimary,
-                            ),
-                          ),
-                          backgroundColor: palette.primary,
-                        ),
-                      );
-                      return;
-                    }
-                    await configNotifier.updateStorageLocation(mode: mode);
-                  },
                 ),
               );
             }),
@@ -45457,12 +45283,14 @@ class DeploymentModeSection extends ConsumerWidget {
                 Switch.adaptive(
                   value: deployment.subscriptionPlan.isPro,
                   activeTrackColor: palette.primary,
-                  onChanged: (isPro) async {
-                    final nextPlan = isPro
-                        ? SubscriptionPlan.pro
-                        : SubscriptionPlan.free;
-                    await configNotifier.updateSubscriptionPlan(nextPlan);
-                  },
+                  onChanged: !canManageDeployment
+                      ? null
+                      : (isPro) async {
+                          final nextPlan = isPro
+                              ? SubscriptionPlan.pro
+                              : SubscriptionPlan.free;
+                          await configNotifier.updateSubscriptionPlan(nextPlan);
+                        },
                 ),
               ],
             ),

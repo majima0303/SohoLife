@@ -15,7 +15,8 @@ import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
-import '../../core/widgets/soho_common_widgets.dart' show SohoLockBanner;
+import '../../core/widgets/soho_common_widgets.dart'
+    show SohoLockBanner, SohoSearchField, sohoInputDecoration;
 import '../../core/widgets/soho_glass_app_bar.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
 import '../expense/expense_provider.dart';
@@ -37,6 +38,7 @@ class AccountingDetailPage extends ConsumerStatefulWidget {
 }
 
 class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
+  final TextEditingController _searchController = TextEditingController();
   int _selectedTab = 0; // 0: PL/BS, 1: 仕訳帳, 2: 総勘定元帳
   String _searchQuery = '';
   String _selectedAccount = '普通預金';
@@ -47,6 +49,12 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _refreshAccountingData();
     });
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   /// 最新の全業務データ（売上・経費・給与・会計設定・特例仕訳）と集計キャッシュを強制リフレッシュ
@@ -60,40 +68,6 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     ref.invalidate(fiscalYearLedgerEntriesProvider);
     ref.invalidate(fiscalYearFinancialStatementsProvider);
     ref.invalidate(fiscalYearPassbookRowsProvider);
-  }
-
-  InputDecoration _buildInputDecoration(
-    AppThemePalette palette,
-    SohoTypography typo, {
-    String? labelText,
-    String? hintText,
-    Widget? prefixIcon,
-  }) {
-    return InputDecoration(
-      labelText: labelText,
-      labelStyle: typo.bodySmall.copyWith(color: palette.textSecondary),
-      hintText: hintText,
-      hintStyle: typo.bodySmall.copyWith(
-        color: palette.textSecondary.withValues(alpha: 0.65),
-      ),
-      prefixIcon: prefixIcon,
-      isDense: true,
-      filled: true,
-      fillColor: palette.background,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.border, width: 1.2),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.border, width: 1.2),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.primary, width: 1.6),
-      ),
-    );
   }
 
   @override
@@ -858,15 +832,12 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
     final df = DateFormat('yyyy/MM/dd');
     return Column(
       children: [
-        TextField(
-          decoration: _buildInputDecoration(
-            palette,
-            typo,
-            hintText: '勘定科目・摘要・伝票番号で仕訳を検索',
-            prefixIcon: const Icon(Icons.search_rounded, size: 18),
-          ),
-          style: typo.bodySmall,
-          onChanged: (v) => setState(() => _searchQuery = v),
+        SohoSearchField(
+          palette: palette,
+          typo: typo,
+          controller: _searchController,
+          hintText: '勘定科目・摘要・伝票番号で仕訳を検索',
+          onChanged: (val) => setState(() => _searchQuery = val),
         ),
         const SizedBox(height: 12),
         if (entries.isEmpty)
@@ -1044,7 +1015,7 @@ class _AccountingDetailPageState extends ConsumerState<AccountingDetailPage> {
           initialValue: targetAccount,
           dropdownColor: palette.card,
           style: typo.bodyMedium,
-          decoration: _buildInputDecoration(
+          decoration: sohoInputDecoration(
             palette,
             typo,
             labelText: '勘定科目を選択（総勘定元帳）',

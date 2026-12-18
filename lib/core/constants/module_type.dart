@@ -81,7 +81,7 @@ enum ModuleType {
       case ModuleType.payroll:
         return '👔 給与・報酬';
       case ModuleType.sales:
-        return '💰 売上・入金管理';
+        return '💰 販売・売上管理';
       case ModuleType.accounting:
         return '📒 会計・帳簿';
       case ModuleType.yearEndTax:

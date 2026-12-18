@@ -7,6 +7,7 @@ import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
+import '../../core/widgets/soho_common_widgets.dart' show sohoInputDecoration;
 import '../settings/settings_provider.dart';
 import 'accounting_model.dart';
 import 'accounting_provider.dart';
@@ -60,38 +61,6 @@ class _AccountingSettingsSectionState
 
   double _parse(TextEditingController c) =>
       double.tryParse(c.text.trim()) ?? 0.0;
-
-  InputDecoration _buildInputDecoration(
-    AppThemePalette palette,
-    SohoTypography typo, {
-    String? labelText,
-    String? hintText,
-  }) {
-    return InputDecoration(
-      labelText: labelText,
-      labelStyle: typo.caption,
-      hintText: hintText,
-      hintStyle: typo.bodySmall.copyWith(
-        color: palette.textSecondary.withValues(alpha: 0.7),
-      ),
-      isDense: true,
-      filled: true,
-      fillColor: palette.background,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.border, width: 1.2),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.border, width: 1.2),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.primary, width: 1.6),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -171,7 +140,7 @@ class _AccountingSettingsSectionState
             initialValue: accSettings.taxableType,
             dropdownColor: palette.card,
             style: typo.bodySmall.copyWith(color: palette.textPrimary),
-            decoration: _buildInputDecoration(
+            decoration: sohoInputDecoration(
               palette,
               typo,
               labelText: '消費税の課税区分',
@@ -203,7 +172,7 @@ class _AccountingSettingsSectionState
             initialValue: accSettings.taxAccountingMethod,
             dropdownColor: palette.card,
             style: typo.bodySmall.copyWith(color: palette.textPrimary),
-            decoration: _buildInputDecoration(
+            decoration: sohoInputDecoration(
               palette,
               typo,
               labelText: '消費税の経理方式',
@@ -507,8 +476,15 @@ class _AccountingSettingsSectionState
         controller: controller,
         enabled: enabled,
         keyboardType: TextInputType.number,
+        textAlign: TextAlign.right,
         onChanged: (_) => setState(() {}),
-        decoration: _buildInputDecoration(palette, typo, labelText: label),
+        decoration: sohoInputDecoration(
+          palette,
+          typo,
+          labelText: label,
+          readOnly: !enabled,
+          prefixText: '¥ ',
+        ),
         style: typo.bodySmall.copyWith(
           color: enabled ? palette.textPrimary : palette.textSecondary,
           fontFamily: 'Monospace',
@@ -544,7 +520,7 @@ class _AccountingSettingsSectionState
             const SizedBox(height: 12),
             TextField(
               controller: reasonCtrl,
-              decoration: _buildInputDecoration(
+              decoration: sohoInputDecoration(
                 palette,
                 typo,
                 labelText: '解除理由（必須）*',

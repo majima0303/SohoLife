@@ -11,6 +11,8 @@ import '../../core/utils/record_helper.dart';
 import '../../core/vault/local_device_settings_storage.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
+import '../../core/widgets/soho_common_widgets.dart' show sohoInputDecoration;
+
 import '../settings/settings_provider.dart';
 import 'expense_model.dart';
 import 'expense_provider.dart';
@@ -41,38 +43,6 @@ class _ExpenseSettingsSectionState
     _prefixController.dispose();
     _newCategoryController.dispose();
     super.dispose();
-  }
-
-  InputDecoration _buildInputDecoration(
-    AppThemePalette palette,
-    SohoTypography typo, {
-    String? labelText,
-    String? hintText,
-  }) {
-    return InputDecoration(
-      labelText: labelText,
-      labelStyle: typo.bodySmall.copyWith(color: palette.textSecondary),
-      hintText: hintText,
-      hintStyle: typo.bodySmall.copyWith(
-        color: palette.textSecondary.withValues(alpha: 0.7),
-      ),
-      isDense: true,
-      filled: true,
-      fillColor: palette.background,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.border, width: 1.2),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.border, width: 1.2),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.primary, width: 1.6),
-      ),
-    );
   }
 
   @override
@@ -126,7 +96,7 @@ class _ExpenseSettingsSectionState
                               fontWeight: FontWeight.bold,
                               fontFamily: 'Monospace',
                             ),
-                            decoration: _buildInputDecoration(palette, typo),
+                            decoration: sohoInputDecoration(palette, typo),
                             onChanged: (val) =>
                                 settingsNotifier.updateAutoPrefix(val),
                           ),
@@ -411,7 +381,7 @@ class _ExpenseSettingsSectionState
                         style: typo.bodySmall.copyWith(
                           color: palette.textPrimary,
                         ),
-                        decoration: _buildInputDecoration(
+                        decoration: sohoInputDecoration(
                           palette,
                           typo,
                           hintText: '新しい勘定科目名を追加',
@@ -498,7 +468,7 @@ class _ExpenseSettingsSectionState
                   TextField(
                     controller: titleCtrl,
                     style: typo.bodySmall.copyWith(color: palette.textPrimary),
-                    decoration: _buildInputDecoration(
+                    decoration: sohoInputDecoration(
                       palette,
                       typo,
                       labelText: '件名・摘要 (例: 事務所家賃)',
@@ -508,21 +478,23 @@ class _ExpenseSettingsSectionState
                   TextField(
                     controller: amountCtrl,
                     keyboardType: TextInputType.number,
+                    textAlign: TextAlign.right,
                     style: typo.bodySmall.copyWith(
                       color: palette.textPrimary,
                       fontFamily: 'Monospace',
                     ),
-                    decoration: _buildInputDecoration(
+                    decoration: sohoInputDecoration(
                       palette,
                       typo,
                       labelText: '金額 (税込¥)',
+                      prefixText: '¥ ',
                     ),
                   ),
                   const SizedBox(height: 10),
                   TextField(
                     controller: vendorCtrl,
                     style: typo.bodySmall.copyWith(color: palette.textPrimary),
-                    decoration: _buildInputDecoration(
+                    decoration: sohoInputDecoration(
                       palette,
                       typo,
                       labelText: '支払先 (例: ○○不動産)',
@@ -553,7 +525,7 @@ class _ExpenseSettingsSectionState
                     onChanged: (val) {
                       if (val != null) setSheetState(() => category = val);
                     },
-                    decoration: _buildInputDecoration(
+                    decoration: sohoInputDecoration(
                       palette,
                       typo,
                       labelText: '勘定科目',
@@ -566,7 +538,7 @@ class _ExpenseSettingsSectionState
                       color: palette.textPrimary,
                       fontFamily: 'Monospace',
                     ),
-                    decoration: _buildInputDecoration(
+                    decoration: sohoInputDecoration(
                       palette,
                       typo,
                       labelText: 'インボイスNo (T13桁・任意)',
@@ -586,7 +558,7 @@ class _ExpenseSettingsSectionState
                                 : palette.textPrimary,
                             fontFamily: 'Monospace',
                           ),
-                          decoration: _buildInputDecoration(
+                          decoration: sohoInputDecoration(
                             palette,
                             typo,
                             labelText: isMonthEnd

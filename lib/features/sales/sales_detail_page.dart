@@ -16,7 +16,8 @@ import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/utils/responsive_helper.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
-import '../../core/widgets/soho_common_widgets.dart' show SohoLockBanner;
+import '../../core/widgets/soho_common_widgets.dart'
+    show SohoLockBanner, SohoSearchField, sohoInputDecoration;
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../../core/widgets/soho_glass_app_bar.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
@@ -53,40 +54,6 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
       _searchController.text = estimateCode;
       _selectedStatusLabelFilter = null;
     });
-  }
-
-  InputDecoration _buildInputDecoration(
-    AppThemePalette palette,
-    SohoTypography typo, {
-    String? labelText,
-    String? hintText,
-    Widget? prefixIcon,
-  }) {
-    return InputDecoration(
-      labelText: labelText,
-      labelStyle: typo.bodySmall.copyWith(color: palette.textSecondary),
-      hintText: hintText,
-      hintStyle: typo.bodySmall.copyWith(
-        color: palette.textSecondary.withValues(alpha: 0.65),
-      ),
-      prefixIcon: prefixIcon,
-      isDense: true,
-      filled: true,
-      fillColor: palette.background,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.border, width: 1.2),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.border, width: 1.2),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.primary, width: 1.6),
-      ),
-    );
   }
 
   // ==========================================
@@ -198,7 +165,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
         title: '販売・売上管理',
         actions: [
           IconButton(
-            icon: Icon(Icons.add_rounded, color: palette.primary),
+            icon: Icon(Icons.add_circle_rounded, color: palette.primary),
             tooltip: '新規作成',
             onPressed: () {
               showModalBottomSheet(
@@ -405,31 +372,14 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        TextField(
+        SohoSearchField(
+          palette: palette,
+          typo: typo,
           controller: _searchController,
-          decoration:
-              _buildInputDecoration(
-                palette,
-                typo,
-                hintText: '件名・取引先・管理コード・見積番号・メモで検索',
-                prefixIcon: const Icon(Icons.search_rounded, size: 18),
-              ).copyWith(
-                suffixIcon: _searchQuery.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.close_rounded, size: 18),
-                        tooltip: '検索をクリア',
-                        onPressed: () {
-                          setState(() {
-                            _searchQuery = '';
-                            _searchController.clear();
-                          });
-                        },
-                      )
-                    : null,
-              ),
-          style: typo.bodyMedium,
+          hintText: '件名・取引先・管理コード・見積番号・メモで検索',
           onChanged: (val) => setState(() => _searchQuery = val),
         ),
+
         const SizedBox(height: 8),
         Wrap(
           spacing: 6,
@@ -1208,11 +1158,13 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 TextField(
                   controller: receivedController,
                   keyboardType: TextInputType.number,
+                  textAlign: TextAlign.right,
                   style: typo.bodyMedium.copyWith(fontFamily: 'Monospace'),
-                  decoration: _buildInputDecoration(
+                  decoration: sohoInputDecoration(
                     palette,
                     typo,
                     labelText: '口座着金額 (円)',
+                    prefixText: '¥ ',
                   ),
                   onChanged: (_) => setSheetState(() {}),
                 ),
@@ -1220,11 +1172,13 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 TextField(
                   controller: feeController,
                   keyboardType: TextInputType.number,
+                  textAlign: TextAlign.right,
                   style: typo.bodyMedium.copyWith(fontFamily: 'Monospace'),
-                  decoration: _buildInputDecoration(
+                  decoration: sohoInputDecoration(
                     palette,
                     typo,
                     labelText: '差引振込手数料 (円)',
+                    prefixText: '¥ ',
                   ),
                   onChanged: (_) => setSheetState(() {}),
                 ),
@@ -1232,11 +1186,13 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 TextField(
                   controller: withholdingController,
                   keyboardType: TextInputType.number,
+                  textAlign: TextAlign.right,
                   style: typo.bodyMedium.copyWith(fontFamily: 'Monospace'),
-                  decoration: _buildInputDecoration(
+                  decoration: sohoInputDecoration(
                     palette,
                     typo,
                     labelText: '源泉徴収天引き額 (円)',
+                    prefixText: '¥ ',
                   ),
                   onChanged: (_) => setSheetState(() {}),
                 ),
@@ -1244,11 +1200,13 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 TextField(
                   controller: discountController,
                   keyboardType: TextInputType.number,
+                  textAlign: TextAlign.right,
                   style: typo.bodyMedium.copyWith(fontFamily: 'Monospace'),
-                  decoration: _buildInputDecoration(
+                  decoration: sohoInputDecoration(
                     palette,
                     typo,
                     labelText: '値引き・調整額 (円)',
+                    prefixText: '¥ ',
                   ),
                   onChanged: (_) => setSheetState(() {}),
                 ),
@@ -1638,7 +1596,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
                 TextField(
                   controller: reasonController,
                   style: typo.bodyMedium,
-                  decoration: _buildInputDecoration(
+                  decoration: sohoInputDecoration(
                     palette,
                     typo,
                     labelText: '取消理由 (必須)',
@@ -1713,11 +1671,7 @@ class _SalesDetailPageState extends ConsumerState<SalesDetailPage> {
             TextField(
               controller: reasonController,
               style: typo.bodyMedium,
-              decoration: _buildInputDecoration(
-                palette,
-                typo,
-                labelText: '貸倒理由',
-              ),
+              decoration: sohoInputDecoration(palette, typo, labelText: '貸倒理由'),
             ),
             const SizedBox(height: 16),
             Row(

@@ -498,7 +498,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         ? modulePlugin.buildSettingsSection(context) as Widget?
         : null;
     final canOpenDetail = isActive && settingsSection != null;
-    final moduleKey = 'module${type.id}';
+    final moduleKey = 'module_${type.id}';
+
     return Card(
       color: isSelected
           ? palette.primary.withValues(alpha: 0.10)

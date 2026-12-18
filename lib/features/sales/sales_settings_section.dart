@@ -7,6 +7,8 @@ import '../../core/theme/soho_theme_extension.dart';
 import '../../core/utils/record_helper.dart';
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
+import '../../core/widgets/soho_common_widgets.dart' show sohoInputDecoration;
+
 import '../settings/settings_provider.dart';
 import 'sales_model.dart';
 import 'sales_provider.dart';
@@ -41,38 +43,6 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
     _estPrefixController.dispose();
     _invPrefixController.dispose();
     super.dispose();
-  }
-
-  InputDecoration _buildInputDecoration(
-    AppThemePalette palette,
-    SohoTypography typo, {
-    String? labelText,
-    String? hintText,
-  }) {
-    return InputDecoration(
-      labelText: labelText,
-      labelStyle: typo.bodySmall.copyWith(color: palette.textSecondary),
-      hintText: hintText,
-      hintStyle: typo.bodySmall.copyWith(
-        color: palette.textSecondary.withValues(alpha: 0.7),
-      ),
-      isDense: true,
-      filled: true,
-      fillColor: palette.background,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.border, width: 1.2),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.border, width: 1.2),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.primary, width: 1.6),
-      ),
-    );
   }
 
   void _savePrefixSettings() {
@@ -138,7 +108,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                 TextField(
                   controller: nameCtrl,
                   style: typo.bodySmall.copyWith(color: palette.textPrimary),
-                  decoration: _buildInputDecoration(
+                  decoration: sohoInputDecoration(
                     palette,
                     typo,
                     labelText: '取引先名称 (会社名/屋号) *',
@@ -153,7 +123,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                         style: typo.bodySmall.copyWith(
                           color: palette.textPrimary,
                         ),
-                        decoration: _buildInputDecoration(
+                        decoration: sohoInputDecoration(
                           palette,
                           typo,
                           labelText: '部署名',
@@ -167,7 +137,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                         style: typo.bodySmall.copyWith(
                           color: palette.textPrimary,
                         ),
-                        decoration: _buildInputDecoration(
+                        decoration: sohoInputDecoration(
                           palette,
                           typo,
                           labelText: '担当者名',
@@ -185,7 +155,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                         style: typo.bodySmall.copyWith(
                           color: palette.textPrimary,
                         ),
-                        decoration: _buildInputDecoration(
+                        decoration: sohoInputDecoration(
                           palette,
                           typo,
                           labelText: 'メールアドレス',
@@ -200,7 +170,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                         style: typo.bodySmall.copyWith(
                           color: palette.textPrimary,
                         ),
-                        decoration: _buildInputDecoration(
+                        decoration: sohoInputDecoration(
                           palette,
                           typo,
                           labelText: '敬称',
@@ -218,7 +188,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                 TextField(
                   controller: payTermsCtrl,
                   style: typo.bodySmall.copyWith(color: palette.textPrimary),
-                  decoration: _buildInputDecoration(
+                  decoration: sohoInputDecoration(
                     palette,
                     typo,
                     hintText: '例: 当月末締め翌月末払い',
@@ -379,7 +349,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
       children: [
         const SizedBox(height: 8),
         Text(
-          '💰 販売・売上入金管理 詳細設定',
+          '💰 販売・売上管理 詳細設定',
           style: typo.titleMedium.copyWith(fontFamily: 'Monospace'),
         ),
         const SizedBox(height: 12),
@@ -405,7 +375,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                   Expanded(
                     child: TextField(
                       controller: _estPrefixController,
-                      decoration: _buildInputDecoration(
+                      decoration: sohoInputDecoration(
                         palette,
                         typo,
                         labelText: '見積書 (初期値 EST-)',
@@ -420,7 +390,7 @@ class _SalesSettingsSectionState extends ConsumerState<SalesSettingsSection> {
                   Expanded(
                     child: TextField(
                       controller: _invPrefixController,
-                      decoration: _buildInputDecoration(
+                      decoration: sohoInputDecoration(
                         palette,
                         typo,
                         labelText: '請求書 (初期値 INV-)',

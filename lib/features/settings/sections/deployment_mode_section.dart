@@ -1,12 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/soho_theme_extension.dart';
 import '../../../core/vault/deployment_mode_provider.dart';
 import '../../../core/vault/local_device_settings_storage.dart';
-import '../settings_provider.dart';
 
 /// 🧭 グループA-0：運用スタイル・保存先設定（① / ②-1 / ②-2 / ③ 切替入口カード）
 class DeploymentModeSection extends ConsumerWidget {
@@ -17,6 +14,7 @@ class DeploymentModeSection extends ConsumerWidget {
     final (:palette, :typo, :settings) = ref.watchSohoTheme(context);
     final deployment = ref.watch(deploymentStateProvider);
     final configNotifier = ref.read(localDeviceConfigProvider.notifier);
+    final canManageDeployment = !settings.isMember;
 
     return Card(
       color: palette.card,
@@ -75,87 +73,100 @@ class DeploymentModeSection extends ConsumerWidget {
               final isLocked =
                   requiresPro && !deployment.subscriptionPlan.isPro;
 
-              return Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                decoration: BoxDecoration(
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Material(
                   color: isSelected
                       ? palette.primary.withValues(alpha: 0.10)
                       : palette.background,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: isSelected ? palette.primary : palette.border,
-                    width: isSelected ? 1.4 : 0.9,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    side: BorderSide(
+                      color: isSelected ? palette.primary : palette.border,
+                      width: isSelected ? 1.4 : 0.9,
+                    ),
                   ),
-                ),
-                child: ListTile(
-                  dense: true,
-                  leading: Icon(
-                    isSelected
-                        ? Icons.radio_button_checked_rounded
-                        : Icons.radio_button_off_rounded,
-                    color: isSelected ? palette.primary : palette.textSecondary,
-                    size: 20,
-                  ),
-                  title: Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          mode.label,
-                          style: typo.bodyMedium.copyWith(
-                            color: palette.textPrimary,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      if (requiresPro) ...[
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 1,
-                          ),
-                          decoration: BoxDecoration(
-                            color:
-                                (isLocked
-                                        ? palette.textSecondary
-                                        : palette.success)
-                                    .withValues(alpha: 0.18),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
+                  child: ListTile(
+                    dense: true,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    leading: Icon(
+                      isSelected
+                          ? Icons.radio_button_checked_rounded
+                          : Icons.radio_button_off_rounded,
+                      color: isSelected
+                          ? palette.primary
+                          : palette.textSecondary,
+                      size: 20,
+                    ),
+                    title: Row(
+                      children: [
+                        Flexible(
                           child: Text(
-                            isLocked ? 'Pro限定' : 'Pro有効',
-                            style: typo.badge.copyWith(
+                            mode.label,
+                            style: typo.bodyMedium.copyWith(
+                              color: palette.textPrimary,
                               fontWeight: FontWeight.bold,
-                              color: isLocked
-                                  ? palette.textSecondary
-                                  : palette.success,
                             ),
                           ),
                         ),
+                        if (requiresPro) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color:
+                                  (isLocked
+                                          ? palette.textSecondary
+                                          : palette.success)
+                                      .withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              isLocked ? 'Pro限定' : 'Pro有効',
+                              style: typo.badge.copyWith(
+                                fontWeight: FontWeight.bold,
+                                color: isLocked
+                                    ? palette.textSecondary
+                                    : palette.success,
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
+                    subtitle: Text(
+                      mode.description,
+                      style: typo.caption.copyWith(
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                    onTap: !canManageDeployment
+                        ? null
+                        : () async {
+                            if (isLocked) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'クラウドDB自動同期は Pro プランで利用可能です（下の開発用トグルで試せます）',
+                                    style: typo.bodySmall.copyWith(
+                                      color: palette.onPrimary,
+                                    ),
+                                  ),
+                                  backgroundColor: palette.primary,
+                                ),
+                              );
+                              return;
+                            }
+                            await configNotifier.updateStorageLocation(
+                              mode: mode,
+                            );
+                          },
                   ),
-                  subtitle: Text(
-                    mode.description,
-                    style: typo.caption.copyWith(color: palette.textSecondary),
-                  ),
-                  onTap: () async {
-                    if (isLocked) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'クラウドDB自動同期は Pro プランで利用可能です（下の開発用トグルで試せます）',
-                            style: typo.bodySmall.copyWith(
-                              color: palette.onPrimary,
-                            ),
-                          ),
-                          backgroundColor: palette.primary,
-                        ),
-                      );
-                      return;
-                    }
-                    await configNotifier.updateStorageLocation(mode: mode);
-                  },
                 ),
               );
             }),
@@ -186,12 +197,14 @@ class DeploymentModeSection extends ConsumerWidget {
                 Switch.adaptive(
                   value: deployment.subscriptionPlan.isPro,
                   activeTrackColor: palette.primary,
-                  onChanged: (isPro) async {
-                    final nextPlan = isPro
-                        ? SubscriptionPlan.pro
-                        : SubscriptionPlan.free;
-                    await configNotifier.updateSubscriptionPlan(nextPlan);
-                  },
+                  onChanged: !canManageDeployment
+                      ? null
+                      : (isPro) async {
+                          final nextPlan = isPro
+                              ? SubscriptionPlan.pro
+                              : SubscriptionPlan.free;
+                          await configNotifier.updateSubscriptionPlan(nextPlan);
+                        },
                 ),
               ],
             ),

@@ -48,7 +48,7 @@ class SalesHomeCard extends ConsumerWidget {
     });
 
     return CockpitModuleCard(
-      title: '販売管理',
+      title: '販売・売上管理',
       summaryLabel: '今月の売上',
       mainSummary: formattedTotal,
       icon: Container(
