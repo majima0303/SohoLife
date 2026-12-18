@@ -1,3 +1,6 @@
+// ==========================================
+// FILE: lib/features/expense/expense_detail_page.dart (1/8)
+// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,28 +11,31 @@ import '../../core/models/base_record.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
-import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/responsive_helper.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/widgets/fiscal_period_selector.dart';
 import '../../core/widgets/soho_common_widgets.dart'
-    show SohoLockBanner, SohoSearchField, sohoInputDecoration;
+    show SohoLockBanner, SohoSearchField;
 import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../../core/widgets/soho_glass_app_bar.dart';
 import '../../core/widgets/soho_responsive_widgets.dart';
 import '../../core/widgets/soho_target_user_selector_pill.dart';
+import '../../core/widgets/soho_view_mode_toggle.dart';
 import '../settings/settings_provider.dart';
 import '../settings/tenant_member_model.dart';
+import 'expense_batch_import_sheet.dart';
 import 'expense_edit_sheet.dart';
 import 'expense_model.dart';
-import 'expense_provider.dart';
-import 'expense_batch_import_sheet.dart';
 import 'expense_ocr_queue_notifier.dart';
+import 'expense_provider.dart';
 import 'expense_receipt_preview_box.dart';
 
-/// 🧾 経費明細 ＆ 証憑管理一覧画面（1カラム / 2ペイン自動切替）
+/// 🧾 経費明細 ＆ 証憑管理一覧画面（個人 / チーム集計モード分離・1カラム / 2ペイン自動切替）
 class ExpenseDetailPage extends ConsumerStatefulWidget {
-  const ExpenseDetailPage({super.key});
+  final bool initialTeamMode;
+
+  const ExpenseDetailPage({super.key, this.initialTeamMode = false});
 
   @override
   ConsumerState<ExpenseDetailPage> createState() => ExpenseDetailPageState();
@@ -48,10 +54,14 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
   bool initializedPeriod = false;
 
   bool _hasResumedQueue = false;
+  bool? _isTeamViewMode;
+  String? _teamSelectedUserId; // null = 全員
 
   @override
   void initState() {
     super.initState();
+    _isTeamViewMode = widget.initialTeamMode;
+    _teamSelectedUserId = null;
     Future<void>.delayed(const Duration(milliseconds: 500), () {
       if (!mounted || _hasResumedQueue) return;
       _hasResumedQueue = true;
@@ -76,6 +86,9 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     initializedPeriod = true;
   }
 
+  // ==========================================
+  // FILE: lib/features/expense/expense_detail_page.dart (2/8)
+  // ==========================================
   @override
   Widget build(BuildContext context) {
     final expensesMap = ref.watch(expenseProvider);
@@ -108,22 +121,30 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
       59,
     );
 
-    final effectiveTargetUserId = ref.watch(effectiveTargetUserIdProvider);
+    final myUserId = appSettings.userId;
+    final canSwitchTeam =
+        appSettings.canSwitchTargetUser &&
+        appSettings.activeMembers.length >= 2;
+    final isTeamMode =
+        canSwitchTeam && (_isTeamViewMode ?? widget.initialTeamMode);
+    final activeIds = appSettings.activeMembers.map((m) => m.userId).toSet();
+
+    // 個人モード：常に自分のみ / チーム集計モード：全員(null)または選択メンバー
+    final String? filterUserId = isTeamMode ? _teamSelectedUserId : myUserId;
 
     final allExpenses =
-        expensesMap.values
-            .where(
-              (ExpenseRecord e) =>
-                  !e.isDeleted &&
-                  (effectiveTargetUserId == null ||
-                      e.userId == effectiveTargetUserId) &&
-                  !e.date.isBefore(rangeStart) &&
-                  !e.date.isAfter(rangeEnd),
-            )
-            .toList()
-          ..sort(
-            (ExpenseRecord a, ExpenseRecord b) => b.date.compareTo(a.date),
-          );
+        expensesMap.values.where((ExpenseRecord e) {
+          if (e.isDeleted) return false;
+          if (e.date.isBefore(rangeStart) || e.date.isAfter(rangeEnd)) {
+            return false;
+          }
+          if (filterUserId != null) {
+            return e.userId == filterUserId;
+          }
+          return activeIds.contains(e.userId);
+        }).toList()..sort(
+          (ExpenseRecord a, ExpenseRecord b) => b.date.compareTo(a.date),
+        );
 
     final filtered = allExpenses.where((ExpenseRecord e) {
       if (selectedSegment == 1 && e.isReimbursable) return false;
@@ -169,11 +190,16 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
           .where((ExpenseRecord r) => r.id == selectedRecordId)
           .firstOrNull;
     }
-
+    // ==========================================
+    // FILE: lib/features/expense/expense_detail_page.dart (3/8)
+    // ==========================================
     final masterPane = buildMasterPane(
       context: context,
       palette: palette,
       typo: typo,
+      appSettings: appSettings,
+      canSwitchTeam: canSwitchTeam,
+      isTeamMode: isTeamMode,
       fiscalEndMonth: fiscalEndMonth,
       isClosedYear: isClosedYear,
       allExpenses: allExpenses,
@@ -193,14 +219,15 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
             typo: typo,
             record: selectedRecord,
             isClosedYear: isClosedYear,
+            isTeamMode: isTeamMode,
           );
     return Scaffold(
       backgroundColor: palette.background,
       appBar: SohoGlassAppBar(
         moduleType: ModuleType.expense,
-        title: '経費・証憑管理',
+        title: isTeamMode ? '経費・証憑管理（チーム集計）' : '経費・証憑管理',
         actions: [
-          if (!isClosedYear) ...[
+          if (!isClosedYear && !isTeamMode) ...[
             IconButton(
               icon: Icon(
                 Icons.document_scanner_rounded,
@@ -269,10 +296,16 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/expense/expense_detail_page.dart (4/8)
+  // ==========================================
   Widget buildMasterPane({
     required BuildContext context,
     required AppThemePalette palette,
     required SohoTypography typo,
+    required AppSettings appSettings,
+    required bool canSwitchTeam,
+    required bool isTeamMode,
     required int fiscalEndMonth,
     required bool isClosedYear,
     required List<ExpenseRecord> allExpenses,
@@ -283,7 +316,6 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     required bool isTwoPane,
     required ExpenseRecord? selectedRecord,
   }) {
-    final appSettings = ref.watch(settingsProvider);
     final expensesMap = ref.watch(expenseProvider);
     final retryableItems = allExpenses
         .where(
@@ -298,9 +330,28 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
 
     return CustomScrollView(
       slivers: [
+        if (canSwitchTeam)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: SohoViewModeToggle(
+                palette: palette,
+                isTeamMode: isTeamMode,
+                onChanged: (val) {
+                  setState(() {
+                    _isTeamViewMode = val;
+                    selectedRecordId = null;
+                    if (!val) {
+                      _teamSelectedUserId = null;
+                    }
+                  });
+                },
+              ),
+            ),
+          ),
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
             child: FiscalPeriodSelector(
               palette: palette,
               fiscalYear: selectedFiscalYear,
@@ -325,20 +376,34 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
             ),
           ),
         ),
-        if (appSettings.canSwitchTargetUser)
+        if (isTeamMode)
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
               child: SohoTargetUserSelectorPill(
                 key: ValueKey(
-                  'exp_target_${appSettings.activeMemberId}_${appSettings.activeMembers.length}',
+                  'exp_team_target_${_teamSelectedUserId}_${appSettings.activeMembers.length}',
                 ),
                 palette: palette,
                 includeAllOption: true,
                 allOptionLabel: '全員',
-                selectedUserId: ref.watch(rawTargetUserIdProvider),
+                selectedUserId: _teamSelectedUserId,
                 memberStatusBuilder: (member) {
-                  final userPending = expensesMap.values
+                  final pendingCount = expensesMap.values
+                      .where(
+                        (e) =>
+                            !e.isDeleted &&
+                            e.userId == member.userId &&
+                            e.status == ApprovalStatus.pending,
+                      )
+                      .length;
+                  if (pendingCount > 0) {
+                    return MemberSelectorStatusInfo(
+                      dotColor: palette.critical,
+                      statusLabel: '承認待$pendingCount',
+                    );
+                  }
+                  final userUnsettled = expensesMap.values
                       .where(
                         (e) =>
                             !e.isDeleted &&
@@ -347,21 +412,26 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                             e.settlementStatus == SettlementStatus.unsettled,
                       )
                       .length;
-                  if (userPending > 0) {
+                  if (userUnsettled > 0) {
                     return MemberSelectorStatusInfo(
                       dotColor: palette.warning,
-                      statusLabel: '未精算$userPending',
+                      statusLabel: '未精算$userUnsettled',
                     );
                   }
                   return MemberSelectorStatusInfo(dotColor: palette.success);
                 },
                 onSelected: (String? newUserId) {
-                  ref.read(rawTargetUserIdProvider.notifier).state = newUserId;
-                  setState(() => selectedRecordId = null);
+                  setState(() {
+                    _teamSelectedUserId = newUserId;
+                    selectedRecordId = null;
+                  });
                 },
               ),
             ),
           ),
+        // ==========================================
+        // FILE: lib/features/expense/expense_detail_page.dart (5/8)
+        // ==========================================
         if (isClosedYear)
           SliverToBoxAdapter(
             child: Padding(
@@ -381,7 +451,9 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                 Expanded(
                   child: SohoSummaryMetricCard(
                     palette: palette,
-                    label: '表示中経費 合計 ($confirmedCount件)',
+                    label: isTeamMode
+                        ? 'チーム経費 合計 ($confirmedCount件)'
+                        : '表示中経費 合計 ($confirmedCount件)',
                     value: CurrencyFormatter.format(totalAmount),
                     valueColor: palette.primary,
                   ),
@@ -390,7 +462,7 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                 Expanded(
                   child: SohoSummaryMetricCard(
                     palette: palette,
-                    label: '個人立替 未精算残高',
+                    label: isTeamMode ? 'チーム未精算立替残高' : '個人立替 未精算残高',
                     value: CurrencyFormatter.format(unsettledTotal),
                     valueColor: unsettledTotal > 0
                         ? palette.warning
@@ -455,7 +527,7 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
             },
           ),
         ),
-        if (retryableItems.isNotEmpty || isOcrProcessing)
+        if (!isTeamMode && (retryableItems.isNotEmpty || isOcrProcessing))
           SliverToBoxAdapter(
             child: Container(
               margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
@@ -540,6 +612,9 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
               ),
             ),
           ),
+        // ==========================================
+        // FILE: lib/features/expense/expense_detail_page.dart (6/8)
+        // ==========================================
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -709,9 +784,11 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                   child: buildExpenseCard(
                     context: context,
                     palette: palette,
+                    appSettings: appSettings,
                     item: item,
                     isTwoPane: isTwoPane,
                     isSelected: isSelected,
+                    isTeamMode: isTeamMode,
                   ),
                 );
               },
@@ -721,33 +798,52 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     );
   }
 
+  // ==========================================
+  // FILE: lib/features/expense/expense_detail_page.dart (7/8)
+  // ==========================================
   Widget buildExpenseCard({
     required BuildContext context,
     required AppThemePalette palette,
+    required AppSettings appSettings,
     required ExpenseRecord item,
     required bool isTwoPane,
     required bool isSelected,
+    required bool isTeamMode,
   }) {
     final isDraft = item.status == ApprovalStatus.draft;
+    final isPending = item.status == ApprovalStatus.pending;
+    final isRejected = item.status == ApprovalStatus.rejected;
     final statusColor = isDraft
         ? (item.ocrStatus == OcrStatus.error
               ? palette.critical
               : palette.warning)
-        : (item.isReimbursable
-              ? (item.settlementStatus == SettlementStatus.settled
-                    ? palette.success
-                    : palette.warning)
-              : palette.info);
+        : (isPending
+              ? palette.warning
+              : (isRejected
+                    ? palette.critical
+                    : (item.isReimbursable
+                          ? (item.settlementStatus == SettlementStatus.settled
+                                ? palette.success
+                                : palette.warning)
+                          : palette.info)));
     final statusLabel = isDraft
         ? item.ocrStatus.label
-        : (item.isReimbursable
-              ? (item.settlementStatus == SettlementStatus.settled
-                    ? '立替精算済'
-                    : '個人立替(未)')
-              : '事業決済');
+        : (isPending
+              ? '承認待ち'
+              : (isRejected
+                    ? '差戻し'
+                    : (item.isReimbursable
+                          ? (item.settlementStatus == SettlementStatus.settled
+                                ? '立替精算済'
+                                : '個人立替(未)')
+                          : '事業決済')));
     final amountStr = CurrencyFormatter.format(item.amount);
     final dateStr = DateFormat('yyyy/MM/dd').format(item.date);
     final vendorStr = item.vendor.trim().isNotEmpty ? ' ・ ${item.vendor}' : '';
+    final applicantName = TenantMember.resolveDisplayName(
+      appSettings.members,
+      item.userId,
+    );
 
     String? inlineWarning;
     if (item.ocrErrorMessage != null &&
@@ -770,7 +866,11 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
       subtitle: '${item.category}$vendorStr',
       amountText: amountStr,
       statusBadge: SohoStatusBadge(label: statusLabel, color: statusColor),
-      tags: [if (isDraft) SohoTagBadge(label: '仮登録', color: palette.warning)],
+      tags: [
+        if (isTeamMode)
+          SohoTagBadge(label: applicantName, color: palette.primary),
+        if (isDraft) SohoTagBadge(label: '仮登録', color: palette.warning),
+      ],
       trailingAccessory: item.hasReceipt
           ? Icon(
               Icons.attach_file_rounded,
@@ -789,8 +889,10 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
             context: context,
             isScrollControlled: true,
             backgroundColor: Colors.transparent,
-            builder: (BuildContext modalCtx) =>
-                ExpenseEditSheet(initialRecord: item),
+            builder: (BuildContext modalCtx) => ExpenseEditSheet(
+              initialRecord: item,
+              forceReadOnly: isTeamMode,
+            ),
           );
         }
       },
@@ -803,6 +905,7 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     required SohoTypography typo,
     required ExpenseRecord record,
     required bool isClosedYear,
+    required bool isTeamMode,
   }) {
     final isDraft = record.status == ApprovalStatus.draft;
     final statusColor = isDraft
@@ -824,7 +927,7 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     final isSettlementLocked =
         record.isReimbursable &&
         record.settlementStatus != SettlementStatus.unsettled;
-    final canEditOrDelete = !isClosedYear && !isSettlementLocked;
+    final canEditOrDelete = !isClosedYear && !isSettlementLocked && !isTeamMode;
     final taxRateLabel = '${(record.taxRate * 100).round()}%';
 
     final appSettings = ref.watch(settingsProvider);
@@ -835,9 +938,12 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     final isPendingApproval = record.status == ApprovalStatus.pending;
     final canApproveThis =
         !isClosedYear &&
+        isTeamMode &&
         appSettings.canApproveAndManagePayroll &&
         isPendingApproval;
-
+    // ==========================================
+    // FILE: lib/features/expense/expense_detail_page.dart (8/8)
+    // ==========================================
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Column(
@@ -895,13 +1001,46 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
                     ),
                   ),
                   onPressed: () async {
-                    await ref
-                        .read(expenseProvider.notifier)
-                        .rejectExpense(
-                          expenseId: record.id,
-                          operatorUserId: appSettings.userId,
-                          reason: '詳細画面より差戻し',
-                        );
+                    final reasonCtrl = TextEditingController();
+                    final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (dCtx) => AlertDialog(
+                        backgroundColor: palette.card,
+                        title: Text('立替経費の差し戻し', style: typo.titleMedium),
+                        content: TextField(
+                          controller: reasonCtrl,
+                          maxLines: 3,
+                          decoration: const InputDecoration(
+                            labelText: '差し戻し理由',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(dCtx, false),
+                            child: const Text('キャンセル'),
+                          ),
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: palette.critical,
+                              foregroundColor: palette.onPrimary,
+                            ),
+                            onPressed: () => Navigator.pop(dCtx, true),
+                            child: const Text('差し戻す'),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (ok == true && reasonCtrl.text.trim().isNotEmpty) {
+                      await ref
+                          .read(expenseProvider.notifier)
+                          .rejectExpense(
+                            expenseId: record.id,
+                            operatorUserId: appSettings.userId,
+                            reason: reasonCtrl.text.trim(),
+                          );
+                    }
+                    reasonCtrl.dispose();
                   },
                   icon: const Icon(Icons.undo_rounded, size: 15),
                   label: Text(
@@ -1180,7 +1319,7 @@ class ExpenseDetailPageState extends ConsumerState<ExpenseDetailPage> {
     );
   }
 
-  Future<void> confirmDelete(ExpenseRecord item) async {
+  Future confirmDelete(ExpenseRecord item) async {
     final appSettings = ref.read(settingsProvider);
     final ok = await SohoConfirmDeleteDialog.show(
       context,

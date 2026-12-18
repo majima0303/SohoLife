@@ -1,3 +1,6 @@
+// ==========================================
+// FILE: lib/features/expense/expense_edit_sheet.dart (1/11)
+// ==========================================
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -14,26 +17,32 @@ import '../../core/models/base_record.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
-import '../../core/utils/soho_domain_guard.dart';
 import '../../core/utils/record_helper.dart';
+import '../../core/utils/soho_domain_guard.dart';
 import '../../core/vault/local_device_settings_storage.dart';
 import '../../core/vault/receipt_storage_repository.dart';
 import '../../core/widgets/soho_common_widgets.dart';
-import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../../core/widgets/soho_common_widgets.dart' show SohoSheetHeader;
+import '../../core/widgets/soho_confirm_delete_dialog.dart';
 import '../accounting/accounting_provider.dart';
 import '../settings/settings_provider.dart';
+import '../settings/tenant_member_model.dart';
 import 'expense_model.dart';
-import 'expense_provider.dart';
 import 'expense_ocr_engine.dart';
 import 'expense_ocr_queue_notifier.dart';
+import 'expense_provider.dart';
 import 'expense_receipt_preview_box.dart';
 
 /// 📸 経費登録・編集クイックシート (ExpenseQuickSheet - spec_expense-v8.md 準拠)
 class ExpenseEditSheet extends ConsumerStatefulWidget {
   final ExpenseRecord? initialRecord;
+  final bool forceReadOnly;
 
-  const ExpenseEditSheet({super.key, this.initialRecord});
+  const ExpenseEditSheet({
+    super.key,
+    this.initialRecord,
+    this.forceReadOnly = false,
+  });
 
   @override
   ConsumerState<ExpenseEditSheet> createState() => ExpenseQuickSheetState();
@@ -93,6 +102,9 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
     super.dispose();
   }
 
+  // ==========================================
+  // FILE: lib/features/expense/expense_edit_sheet.dart (2/11)
+  // ==========================================
   void resetFieldsForCategorySwitch(String nextCategory) {
     selectedCategory = nextCategory;
     titleController.clear();
@@ -209,6 +221,9 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
     }
   }
 
+  // ==========================================
+  // FILE: lib/features/expense/expense_edit_sheet.dart (3/11)
+  // ==========================================
   bool validateInvoiceNumber(String val) {
     final trimmed = val.trim();
     if (trimmed.isEmpty) return true;
@@ -307,6 +322,10 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
     final nextApprovalStatus = (appSettings.isMember && isReimb)
         ? ApprovalStatus.pending
         : ApprovalStatus.approved;
+
+    // ==========================================
+    // FILE: lib/features/expense/expense_edit_sheet.dart (4/11)
+    // ==========================================
     final record = ExpenseRecord(
       id: id,
       displayCode: widget.initialRecord?.displayCode ?? displayCode,
@@ -363,7 +382,6 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
               ),
             ],
           ),
-
           content: Text(
             '同一日付・同一金額・同一支払先の経費がすでに存在します。二重保存しますか？',
             style: typo.bodySmall.copyWith(color: palette.textSecondary),
@@ -429,7 +447,10 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
     }
   }
 
-  Future confirmDelete(BuildContext context, ExpenseRecord rec) async {
+  // ==========================================
+  // FILE: lib/features/expense/expense_edit_sheet.dart (5/11)
+  // ==========================================
+  Future<void> confirmDelete(BuildContext context, ExpenseRecord rec) async {
     final appSettings = ref.read(settingsProvider);
     final ok = await SohoConfirmDeleteDialog.show(
       context,
@@ -448,6 +469,81 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
     if (context.mounted) {
       Navigator.pop(context);
     }
+  }
+
+  Future<void> _handleApproveFromSheet(
+    ExpenseRecord rec,
+    AppThemePalette palette,
+  ) async {
+    final appSettings = ref.read(settingsProvider);
+    await ref
+        .read(expenseProvider.notifier)
+        .approveExpense(expenseId: rec.id, operatorUserId: appSettings.userId);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text('立替経費を承認しました'),
+        backgroundColor: palette.success,
+      ),
+    );
+    Navigator.pop(context);
+  }
+
+  Future<void> _handleRejectFromSheet(
+    ExpenseRecord rec,
+    AppThemePalette palette,
+    SohoTypography typo,
+  ) async {
+    final appSettings = ref.read(settingsProvider);
+    final reasonCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dCtx) => AlertDialog(
+        backgroundColor: palette.card,
+        title: Text('立替経費の差し戻し', style: typo.titleMedium),
+        content: TextField(
+          controller: reasonCtrl,
+          maxLines: 3,
+          decoration: const InputDecoration(
+            labelText: '差し戻し理由',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dCtx, false),
+            child: const Text('キャンセル'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: palette.critical,
+              foregroundColor: palette.onPrimary,
+            ),
+            onPressed: () => Navigator.pop(dCtx, true),
+            child: const Text('差し戻す'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && reasonCtrl.text.trim().isNotEmpty) {
+      await ref
+          .read(expenseProvider.notifier)
+          .rejectExpense(
+            expenseId: rec.id,
+            operatorUserId: appSettings.userId,
+            reason: reasonCtrl.text.trim(),
+          );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('立替経費を差し戻しました'),
+            backgroundColor: palette.warning,
+          ),
+        );
+        Navigator.pop(context);
+      }
+    }
+    reasonCtrl.dispose();
   }
 
   @override
@@ -474,6 +570,10 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
         }
       });
     }
+
+    // ==========================================
+    // FILE: lib/features/expense/expense_edit_sheet.dart (6/11)
+    // ==========================================
     final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
     );
@@ -489,7 +589,23 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
         isEditing &&
         widget.initialRecord!.isReimbursable &&
         widget.initialRecord!.settlementStatus != SettlementStatus.unsettled;
-    final isReadOnly = isClosedYear || isSettlementLocked;
+    final isReadOnly =
+        widget.forceReadOnly || isClosedYear || isSettlementLocked;
+
+    final canApproveInSheet =
+        !isClosedYear &&
+        widget.forceReadOnly &&
+        isEditing &&
+        appSettings.canApproveAndManagePayroll &&
+        widget.initialRecord!.status == ApprovalStatus.pending;
+
+    final applicantName = isEditing
+        ? TenantMember.resolveDisplayName(
+            appSettings.members,
+            widget.initialRecord!.userId,
+          )
+        : '';
+
     final availableCategories = expenseSettings.categories
         .where((c) => !expenseSettings.hiddenCategoryIds.contains(c))
         .toList();
@@ -527,10 +643,11 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
                     palette: palette,
                     typo: typo,
                     icon: ModuleType.expense.icon,
-
-                    title: isDraftRecord
-                        ? 'OCR仮登録の確認・確定'
-                        : (isEditing ? '経費明細の編集' : '経費クイック登録'),
+                    title: widget.forceReadOnly
+                        ? '経費申請の確認（$applicantName）'
+                        : (isDraftRecord
+                              ? 'OCR仮登録の確認・確定'
+                              : (isEditing ? '経費明細の編集' : '経費クイック登録')),
                     actions: [
                       if (isEditing && !isReadOnly)
                         IconButton(
@@ -551,6 +668,13 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
                       message: '年度末繰越済みの過年度日付のため、編集・登録・削除はできません。',
                     ),
                     const SizedBox(height: 12),
+                  ] else if (widget.forceReadOnly) ...[
+                    SohoLockBanner(
+                      palette: palette,
+                      message:
+                          'チーム集計モードから表示中のため閲覧専用です。内容を確認のうえ承認または差し戻しを行ってください。',
+                    ),
+                    const SizedBox(height: 12),
                   ] else if (isSettlementLocked) ...[
                     SohoLockBanner(
                       palette: palette,
@@ -559,6 +683,10 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
                     ),
                     const SizedBox(height: 12),
                   ],
+
+                  // ==========================================
+                  // FILE: lib/features/expense/expense_edit_sheet.dart (7/11)
+                  // ==========================================
                   // 0. 証憑プレビュー ＆ 個別OCR読取・再読取
                   if ((widget.initialRecord != null &&
                           widget.initialRecord!.hasReceipt) ||
@@ -673,6 +801,10 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
                                       ),
                                     ),
                             ),
+
+                            // ==========================================
+                            // FILE: lib/features/expense/expense_edit_sheet.dart (8/11)
+                            // ==========================================
                             if (isAnalyzing) ...[
                               const SizedBox(height: 8),
                               Container(
@@ -835,6 +967,10 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
                           ],
                         ),
                       ),
+
+                      // ==========================================
+                      // FILE: lib/features/expense/expense_edit_sheet.dart (9/11)
+                      // ==========================================
                       const SizedBox(width: 10),
                       Expanded(
                         flex: 5,
@@ -999,6 +1135,10 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
                             ),
                           ],
                         ),
+
+                        // ==========================================
+                        // FILE: lib/features/expense/expense_edit_sheet.dart (10/11)
+                        // ==========================================
                         const SizedBox(height: 8),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1090,13 +1230,13 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  '個人立替経費 (要精算)',
+                                  '個人立替経費（給与等で精算する）',
                                   style: typo.bodyMedium.copyWith(
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
                                 Text(
-                                  '役員個人のポケットマネーで立替払いした場合にON',
+                                  'ON：個人の財布・個人カードで立替払い（後日精算）\nOFF：法人カード・会社口座で直接決済',
                                   style: typo.caption.copyWith(
                                     color: palette.textSecondary,
                                   ),
@@ -1218,13 +1358,77 @@ class ExpenseQuickSheetState extends ConsumerState<ExpenseEditSheet> {
                     ],
                   ),
                   const SizedBox(height: 20),
+                  // ==========================================
+                  // FILE: lib/features/expense/expense_edit_sheet.dart (11/11)
+                  // ==========================================
                   // アクションボタン
-                  if (isReadOnly)
+                  if (canApproveInSheet)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: palette.critical,
+                              side: BorderSide(color: palette.critical),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                            ),
+                            onPressed: () => _handleRejectFromSheet(
+                              widget.initialRecord!,
+                              palette,
+                              typo,
+                            ),
+                            icon: const Icon(Icons.undo_rounded, size: 18),
+                            label: Text(
+                              '差し戻し',
+                              style: typo.bodyMedium.copyWith(
+                                color: palette.critical,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: palette.success,
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                            ),
+                            onPressed: () => _handleApproveFromSheet(
+                              widget.initialRecord!,
+                              palette,
+                            ),
+                            icon: const Icon(
+                              Icons.check_circle_outline,
+                              size: 18,
+                            ),
+                            label: Text(
+                              '承認する',
+                              style: typo.bodyMedium.copyWith(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  else if (isReadOnly)
                     SizedBox(
                       width: double.infinity,
                       child: OutlinedButton(
                         onPressed: () => Navigator.pop(context),
-                        child: Text('閉じる（ロック中）', style: typo.bodySmall),
+                        child: Text(
+                          widget.forceReadOnly ? '閉じる' : '閉じる（ロック中）',
+                          style: typo.bodySmall,
+                        ),
                       ),
                     )
                   else

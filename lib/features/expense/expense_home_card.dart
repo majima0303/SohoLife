@@ -1,3 +1,6 @@
+// ==========================================
+// FILE: lib/features/expense/expense_home_card.dart (1/4)
+// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,13 +13,13 @@ import '../../core/theme/app_typography.dart';
 import '../../core/theme/soho_theme_extension.dart';
 import '../../core/widgets/cockpit_module_card.dart';
 import '../settings/settings_provider.dart';
+import 'expense_batch_import_sheet.dart';
 import 'expense_detail_page.dart';
 import 'expense_edit_sheet.dart';
 import 'expense_model.dart';
 import 'expense_provider.dart';
-import 'expense_batch_import_sheet.dart';
 
-/// 📸 経費管理 コックピットホームカード (ExpenseHomeCard)
+/// 📸 経費管理 コックピットホームカード (ExpenseHomeCard - 個人/チーム分離対応)
 class ExpenseHomeCard extends ConsumerWidget {
   const ExpenseHomeCard({super.key});
 
@@ -26,35 +29,39 @@ class ExpenseHomeCard extends ConsumerWidget {
     final (:palette, :typo, settings: appSettings) = ref.watchSohoTheme(
       context,
     );
-    final effectiveUserId = ref.watch(effectiveTargetUserIdProvider);
+    final myUserId = appSettings.userId;
     final isCorporate = appSettings.businessMode == BusinessMode.corporate;
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref
           .read(expenseSettingsProvider.notifier)
           .rollInFixedCosts(
             isCorporateMode: isCorporate,
-            currentUserId: appSettings.userId,
+            currentUserId: myUserId,
           );
     });
 
     final now = DateTime.now();
     final currentYear = now.year;
     final currentMonth = now.month;
+    final today = DateTime(now.year, now.month, now.day);
 
-    final visibleAll = expenseMap.values.where(
-      (e) =>
-          !e.isDeleted &&
-          (effectiveUserId == null || e.userId == effectiveUserId),
-    );
+    // 個人モード基準（ログイン本人の経費明細のみ）
+    final myExpensesAll = expenseMap.values
+        .where((e) => !e.isDeleted && e.userId == myUserId)
+        .toList();
 
-    final monthlyExpenses = visibleAll.where((e) {
+    final myMonthlyExpenses = myExpensesAll.where((e) {
       return e.date.year == currentYear && e.date.month == currentMonth;
     }).toList()..sort((a, b) => b.date.compareTo(a.date));
 
-    final totalAmount = monthlyExpenses.fold(0.0, (sum, e) => sum + e.amount);
+    final myTotalAmount = myMonthlyExpenses.fold(
+      0.0,
+      (sum, e) => sum + e.amount,
+    );
 
-    final unsettledCount = isCorporate
-        ? visibleAll
+    final myUnsettledCount = isCorporate
+        ? myExpensesAll
               .where(
                 (e) =>
                     e.isReimbursable &&
@@ -63,26 +70,92 @@ class ExpenseHomeCard extends ConsumerWidget {
               .length
         : 0;
 
-    final invalidInvoiceCount = visibleAll
+    final myRejectedCount = isCorporate
+        ? myExpensesAll.where((e) => e.status == ApprovalStatus.rejected).length
+        : 0;
+
+    final myInvalidInvoiceCount = myExpensesAll
         .where((e) => !e.isValidInvoiceNumber)
         .length;
 
-    final hasPendingTask = unsettledCount > 0 || invalidInvoiceCount > 0;
-    final today = DateTime(now.year, now.month, now.day);
-    final hasCriticalExpense = visibleAll.any((e) {
-      if (e.settlementStatus == SettlementStatus.settled) return false;
-      final due = e.settlementDate;
-      if (due == null) return false;
-      final dueDay = DateTime(due.year, due.month, due.day);
-      return today.isAfter(dueDay);
-    });
+    final hasPersonalAlert =
+        myUnsettledCount > 0 ||
+        myRejectedCount > 0 ||
+        myInvalidInvoiceCount > 0;
+
+    final hasPersonalCritical =
+        myRejectedCount > 0 ||
+        myExpensesAll.any((e) {
+          if (e.settlementStatus == SettlementStatus.settled) return false;
+          final due = e.settlementDate;
+          if (due == null) return false;
+          final dueDay = DateTime(due.year, due.month, due.day);
+          return today.isAfter(dueDay);
+        });
+
+    String? personalAlertMsg;
+    if (hasPersonalAlert) {
+      final parts = <String>[];
+      if (myRejectedCount > 0) parts.add('差戻し $myRejectedCount件');
+      if (myUnsettledCount > 0) parts.add('未精算立替 $myUnsettledCount件');
+      if (myInvalidInvoiceCount > 0) parts.add('T番号不備 $myInvalidInvoiceCount件');
+      personalAlertMsg = '自分の経費に ${parts.join(' / ')} があります。';
+    }
+
+    // ==========================================
+    // FILE: lib/features/expense/expense_home_card.dart (2/4)
+    // ==========================================
+    // ①・② 管理者・担当者向けチーム集計（法人かつ2名以上運用時）
+    final isMultiTeam =
+        isCorporate &&
+        appSettings.canSwitchTargetUser &&
+        appSettings.activeMembers.length >= 2;
+    final activeIds = appSettings.activeMembers.map((m) => m.userId).toSet();
+
+    int teamPendingApprovalCount = 0;
+    int teamUnsettledCount = 0;
+    double teamUnsettledAmount = 0.0;
+    bool teamHasOverdue = false;
+
+    if (isMultiTeam) {
+      for (final e in expenseMap.values) {
+        if (e.isDeleted || !activeIds.contains(e.userId)) continue;
+        if (e.status == ApprovalStatus.pending) {
+          teamPendingApprovalCount++;
+        }
+        if (e.isReimbursable &&
+            e.settlementStatus == SettlementStatus.unsettled) {
+          teamUnsettledCount++;
+          teamUnsettledAmount += e.amount;
+          final due = e.settlementDate;
+          if (due != null) {
+            final dueDay = DateTime(due.year, due.month, due.day);
+            if (today.isAfter(dueDay)) {
+              teamHasOverdue = true;
+            }
+          }
+        }
+      }
+    }
+
+    String? managerAlertMsg;
+    if (isMultiTeam && (teamPendingApprovalCount > 0 || teamHasOverdue)) {
+      if (teamPendingApprovalCount > 0 && teamHasOverdue) {
+        managerAlertMsg =
+            '承認待ちの立替経費 $teamPendingApprovalCount件 と支払期限超過の未精算明細があります。';
+      } else if (teamPendingApprovalCount > 0) {
+        managerAlertMsg = '承認待ちの立替経費申請が $teamPendingApprovalCount件 あります。';
+      } else {
+        managerAlertMsg = 'チーム内に支払期限を超過した未精算立替経費があります。';
+      }
+    }
 
     final bgAlpha = palette.isLight ? 0.14 : 0.22;
 
     return CockpitModuleCard(
       title: '経費管理',
-      summaryLabel: '今月の経費',
-      mainSummary: '¥${NumberFormat('#,###').format(totalAmount)}',
+      summaryLabel: isMultiTeam ? '今月の経費（自分）' : '今月の経費',
+      mainSummary: '¥${NumberFormat('#,###').format(myTotalAmount)}',
       icon: Container(
         padding: const EdgeInsets.all(6),
         decoration: BoxDecoration(
@@ -91,17 +164,38 @@ class ExpenseHomeCard extends ConsumerWidget {
         ),
         child: Icon(ModuleType.expense.icon, color: palette.primary, size: 18),
       ),
-      hasPendingTask: hasPendingTask,
-      isCriticalAlert: hasCriticalExpense,
-      pendingTaskMessage: hasPendingTask
-          ? '未精算の個人立替分 ($unsettledCount件) または インボイス番号不備 ($invalidInvoiceCount件) が存在します。'
+      // ① 管理者・担当者向けアラート
+      managerAlertMessage: managerAlertMsg,
+      isManagerCriticalAlert: teamHasOverdue,
+      // ② チーム進捗画面へ
+      teamProgressSummary: isMultiTeam
+          ? 'チーム未精算立替: $teamUnsettledCount件（¥${NumberFormat('#,###').format(teamUnsettledAmount)}）'
           : null,
+      onTeamProgressTap: isMultiTeam
+          ? () {
+              Navigator.push(
+                context,
+                CupertinoPageRoute(
+                  builder: (context) =>
+                      const ExpenseDetailPage(initialTeamMode: true),
+                ),
+              );
+            }
+          : null,
+      // ③ 個人向けアラート
+      hasPendingTask: hasPersonalAlert,
+      isCriticalAlert: hasPersonalCritical,
+      pendingTaskMessage: personalAlertMsg,
+      // ④ 詳細画面へ（個人モード）
       onDetailTap: () {
         Navigator.push(
           context,
           CupertinoPageRoute(builder: (context) => const ExpenseDetailPage()),
         );
       },
+      // ==========================================
+      // FILE: lib/features/expense/expense_home_card.dart (3/4)
+      // ==========================================
       accordionContent: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -112,8 +206,8 @@ class ExpenseHomeCard extends ConsumerWidget {
                   palette: palette,
                   typo: typo,
                   label: '未精算立替',
-                  countText: '$unsettledCount 件',
-                  isWarning: unsettledCount > 0,
+                  countText: '$myUnsettledCount 件',
+                  isWarning: myUnsettledCount > 0,
                   icon: Icons.account_balance_wallet_rounded,
                 ),
                 const SizedBox(width: 8),
@@ -122,8 +216,8 @@ class ExpenseHomeCard extends ConsumerWidget {
                 palette: palette,
                 typo: typo,
                 label: 'T番号不備',
-                countText: '$invalidInvoiceCount 件',
-                isWarning: invalidInvoiceCount > 0,
+                countText: '$myInvalidInvoiceCount 件',
+                isWarning: myInvalidInvoiceCount > 0,
                 icon: Icons.warning_amber_rounded,
               ),
             ],
@@ -137,7 +231,7 @@ class ExpenseHomeCard extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 6),
-          if (monthlyExpenses.isEmpty)
+          if (myMonthlyExpenses.isEmpty)
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(12),
@@ -153,7 +247,7 @@ class ExpenseHomeCard extends ConsumerWidget {
               ),
             )
           else
-            ...monthlyExpenses.take(3).map((rec) {
+            ...myMonthlyExpenses.take(3).map((rec) {
               return InkWell(
                 borderRadius: BorderRadius.circular(10),
                 onTap: () {
@@ -259,6 +353,9 @@ class ExpenseHomeCard extends ConsumerWidget {
             }),
         ],
       ),
+      // ==========================================
+      // FILE: lib/features/expense/expense_home_card.dart (4/4)
+      // ==========================================
       alwaysActions: [
         Expanded(
           child: OutlinedButton.icon(
