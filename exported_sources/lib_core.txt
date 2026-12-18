@@ -621,9 +621,6 @@ final notificationServiceProvider = Provider<NotificationService>((ref) {
 ================================================================================
 FILE: lib\core\theme\app_colors.dart
 ================================================================================
-// ==========================================
-// FILE: lib/core/theme/app_colors.dart (1/3)
-// ==========================================
 import 'package:flutter/material.dart';
 
 /// 🎨 SOHO LIFE コックピットカラーシステム ＆ 拡張テーマカタログ
@@ -720,9 +717,6 @@ enum SohoColorTheme {
     previewPrimary: Color(0xFFF18F01),
     previewSecondary: Color(0xFF102A43),
   ),
-  // ==========================================
-  // FILE: lib/core/theme/app_colors.dart (2/3)
-  // ==========================================
   raybrig(
     label: 'レイブリックブルー',
     description: '鮮やかなコバルトブルー×シアン配色',
@@ -866,9 +860,7 @@ class AppThemePalette {
       chartTrack: base.border.withValues(alpha: 0.45),
     );
   }
-  // ==========================================
-  // FILE: lib/core/theme/app_colors.dart (3/3)
-  // ==========================================
+
   /// BuildContext から OS の Brightness を動的取得してパレット解決（既存呼び出し完全互換）
   static AppThemePalette of(
     BuildContext context,
@@ -1009,9 +1001,6 @@ class AppThemePalette {
 ================================================================================
 FILE: lib\core\theme\app_theme.dart
 ================================================================================
-// ==========================================
-// FILE: lib/core/theme/app_theme.dart (1/2)
-// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
@@ -1118,9 +1107,6 @@ class AppTheme {
         ),
       ),
 
-      // ==========================================
-      // FILE: lib/core/theme/app_theme.dart (2/2)
-      // ==========================================
       // スイッチテーマ（CupertinoStyle カプセル型）
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.all(Colors.white),
@@ -1171,9 +1157,6 @@ class AppTheme {
 ================================================================================
 FILE: lib\core\theme\app_typography.dart
 ================================================================================
-// ==========================================
-// FILE: lib/core/theme/app_typography.dart (1/2)
-// ==========================================
 import 'package:flutter/material.dart';
 
 import 'app_colors.dart';
@@ -1287,9 +1270,7 @@ class SohoTypography {
     fontWeight: FontWeight.w500,
     height: 1.35,
   );
-  // ==========================================
-  // FILE: lib/core/theme/app_typography.dart (2/2)
-  // ==========================================
+
   /// 管理コード・サマリー上部ルビ（最小11.5pt保証・従来の9〜10pt廃止）
   TextStyle get caption => TextStyle(
     color: palette.textSecondary,
@@ -1313,9 +1294,6 @@ class SohoTypography {
 ================================================================================
 FILE: lib\core\theme\soho_theme_extension.dart
 ================================================================================
-// ==========================================
-// FILE: lib/core/theme/soho_theme_extension.dart
-// ==========================================
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -1666,9 +1644,6 @@ class RecordHelper {
 ================================================================================
 FILE: lib\core\utils\responsive_helper.dart
 ================================================================================
-// ==========================================
-// FILE: lib/core/utils/responsive_helper.dart (1/1)
-// ==========================================
 import 'package:flutter/material.dart';
 
 /// 📐 SOHO LIFE レスポンシブ・ブレイクポイント定数 ＆ 役割ベース判定ヘルパー
@@ -1992,9 +1967,6 @@ final hasUnsyncedCloudChangesProvider = Provider<bool>((ref) {
 ================================================================================
 FILE: lib\core\vault\deployment_mode_provider.dart
 ================================================================================
-// ==========================================
-// FILE: lib/core/vault/deployment_mode_provider.dart
-// ==========================================
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/settings/settings_provider.dart';
@@ -3176,9 +3148,6 @@ final vaultStorageProvider = Provider<VaultStorage>((ref) {
 ================================================================================
 FILE: lib\core\widgets\cockpit_module_card.dart
 ================================================================================
-// ==========================================
-// FILE: lib/core/widgets/cockpit_module_card.dart (1/3)
-// ==========================================
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -3194,9 +3163,21 @@ class CockpitModuleCard extends ConsumerStatefulWidget {
   final String? summaryLabel;
   final String mainSummary;
   final Widget icon;
+
+  /// ③ 個人向けアラート（自分自身の未完了・期限・差戻し）
   final bool hasPendingTask;
   final String? pendingTaskMessage;
   final bool isCriticalAlert;
+
+  /// ① 管理者・担当者向けアラート（チーム全体の承認待ち・超過など）
+  final String? managerAlertMessage;
+  final bool isManagerCriticalAlert;
+
+  /// ② チーム進捗バー ＆ チーム進捗画面への直接遷移
+  final String? teamProgressSummary;
+  final VoidCallback? onTeamProgressTap;
+
+  /// ④ 詳細内容 ＋ 個人詳細画面への遷移
   final Widget accordionContent;
   final List<Widget> alwaysActions;
   final VoidCallback? onDetailTap;
@@ -3210,6 +3191,10 @@ class CockpitModuleCard extends ConsumerStatefulWidget {
     this.hasPendingTask = false,
     this.pendingTaskMessage,
     this.isCriticalAlert = false,
+    this.managerAlertMessage,
+    this.isManagerCriticalAlert = false,
+    this.teamProgressSummary,
+    this.onTeamProgressTap,
     required this.accordionContent,
     required this.alwaysActions,
     this.onDetailTap,
@@ -3222,16 +3207,35 @@ class CockpitModuleCard extends ConsumerStatefulWidget {
 class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
   late bool _isExpanded;
 
+  bool get _hasManagerAlert =>
+      widget.managerAlertMessage != null &&
+      widget.managerAlertMessage!.trim().isNotEmpty;
+
+  bool get _hasPersonalAlert =>
+      widget.hasPendingTask &&
+      widget.pendingTaskMessage != null &&
+      widget.pendingTaskMessage!.trim().isNotEmpty;
+
+  /// 複数人運用の管理者・経理時（チーム管理セクション表示対象）かどうか
+  bool get _hasTeamSection =>
+      _hasManagerAlert || widget.onTeamProgressTap != null;
+
+  bool get _hasAnyAlert => _hasManagerAlert || widget.hasPendingTask;
+
   @override
   void initState() {
     super.initState();
-    _isExpanded = widget.hasPendingTask;
+    _isExpanded = _hasAnyAlert;
   }
 
   @override
   void didUpdateWidget(covariant CockpitModuleCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.hasPendingTask && !oldWidget.hasPendingTask) {
+    final oldHadAlert =
+        (oldWidget.managerAlertMessage != null &&
+            oldWidget.managerAlertMessage!.trim().isNotEmpty) ||
+        oldWidget.hasPendingTask;
+    if (_hasAnyAlert && !oldHadAlert) {
       setState(() {
         _isExpanded = true;
       });
@@ -3251,21 +3255,52 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
       context,
     );
 
-    // 2段階アラート配色（レベル2: 超過・危険＝critical / レベル1: 要対応＝warning）
-    final Color alertAccentColor = widget.isCriticalAlert
+    final bool anyCritical =
+        (_hasManagerAlert && widget.isManagerCriticalAlert) ||
+        (widget.hasPendingTask && widget.isCriticalAlert);
+
+    final Color overallAccentColor = anyCritical
         ? palette.critical
         : palette.warning;
-    final Color alertBgColor = alertAccentColor.withValues(
+
+    final Color personalAccentColor = widget.isCriticalAlert
+        ? palette.critical
+        : palette.warning;
+    final Color personalBgColor = personalAccentColor.withValues(
       alpha: palette.isLight ? 0.12 : 0.20,
     );
-    final Color alertTextColor = widget.isCriticalAlert
+    final Color personalTextColor = widget.isCriticalAlert
         ? palette.critical
         : palette.textPrimary;
 
-    final borderColor = widget.hasPendingTask
-        ? alertAccentColor
-        : palette.border;
-    final borderWidth = widget.hasPendingTask ? 1.5 : 1.0;
+    final Color managerAccentColor = widget.isManagerCriticalAlert
+        ? palette.critical
+        : palette.warning;
+    final Color managerBgColor = managerAccentColor.withValues(
+      alpha: palette.isLight ? 0.12 : 0.20,
+    );
+    final Color managerTextColor = widget.isManagerCriticalAlert
+        ? palette.critical
+        : palette.textPrimary;
+
+    final borderColor = _hasAnyAlert ? overallAccentColor : palette.border;
+    final borderWidth = _hasAnyAlert ? 1.5 : 1.0;
+
+    final String? collapsedMessage = _hasManagerAlert
+        ? widget.managerAlertMessage
+        : (_hasPersonalAlert ? widget.pendingTaskMessage : null);
+    final bool collapsedIsCritical = _hasManagerAlert
+        ? widget.isManagerCriticalAlert
+        : widget.isCriticalAlert;
+    final Color collapsedAccent = collapsedIsCritical
+        ? palette.critical
+        : palette.warning;
+    final Color collapsedBg = collapsedAccent.withValues(
+      alpha: palette.isLight ? 0.12 : 0.20,
+    );
+    final Color collapsedText = collapsedIsCritical
+        ? palette.critical
+        : palette.textPrimary;
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 220),
@@ -3275,10 +3310,10 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
         color: palette.card,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: borderColor, width: borderWidth),
-        boxShadow: widget.hasPendingTask
+        boxShadow: _hasAnyAlert
             ? [
                 BoxShadow(
-                  color: alertAccentColor.withValues(alpha: 0.20),
+                  color: overallAccentColor.withValues(alpha: 0.20),
                   blurRadius: 12,
                   spreadRadius: 0.5,
                   offset: const Offset(0, 2),
@@ -3297,9 +3332,6 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // ==========================================
-            // FILE: lib/core/widgets/cockpit_module_card.dart (2/3)
-            // ==========================================
             // ==========================================
             // 1. ヘッダーエリア (タップで滑らかに開閉)
             // ==========================================
@@ -3372,18 +3404,15 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
                           child: Icon(
                             Icons.keyboard_arrow_down_rounded,
                             size: 22,
-                            color: widget.hasPendingTask
-                                ? alertAccentColor
+                            color: _hasAnyAlert
+                                ? overallAccentColor
                                 : palette.textSecondary,
                           ),
                         ),
                       ],
                     ),
-
-                    // 2行目（全幅1列）：折りたたみ時のアラート
-                    if (!_isExpanded &&
-                        widget.hasPendingTask &&
-                        widget.pendingTaskMessage != null) ...[
+                    // 折りたたみ時のコンパクトアラート表示
+                    if (!_isExpanded && collapsedMessage != null) ...[
                       const SizedBox(height: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(
@@ -3391,31 +3420,31 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
                           vertical: 5,
                         ),
                         decoration: BoxDecoration(
-                          color: alertBgColor,
+                          color: collapsedBg,
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(
-                            color: alertAccentColor.withValues(alpha: 0.55),
+                            color: collapsedAccent.withValues(alpha: 0.55),
                             width: 0.8,
                           ),
                         ),
                         child: Row(
                           children: [
                             Icon(
-                              widget.isCriticalAlert
+                              collapsedIsCritical
                                   ? Icons.error_outline_rounded
                                   : Icons.warning_amber_rounded,
                               size: 14,
-                              color: alertAccentColor,
+                              color: collapsedAccent,
                             ),
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
-                                widget.pendingTaskMessage!,
+                                collapsedMessage,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: typo.bodySmall.copyWith(
-                                  color: alertTextColor,
-                                  fontWeight: widget.isCriticalAlert
+                                  color: collapsedText,
+                                  fontWeight: collapsedIsCritical
                                       ? FontWeight.w700
                                       : FontWeight.w600,
                                   height: 1.3,
@@ -3432,10 +3461,7 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
             ),
 
             // ==========================================
-            // FILE: lib/core/widgets/cockpit_module_card.dart (3/3)
-            // ==========================================
-            // ==========================================
-            // 2. アコーディオン展開エリア (AnimatedSize)
+            // 2. アコーディオン展開エリア (①〜④ 共通4段構成)
             // ==========================================
             AnimatedSize(
               duration: const Duration(milliseconds: 240),
@@ -3453,103 +3479,421 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
                           ),
                         ),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // 未完了タスク警告バナー (展開時詳細表示)
-                          if (widget.hasPendingTask &&
-                              widget.pendingTaskMessage != null) ...[
-                            Container(
-                              width: double.infinity,
-                              margin: const EdgeInsets.only(bottom: 12),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 8,
-                              ),
-                              decoration: BoxDecoration(
-                                color: alertBgColor,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: alertAccentColor.withValues(
-                                    alpha: 0.55,
+                      child: _hasTeamSection
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                // ========================================
+                                // グループ A: チーム管理（複数人運用の管理者・経理時）
+                                // ========================================
+                                Container(
+                                  width: double.infinity,
+                                  margin: const EdgeInsets.only(bottom: 12),
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: palette.primaryContainer.withValues(
+                                      alpha: palette.isLight ? 0.38 : 0.25,
+                                    ),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: palette.primary.withValues(
+                                        alpha: 0.35,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Icon(
+                                            Icons.admin_panel_settings_rounded,
+                                            size: 14,
+                                            color: palette.primary,
+                                          ),
+                                          const SizedBox(width: 5),
+                                          Text(
+                                            'チーム管理（管理者・経理）',
+                                            style: typo.caption.copyWith(
+                                              color: palette.primary,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 8),
+
+                                      // ① 管理者・担当者向けアラート
+                                      if (_hasManagerAlert) ...[
+                                        Container(
+                                          width: double.infinity,
+                                          margin: EdgeInsets.only(
+                                            bottom:
+                                                widget.onTeamProgressTap != null
+                                                ? 8
+                                                : 0,
+                                          ),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 7,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: managerBgColor,
+                                            borderRadius: BorderRadius.circular(
+                                              8,
+                                            ),
+                                            border: Border.all(
+                                              color: managerAccentColor
+                                                  .withValues(alpha: 0.55),
+                                            ),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Icon(
+                                                widget.isManagerCriticalAlert
+                                                    ? Icons
+                                                          .error_outline_rounded
+                                                    : Icons
+                                                          .warning_amber_rounded,
+                                                color: managerAccentColor,
+                                                size: 16,
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Text(
+                                                  widget.managerAlertMessage!,
+                                                  style: typo.bodySmall
+                                                      .copyWith(
+                                                        color: managerTextColor,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                      ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                      // ② チーム進捗バー ＆ チーム進捗画面へボタン
+                                      if (widget.onTeamProgressTap != null) ...[
+                                        Row(
+                                          children: [
+                                            Icon(
+                                              Icons.groups_outlined,
+                                              size: 16,
+                                              color: palette.primary,
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Expanded(
+                                              child: Text(
+                                                widget.teamProgressSummary ??
+                                                    'チーム管理・承認',
+                                                style: typo.caption.copyWith(
+                                                  color: palette.textPrimary,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Align(
+                                          alignment: Alignment.centerRight,
+                                          child: InkWell(
+                                            onTap: () {
+                                              HapticFeedback.lightImpact();
+                                              widget.onTeamProgressTap!();
+                                            },
+                                            borderRadius: BorderRadius.circular(
+                                              6,
+                                            ),
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 10,
+                                                    vertical: 5,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: palette.primary,
+                                                borderRadius:
+                                                    BorderRadius.circular(6),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text(
+                                                    'チーム進捗画面へ',
+                                                    style: typo.caption
+                                                        .copyWith(
+                                                          color:
+                                                              palette.onPrimary,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                        ),
+                                                  ),
+                                                  const SizedBox(width: 2),
+                                                  Icon(
+                                                    Icons.chevron_right_rounded,
+                                                    size: 14,
+                                                    color: palette.onPrimary,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                 ),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    widget.isCriticalAlert
-                                        ? Icons.error_outline_rounded
-                                        : Icons.warning_amber_rounded,
-                                    color: alertAccentColor,
-                                    size: 18,
+
+                                // ========================================
+                                // グループ B: 個人エリア（自分のアラート・明細・詳細画面）
+                                // ========================================
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: palette.background.withValues(
+                                      alpha: palette.isLight ? 0.55 : 0.35,
+                                    ),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(color: palette.border),
                                   ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      widget.pendingTaskMessage!,
-                                      style: typo.bodySmall.copyWith(
-                                        color: alertTextColor,
-                                        fontWeight: widget.isCriticalAlert
-                                            ? FontWeight.w700
-                                            : FontWeight.w600,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Icon(
+                                            Icons.person_outline_rounded,
+                                            size: 14,
+                                            color: palette.textSecondary,
+                                          ),
+                                          const SizedBox(width: 5),
+                                          Text(
+                                            'あなたの詳細・明細',
+                                            style: typo.caption.copyWith(
+                                              color: palette.textSecondary,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 8),
+
+                                      // ③ 個人向けアラート
+                                      if (_hasPersonalAlert) ...[
+                                        Container(
+                                          width: double.infinity,
+                                          margin: const EdgeInsets.only(
+                                            bottom: 10,
+                                          ),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 7,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: personalBgColor,
+                                            borderRadius: BorderRadius.circular(
+                                              8,
+                                            ),
+                                            border: Border.all(
+                                              color: personalAccentColor
+                                                  .withValues(alpha: 0.55),
+                                            ),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Icon(
+                                                widget.isCriticalAlert
+                                                    ? Icons
+                                                          .error_outline_rounded
+                                                    : Icons
+                                                          .warning_amber_rounded,
+                                                color: personalAccentColor,
+                                                size: 16,
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Text(
+                                                  widget.pendingTaskMessage!,
+                                                  style: typo.bodySmall
+                                                      .copyWith(
+                                                        color:
+                                                            personalTextColor,
+                                                        fontWeight:
+                                                            widget
+                                                                .isCriticalAlert
+                                                            ? FontWeight.w700
+                                                            : FontWeight.w600,
+                                                      ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+
+                                      // ④ 詳細内容（自分用のプレビューコンテンツ）
+                                      widget.accordionContent,
+
+                                      // ④末尾 右下 詳細画面リンク
+                                      if (widget.onDetailTap != null) ...[
+                                        const SizedBox(height: 10),
+                                        Align(
+                                          alignment: Alignment.centerRight,
+                                          child: InkWell(
+                                            onTap: () {
+                                              HapticFeedback.lightImpact();
+                                              widget.onDetailTap!();
+                                            },
+                                            borderRadius: BorderRadius.circular(
+                                              8,
+                                            ),
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 10,
+                                                    vertical: 5,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: palette.primaryContainer,
+                                                borderRadius:
+                                                    BorderRadius.circular(8),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text(
+                                                    '詳細画面へ',
+                                                    style: typo.bodySmall
+                                                        .copyWith(
+                                                          color:
+                                                              palette.primary,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                        ),
+                                                  ),
+                                                  const SizedBox(width: 2),
+                                                  Icon(
+                                                    Icons.chevron_right_rounded,
+                                                    size: 16,
+                                                    color: palette.primary,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            )
+                          : Column(
+                              // ========================================
+                              // 1人運用・一般メンバー時（従来どおり枠なしフラット表示）
+                              // ========================================
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                // ③ 個人向けアラート
+                                if (_hasPersonalAlert) ...[
+                                  Container(
+                                    width: double.infinity,
+                                    margin: const EdgeInsets.only(bottom: 12),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: personalBgColor,
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: personalAccentColor.withValues(
+                                          alpha: 0.55,
+                                        ),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          widget.isCriticalAlert
+                                              ? Icons.error_outline_rounded
+                                              : Icons.warning_amber_rounded,
+                                          color: personalAccentColor,
+                                          size: 18,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            widget.pendingTaskMessage!,
+                                            style: typo.bodySmall.copyWith(
+                                              color: personalTextColor,
+                                              fontWeight: widget.isCriticalAlert
+                                                  ? FontWeight.w700
+                                                  : FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                                // ④ 詳細内容（自分用のプレビューコンテンツ）
+                                widget.accordionContent,
+                                // ④末尾 右下 詳細画面リンク
+                                if (widget.onDetailTap != null) ...[
+                                  const SizedBox(height: 10),
+                                  Align(
+                                    alignment: Alignment.centerRight,
+                                    child: InkWell(
+                                      onTap: () {
+                                        HapticFeedback.lightImpact();
+                                        widget.onDetailTap!();
+                                      },
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: palette.primaryContainer,
+                                          borderRadius: BorderRadius.circular(
+                                            8,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              '詳細画面へ',
+                                              style: typo.bodySmall.copyWith(
+                                                color: palette.primary,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 2),
+                                            Icon(
+                                              Icons.chevron_right_rounded,
+                                              size: 16,
+                                              color: palette.primary,
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ],
-                              ),
+                              ],
                             ),
-                          ],
-                          // モジュール固有プレビューコンテンツ
-                          widget.accordionContent,
-                          // 右下 詳細画面リンク
-                          if (widget.onDetailTap != null) ...[
-                            const SizedBox(height: 10),
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: InkWell(
-                                onTap: () {
-                                  HapticFeedback.lightImpact();
-                                  widget.onDetailTap!();
-                                },
-                                borderRadius: BorderRadius.circular(8),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: palette.primaryContainer,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        '詳細画面へ',
-                                        style: typo.bodySmall.copyWith(
-                                          color: palette.primary,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 2),
-                                      Icon(
-                                        Icons.chevron_right_rounded,
-                                        size: 16,
-                                        color: palette.primary,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
                     )
                   : const SizedBox(width: double.infinity, height: 0),
             ),
-
             // ==========================================
             // 3. 常時アクションバー (カード下部固定)
             // ==========================================
@@ -3585,9 +3929,6 @@ class _CockpitModuleCardState extends ConsumerState<CockpitModuleCard> {
 ================================================================================
 FILE: lib\core\widgets\cockpit_module_carousel.dart
 ================================================================================
-// ==========================================
-// FILE: lib/core/widgets/cockpit_module_carousel.dart (1/3)
-// ==========================================
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -3693,9 +4034,6 @@ class CockpitModuleCarouselState extends ConsumerState<CockpitModuleCarousel> {
     }
   }
 
-  // ==========================================
-  // FILE: lib/core/widgets/cockpit_module_carousel.dart (2/3)
-  // ==========================================
   void _updatePageHeight(int index, double height) {
     if (height <= 0) return;
     final prev = _pageHeights[index];
@@ -3863,9 +4201,6 @@ class CockpitModuleCarouselState extends ConsumerState<CockpitModuleCarousel> {
   }
 }
 
-// ==========================================
-// FILE: lib/core/widgets/cockpit_module_carousel.dart (3/3)
-// ==========================================
 class _MeasuredCardWrapper extends StatefulWidget {
   final Widget child;
   final ValueChanged<double> onHeightChanged;
@@ -3911,9 +4246,6 @@ class _MeasuredCardWrapperState extends State<_MeasuredCardWrapper> {
 ================================================================================
 FILE: lib\core\widgets\fiscal_period_selector.dart
 ================================================================================
-// ==========================================
-// FILE: lib/core/widgets/fiscal_period_selector.dart (1/3)
-// ==========================================
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -4012,9 +4344,6 @@ class FiscalPeriodSelector extends ConsumerStatefulWidget {
       _FiscalPeriodSelectorState();
 }
 
-// ==========================================
-// FILE: lib/core/widgets/fiscal_period_selector.dart (2/3)
-// ==========================================
 class _FiscalPeriodSelectorState extends ConsumerState<FiscalPeriodSelector> {
   int? _anchorIndex; // 1タップ目の基準月インデックス
 
@@ -4165,9 +4494,6 @@ class _FiscalPeriodSelectorState extends ConsumerState<FiscalPeriodSelector> {
             ),
             const SizedBox(height: 8),
 
-            // ==========================================
-            // FILE: lib/core/widgets/fiscal_period_selector.dart (3/3)
-            // ==========================================
             // 3. 12ヶ月タイル（横並び均等割付）
             Row(
               children: List.generate(12, (index) {
@@ -4235,9 +4561,6 @@ class _FiscalPeriodSelectorState extends ConsumerState<FiscalPeriodSelector> {
 ================================================================================
 FILE: lib\core\widgets\simulated_user_switcher_pill.dart
 ================================================================================
-// ==========================================
-// FILE: lib/core/widgets/simulated_user_switcher_pill.dart (1/2)
-// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -4313,9 +4636,6 @@ class SimulatedUserSwitcherPill extends ConsumerWidget {
     );
   }
 
-  // ==========================================
-  // FILE: lib/core/widgets/simulated_user_switcher_pill.dart (2/2)
-  // ==========================================
   void _showSwitcherSheet(
     BuildContext context,
     WidgetRef ref,
@@ -4359,9 +4679,6 @@ class SimulatedUserSwitcherPill extends ConsumerWidget {
 ================================================================================
 FILE: lib\core\widgets\soho_common_widgets.dart
 ================================================================================
-// ==========================================
-// FILE: lib/core/widgets/soho_common_widgets.dart (1/2)
-// ==========================================
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -4433,9 +4750,6 @@ class SohoSingleMonthBar extends ConsumerWidget {
     required this.onNext,
     this.suffixLabel,
   });
-  // ==========================================
-  // FILE: lib/core/widgets/soho_common_widgets.dart (2/2)
-  // ==========================================
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final fontScale = ref.watch(settingsProvider.select((s) => s.fontScale));
@@ -4673,9 +4987,6 @@ class SohoSheetHeader extends StatelessWidget {
 ================================================================================
 FILE: lib\core\widgets\soho_confirm_delete_dialog.dart
 ================================================================================
-// ==========================================
-// FILE: lib/core/widgets/soho_confirm_delete_dialog.dart (1/1)
-// ==========================================
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -4878,9 +5189,6 @@ class SohoGlassAppBar extends ConsumerWidget implements PreferredSizeWidget {
 ================================================================================
 FILE: lib\core\widgets\soho_notification_rule_tile.dart
 ================================================================================
-// ==========================================
-// FILE: lib/core/widgets/soho_notification_rule_tile.dart (1/2)
-// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5006,9 +5314,6 @@ class SohoNotificationRuleTile extends ConsumerWidget {
                         : null,
                   ),
 
-                  // ==========================================
-                  // FILE: lib/core/widgets/soho_notification_rule_tile.dart (2/2)
-                  // ==========================================
                   Text(
                     '${rule.daysBefore}営業日前',
                     style: typo.bodySmall.copyWith(
@@ -5045,9 +5350,6 @@ class SohoNotificationRuleTile extends ConsumerWidget {
 ================================================================================
 FILE: lib\core\widgets\soho_responsive_widgets.dart
 ================================================================================
-// ==========================================
-// FILE: lib/core/widgets/soho_responsive_widgets.dart (1/5)
-// ==========================================
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -5185,9 +5487,6 @@ class SohoMasterDetailLayout extends ConsumerWidget {
   }
 }
 
-// ==========================================
-// FILE: lib/core/widgets/soho_responsive_widgets.dart (2/5)
-// ==========================================
 /// 📱💻 適応型モーダルシート / ダイアログ起動ヘルパー
 Future<T?> showSohoAdaptiveSheet<T>({
   required BuildContext context,
@@ -5399,9 +5698,6 @@ class SohoTagBadge extends ConsumerWidget {
   }
 }
 
-// ==========================================
-// FILE: lib/core/widgets/soho_responsive_widgets.dart (3/5)
-// ==========================================
 /// 📋 描画幅連動・適応型明細カードタイル（420pt未満＝3行 / 420pt以上＝2行・既存引数完全互換）
 class SohoAdaptiveRecordTile extends ConsumerWidget {
   final AppThemePalette palette;
@@ -5712,9 +6008,6 @@ class SohoAdaptiveRecordTile extends ConsumerWidget {
   }
 }
 
-// ==========================================
-// FILE: lib/core/widgets/soho_responsive_widgets.dart (4/5)
-// ==========================================
 /// 🧭 右詳細ペイン共通・3段ヘッダー（既存引数完全互換）
 class SohoDetailPaneHeader extends ConsumerWidget {
   final AppThemePalette palette;
@@ -6082,9 +6375,6 @@ class SohoGlassBottomSheet extends ConsumerWidget {
 ================================================================================
 FILE: lib\core\widgets\soho_target_user_selector_pill.dart
 ================================================================================
-// ==========================================
-// FILE: lib/core/widgets/soho_target_user_selector_pill.dart (1/3)
-// ==========================================
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -6092,6 +6382,7 @@ import '../../features/settings/settings_provider.dart';
 import '../../features/settings/tenant_member_model.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
+import 'soho_common_widgets.dart';
 import 'soho_responsive_widgets.dart';
 
 /// 🟢 メンバー選択バー用の個別ステータス表示情報（色ドット ＋ 状態ラベル）
@@ -6102,7 +6393,7 @@ class MemberSelectorStatusInfo {
   const MemberSelectorStatusInfo({required this.dotColor, this.statusLabel});
 }
 
-/// 全業務画面共通・対象者切替バー（2名以上 ＆ admin/accountant操作時のみ表示）
+/// 👥 全業務画面共通・対象者切替バー（2名以上 ＆ admin/accountant操作時のみ表示）
 /// ※ 内部 userId は一切表示せず、displayName のみ描画する
 class SohoTargetUserSelectorPill extends ConsumerWidget {
   final AppThemePalette palette;
@@ -6235,9 +6526,6 @@ class SohoTargetUserSelectorPill extends ConsumerWidget {
     );
   }
 
-  // ==========================================
-  // FILE: lib/core/widgets/soho_target_user_selector_pill.dart (2/3)
-  // ==========================================
   Widget _buildChip({
     required SohoTypography typo,
     required String label,
@@ -6304,161 +6592,303 @@ class SohoTargetUserSelectorPill extends ConsumerWidget {
     required List<TenantMember> activeMembers,
     required String? effectiveSelected,
   }) {
-    String query = '';
     showSohoAdaptiveSheet<void>(
       context: context,
       palette: palette,
-      builder: (sheetCtx) => StatefulBuilder(
-        builder: (sheetCtx, setSheetState) {
-          final q = query.trim().toLowerCase();
-          final filtered = activeMembers.where((m) {
-            if (q.isEmpty) return true;
-            final st = memberStatusBuilder?.call(m)?.statusLabel ?? '';
-            return m.displayName.toLowerCase().contains(q) ||
-                m.employeeName.toLowerCase().contains(q) ||
-                _roleLabel(m.role).contains(q) ||
-                st.toLowerCase().contains(q);
-          }).toList();
+      builder: (sheetCtx) => _MemberSearchSheetBody(
+        palette: palette,
+        typo: typo,
+        activeMembers: activeMembers,
+        includeAllOption: includeAllOption,
+        allOptionLabel: allOptionLabel,
+        effectiveSelected: effectiveSelected,
+        roleLabelBuilder: _roleLabel,
+        memberStatusBuilder: memberStatusBuilder,
+        onSelected: (val) {
+          onSelected(val);
+          Navigator.pop(sheetCtx);
+        },
+      ),
+    );
+  }
+}
 
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+class _MemberSearchSheetBody extends StatefulWidget {
+  final AppThemePalette palette;
+  final SohoTypography typo;
+  final List<TenantMember> activeMembers;
+  final bool includeAllOption;
+  final String allOptionLabel;
+  final String? effectiveSelected;
+  final String Function(UserRole) roleLabelBuilder;
+  final MemberSelectorStatusInfo? Function(TenantMember)? memberStatusBuilder;
+  final ValueChanged<String?> onSelected;
+
+  const _MemberSearchSheetBody({
+    required this.palette,
+    required this.typo,
+    required this.activeMembers,
+    required this.includeAllOption,
+    required this.allOptionLabel,
+    required this.effectiveSelected,
+    required this.roleLabelBuilder,
+    required this.memberStatusBuilder,
+    required this.onSelected,
+  });
+
+  @override
+  State<_MemberSearchSheetBody> createState() => _MemberSearchSheetBodyState();
+}
+
+class _MemberSearchSheetBodyState extends State<_MemberSearchSheetBody> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = widget.palette;
+    final typo = widget.typo;
+    final q = _query.trim().toLowerCase();
+    final filtered = widget.activeMembers.where((m) {
+      if (q.isEmpty) return true;
+      final st = widget.memberStatusBuilder?.call(m)?.statusLabel ?? '';
+      return m.displayName.toLowerCase().contains(q) ||
+          m.employeeName.toLowerCase().contains(q) ||
+          widget.roleLabelBuilder(m.role).contains(q) ||
+          st.toLowerCase().contains(q);
+    }).toList();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SohoSheetHeader(
+            palette: palette,
+            typo: typo,
+            icon: Icons.people_alt_rounded,
+            title: '対象メンバーを選択 (${widget.activeMembers.length}名)',
+          ),
+          const SizedBox(height: 10),
+          SohoSearchField(
+            palette: palette,
+            typo: typo,
+            controller: _searchCtrl,
+            hintText: '氏名・権限ロール・ステータスで検索...',
+            onChanged: (v) => setState(() => _query = v),
+          ),
+
+          const SizedBox(height: 10),
+          Flexible(
+            child: ListView(
+              shrinkWrap: true,
               children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.people_alt_outlined,
-                      size: 18,
+                if (widget.includeAllOption && q.isEmpty)
+                  ListTile(
+                    dense: true,
+                    leading: Icon(
+                      widget.effectiveSelected == null
+                          ? Icons.radio_button_checked_rounded
+                          : Icons.radio_button_off_rounded,
                       color: palette.primary,
+                      size: 18,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '対象メンバーを選択 (${activeMembers.length}名)',
-                        style: typo.titleMedium,
+                    title: Text(
+                      widget.allOptionLabel,
+                      style: typo.bodyMedium.copyWith(
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
-                  ],
-                ),
-
-                const SizedBox(height: 10),
-                TextField(
-                  autofocus: true,
-                  style: typo.bodyMedium,
-                  decoration: InputDecoration(
-                    hintText: '氏名・権限ロール・ステータスで検索...',
-                    prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                    isDense: true,
-                    filled: true,
-                    fillColor: palette.background,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
+                    onTap: () => widget.onSelected(null),
                   ),
-                  onChanged: (v) => setSheetState(() => query = v),
-                ),
-                const SizedBox(height: 10),
-                Flexible(
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: [
-                      if (includeAllOption && q.isEmpty)
-                        ListTile(
-                          dense: true,
-                          leading: Icon(
-                            effectiveSelected == null
-                                ? Icons.radio_button_checked_rounded
-                                : Icons.radio_button_off_rounded,
-                            color: palette.primary,
-                            size: 18,
+                ...filtered.map((m) {
+                  final isSel = widget.effectiveSelected == m.userId;
+                  final st = widget.memberStatusBuilder?.call(m);
+                  return ListTile(
+                    dense: true,
+                    leading: Icon(
+                      isSel
+                          ? Icons.radio_button_checked_rounded
+                          : Icons.radio_button_off_rounded,
+                      color: isSel ? palette.primary : palette.textSecondary,
+                      size: 18,
+                    ),
+                    title: Row(
+                      children: [
+                        if (st != null) ...[
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: st.dotColor,
+                            ),
                           ),
-                          title: Text(
-                            allOptionLabel,
+                          const SizedBox(width: 6),
+                        ],
+                        Expanded(
+                          child: Text(
+                            m.displayName,
                             style: typo.bodyMedium.copyWith(
                               fontWeight: FontWeight.bold,
                             ),
                           ),
-                          onTap: () {
-                            onSelected(null);
-                            Navigator.pop(sheetCtx);
-                          },
                         ),
-
-                      ...filtered.map((m) {
-                        final isSel = effectiveSelected == m.userId;
-                        final st = memberStatusBuilder?.call(m);
-                        return ListTile(
-                          dense: true,
-                          leading: Icon(
-                            isSel
-                                ? Icons.radio_button_checked_rounded
-                                : Icons.radio_button_off_rounded,
-                            color: isSel
-                                ? palette.primary
-                                : palette.textSecondary,
-                            size: 18,
-                          ),
-                          title: Row(
-                            children: [
-                              if (st != null) ...[
-                                Container(
-                                  width: 8,
-                                  height: 8,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: st.dotColor,
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                              ],
-                              Expanded(
-                                child: Text(
-                                  m.displayName,
-                                  style: typo.bodyMedium.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
+                        if (st?.statusLabel != null &&
+                            st!.statusLabel!.isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: st.dotColor.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              st.statusLabel!,
+                              style: typo.caption.copyWith(
+                                fontWeight: FontWeight.bold,
+                                color: st.dotColor,
                               ),
-                              if (st?.statusLabel != null &&
-                                  st!.statusLabel!.isNotEmpty)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: st.dotColor.withValues(alpha: 0.16),
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                  child: Text(
-                                    st.statusLabel!,
-                                    style: typo.caption.copyWith(
-                                      fontWeight: FontWeight.bold,
-                                      color: st.dotColor,
-                                    ),
-                                  ),
-                                ),
-                            ],
+                            ),
                           ),
-                          subtitle: Text(
-                            _roleLabel(m.role),
-                            style: typo.caption,
-                          ),
-                          onTap: () {
-                            onSelected(m.userId);
-                            Navigator.pop(sheetCtx);
-                          },
-                        );
-                      }),
-                    ],
-                  ),
-                ),
+                      ],
+                    ),
+                    subtitle: Text(
+                      widget.roleLabelBuilder(m.role),
+                      style: typo.caption,
+                    ),
+                    onTap: () => widget.onSelected(m.userId),
+                  );
+                }),
               ],
             ),
-          );
-        },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+
+================================================================================
+FILE: lib\core\widgets\soho_view_mode_toggle.dart
+================================================================================
+// ==========================================
+// FILE: lib/core/widgets/soho_view_mode_toggle.dart
+// ==========================================
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../features/settings/settings_provider.dart';
+import '../theme/app_colors.dart';
+import '../theme/app_typography.dart';
+
+/// 🔄 全業務画面共通・表示モード（個人／チーム集計）切替トグル
+/// ・admin / accountant かつ有効メンバー2名以上の場合のみ表示
+/// ・1人法人・個人事業主・member ロール操作時は完全非表示
+class SohoViewModeToggle extends ConsumerWidget {
+  final AppThemePalette palette;
+  final bool isTeamMode;
+  final ValueChanged<bool> onChanged;
+  final String personalLabel;
+  final String teamLabel;
+
+  const SohoViewModeToggle({
+    super.key,
+    required this.palette,
+    required this.isTeamMode,
+    required this.onChanged,
+    this.personalLabel = '個人',
+    this.teamLabel = 'チーム集計',
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(settingsProvider);
+    if (!settings.canSwitchTargetUser || settings.activeMembers.length < 2) {
+      return const SizedBox.shrink();
+    }
+
+    final typo = SohoTypography(palette: palette, scale: settings.fontScale);
+
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: palette.card,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: palette.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _buildSegment(
+            typo: typo,
+            icon: Icons.person_outline_rounded,
+            label: personalLabel,
+            isSelected: !isTeamMode,
+            onTap: () {
+              if (isTeamMode) onChanged(false);
+            },
+          ),
+          const SizedBox(width: 2),
+          _buildSegment(
+            typo: typo,
+            icon: Icons.groups_outlined,
+            label: teamLabel,
+            isSelected: isTeamMode,
+            onTap: () {
+              if (!isTeamMode) onChanged(true);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSegment({
+    required SohoTypography typo,
+    required IconData icon,
+    required String label,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: isSelected ? palette.primary : Colors.transparent,
+          borderRadius: BorderRadius.circular(9),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 15,
+              color: isSelected ? palette.onPrimary : palette.textSecondary,
+            ),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: typo.caption.copyWith(
+                fontWeight: FontWeight.bold,
+                color: isSelected ? palette.onPrimary : palette.textSecondary,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

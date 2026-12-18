@@ -2,9 +2,6 @@
 ================================================================================
 FILE: lib\features\settings\sections\appearance_section.dart
 ================================================================================
-// ==========================================
-// FILE: lib/features/settings/sections/appearance_section.dart
-// ==========================================
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -3940,9 +3937,6 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     }
   }
 
-  // ==========================================
-  // FILE: lib/features/settings/settings_provider.dart (8/8)
-  // ==========================================
   Future<String> exportBackupData({bool includeBinaries = true}) async {
     final exportMap = await _vaultStorage.exportSingleJsonVault(
       tenantId: state.tenantId,
@@ -4391,9 +4385,6 @@ class TenantMember {
 ================================================================================
 FILE: lib\features\settings\theme_catalog_preview_page.dart
 ================================================================================
-// ==========================================
-// FILE: lib/features/settings/theme_catalog_preview_page.dart (1/4)
-// ==========================================
 import 'dart:math' as math;
 import 'dart:ui';
 
@@ -4530,9 +4521,6 @@ class _ThemeCatalogPreviewPageState
               ),
             ],
           ),
-          // ==========================================
-          // FILE: lib/features/settings/theme_catalog_preview_page.dart (2/4)
-          // ==========================================
           const SizedBox(height: 10),
           Text(
             'カラーテーマ (${SohoColorTheme.values.length}種・自動列挙)',
@@ -4727,9 +4715,6 @@ class _ThemeCatalogPreviewPageState
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/settings/theme_catalog_preview_page.dart (3/4)
-  // ==========================================
   /// ③ ボタン・フォーム部品バリエーション
   Widget _buildButtonsAndControlsSection(
     AppThemePalette palette,
@@ -4937,9 +4922,6 @@ class _ThemeCatalogPreviewPageState
     );
   }
 
-  // ==========================================
-  // FILE: lib/features/settings/theme_catalog_preview_page.dart (4/4)
-  // ==========================================
   Widget _badge(
     AppThemePalette palette,
     SohoTypography typo,
